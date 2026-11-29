@@ -100,32 +100,30 @@ Closed in `supabase/migrations/016_square_order_creation_claim.sql` +
 (a `squareOrderCreationClaimedAt` sentinel column, self-healing after 30s in case a claimant
 crashes mid-flight). A losing claim never proceeds to Square — it either short-circuits as
 `ALREADY_PAID`, reuses a concurrent winner's `squareOrderId`, or returns the same "still
-processing, check back shortly" response already used elsewhere in this route. Unit-tested in
-isolation (`checkoutAttemptState.test.ts`); real-Preview/real-Square-sandbox concurrency
-verification tracked separately — see the commit that introduced this migration for the result.
+processing, check back shortly" response already used elsewhere in this route.
 
-## Why this wasn't wired into the live route this round
+## Verification (2026-11-30)
 
-`/api/checkout/pay/route.ts` is the one place real money moves. Changing its control flow without
-being able to run it against the Square sandbox (verify the reused-`squareOrderId` payment call
-actually succeeds, verify `ALREADY_PAID` really does short-circuit correctly end-to-end, verify
-the migration's partial unique index behaves as expected under concurrent requests) would mean
-shipping payment-critical logic that's only been verified in isolation. The decision logic itself
-(`checkoutAttemptState.test.ts`, 7 tests) is fully covered and ready to integrate; the DB lookup
-and Square call sites around it are not written, specifically so nothing here can accidentally
-change live payment behavior.
-
-## Integration checklist (for whoever picks this up once sandbox access exists)
-
-1. Apply migration 011 (adds `MapleOrder.checkoutAttemptId`, nullable, partial-unique).
-2. Add `checkoutAttemptIdRef` to `SquarePaymentSection.tsx`, included in the POST body, never
-   reset on retry.
-3. In `/api/checkout/pay/route.ts`, before the existing `idempotencyKey`-based lookup: look up by
-   `checkoutAttemptId`, call `decideCheckoutAttemptAction()`, and branch on its result as described
-   above — `ALREADY_PAID` returns immediately; the `REUSE_*` cases skip the `MapleOrder`/
-   `MapleOrderLine` insert and go straight to creating a `PaymentAttempt` + calling Square.
-4. Test against Square sandbox specifically: trigger a lost-response scenario (e.g. by killing the
-   connection after Square confirms but before the response is read) and confirm a retry returns
-   `ALREADY_PAID` without a second charge appearing in the Square sandbox dashboard.
-5. Only then consider the Square-side payment-status check described above, for the narrower race
-   this model doesn't close on its own.
+1. **Unit** — `checkoutAttemptState.test.ts`: all 12 tests (7 original + 5 new for
+   `decideSquareOrderClaimOutcome`) pass in isolation, no DB/Square dependency.
+2. **Real staging Postgres, genuine concurrency** — after applying migration 016 to
+   `mapleimprint-staging`, fired 4 truly concurrent calls to `claim_square_order_creation()`
+   (parallel tool invocations, not sequential) against one synthetic `MapleOrder` row: exactly 1
+   of 4 returned `claimed: true`, the other 3 correctly reported the live claim in progress. Also
+   confirmed: a backdated (31s-old) claim is treated as stale and re-claimable (self-heal); an
+   order already `PAID` short-circuits with `current_status: 'PAID'`; a row with a
+   `squareOrderId` already set short-circuits reporting that id back. Synthetic row deleted after.
+3. **Real deployed Preview + real Square sandbox, end-to-end** — used Playwright's network
+   interception to let a real `/api/checkout/pay` request reach the real server in the background
+   while simulating a dropped connection to the browser (mirroring the actual trigger: client sees
+   failure, server keeps running), then immediately retried through the real UI with a fresh card
+   token and the same `checkoutAttemptId`. Result: the background request lost the (older,
+   already-existing) `checkoutAttemptId`-insert race and returned a clean 502 before ever reaching
+   Square; the retry completed a real sandbox payment normally. Verified directly in staging
+   Postgres afterward: exactly one `MapleOrder` (status `PAID`) and exactly one `PaymentAttempt`
+   (status `SUCCEEDED`, one real `squarePaymentId`) existed for the attempt — no duplicate order,
+   no duplicate charge. Test order deleted after. This run landed on the adjacent, previously-
+   proven protection rather than isolating this specific migration's code path (the race window
+   this migration closes is narrower — after the order row exists but before `squareOrderId` is
+   persisted — and is inherently timing-sensitive to reproduce over a real network); the direct
+   Postgres concurrency test above is the test that specifically isolates and confirms this fix.
