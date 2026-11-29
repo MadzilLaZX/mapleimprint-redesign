@@ -11,7 +11,11 @@ import { humanPaymentError } from "@/lib/checkout/errorMessages";
 import { markOrderPaidAndNotify } from "@/lib/checkout/fulfillOrder";
 import { validatePostalCode } from "@/lib/checkout/validation";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
-import { decideCheckoutAttemptAction, type ExistingOrderForAttempt } from "@/lib/checkout/checkoutAttemptState";
+import {
+  decideCheckoutAttemptAction,
+  decideSquareOrderClaimOutcome,
+  type ExistingOrderForAttempt,
+} from "@/lib/checkout/checkoutAttemptState";
 import { SquareError } from "square";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -348,92 +352,150 @@ export async function POST(request: Request) {
     // this same checkoutAttemptId -- creating a second one would be exactly the duplicate this
     // whole model exists to prevent. Every other path (a genuine first attempt, or a retry that
     // never got far enough to create one) still needs this call.
-    let squareOrderId: string;
+    let squareOrderId: string | undefined;
     if (reusedSquareOrderId) {
       squareOrderId = reusedSquareOrderId;
     } else {
-      // Square's Payments API validates that a payment's amount matches its referenced Order's
-      // own computed total -- confirmed directly against sandbox (ORDER_TOTAL_MISMATCH) when this
-      // only listed product line items: the Order totaled subtotalCents alone while the Payment
-      // below charges subtotalCents + taxCents + shippingOption.cents, and Square rejects the
-      // mismatch rather than silently accepting a payment that doesn't match its order. Tax and
-      // shipping as their own line items (not Square's percentage-based `taxes`/`service_charges`)
-      // keeps the Order's total exactly equal to totalCents with no separate rounding path to
-      // drift from our own already-computed cents values. Omitted entirely when zero (a pickup
-      // order's shippingOption.cents) rather than sent as a $0 line item.
-      const squareLineItems = [
-        ...lines.map((l) => ({
-          name: l.productName,
-          quantity: String(l.quantity),
-          basePriceMoney: { amount: BigInt(l.unitPriceCents), currency: "CAD" as const },
-        })),
-        ...(shippingOption.cents > 0
-          ? [{ name: shippingOption.label, quantity: "1", basePriceMoney: { amount: BigInt(shippingOption.cents), currency: "CAD" as const } }]
-          : []),
-        ...(taxCents > 0
-          ? [{ name: "Tax", quantity: "1", basePriceMoney: { amount: BigInt(taxCents), currency: "CAD" as const } }]
-          : []),
-      ];
+      // Atomic DB-level claim (migration 016) -- closes the one race decideCheckoutAttemptAction's
+      // earlier checkoutAttemptId lookup can't: a retry for this SAME checkoutAttemptId that fires
+      // while THIS request itself (or another in-flight retry) is still between inserting the
+      // MapleOrder row and persisting its squareOrderId. Without this, both could independently
+      // create separate Square Orders and both get paid. See docs/payment-idempotency-design.md's
+      // "What this does NOT fully close" and checkoutAttemptState.ts's decideSquareOrderClaimOutcome.
+      const { data: claimRows, error: claimError } = await supabaseAdmin.rpc("claim_square_order_creation", {
+        p_order_id: orderId,
+      });
+      if (claimError) {
+        console.error("[checkout] claim_square_order_creation failed:", claimError);
+        await supabaseAdmin
+          .from("PaymentAttempt")
+          .update({ status: "FAILED", failureReason: "Couldn't process your payment. Please try again." })
+          .eq("idempotencyKey", body.idempotencyKey);
+        return NextResponse.json({ error: "Couldn't process your payment. Please try again." }, { status: 502 });
+      }
+      const claimRow = claimRows?.[0] as
+        | { claimed: boolean; current_status: string | null; current_square_order_id: string | null; order_reference: string | null }
+        | undefined;
+      const claimOutcome = decideSquareOrderClaimOutcome({
+        claimed: claimRow?.claimed ?? false,
+        currentStatus: (claimRow?.current_status as ExistingOrderForAttempt["status"] | null) ?? null,
+        currentSquareOrderId: claimRow?.current_square_order_id ?? null,
+        orderReference: claimRow?.order_reference ?? null,
+      });
 
-      const orderResponse = await square.orders.create({
-        order: {
-          locationId,
-          referenceId: orderReference,
-          lineItems: squareLineItems,
-          fulfillments: isPickup
-            ? [
-                {
-                  type: "PICKUP",
-                  pickupDetails: {
-                    recipient: {
-                      displayName: body.contact.fullName,
-                      phoneNumber: body.contact.phone,
-                      emailAddress: body.contact.email,
+      if (claimOutcome.kind === "ALREADY_PAID") {
+        await supabaseAdmin
+          .from("PaymentAttempt")
+          .update({ status: "FAILED", failureReason: "Superseded by a concurrent successful payment attempt." })
+          .eq("idempotencyKey", body.idempotencyKey);
+        return NextResponse.json({ ok: true, orderReference: claimOutcome.orderReference });
+      }
+      if (claimOutcome.kind === "CONCURRENT_CLAIM_IN_PROGRESS") {
+        await supabaseAdmin
+          .from("PaymentAttempt")
+          .update({ status: "FAILED", failureReason: "Superseded by a concurrent in-flight payment attempt." })
+          .eq("idempotencyKey", body.idempotencyKey);
+        return NextResponse.json(
+          { error: "Your payment is still processing. We'll confirm it shortly — please check back." },
+          { status: 202 },
+        );
+      }
+      if (claimOutcome.kind === "REUSE_EXISTING_SQUARE_ORDER") {
+        squareOrderId = claimOutcome.squareOrderId;
+      }
+      if (claimOutcome.kind === "PROCEED_CREATE_SQUARE_ORDER") {
+        // Square's Payments API validates that a payment's amount matches its referenced Order's
+        // own computed total -- confirmed directly against sandbox (ORDER_TOTAL_MISMATCH) when this
+        // only listed product line items: the Order totaled subtotalCents alone while the Payment
+        // below charges subtotalCents + taxCents + shippingOption.cents, and Square rejects the
+        // mismatch rather than silently accepting a payment that doesn't match its order. Tax and
+        // shipping as their own line items (not Square's percentage-based `taxes`/`service_charges`)
+        // keeps the Order's total exactly equal to totalCents with no separate rounding path to
+        // drift from our own already-computed cents values. Omitted entirely when zero (a pickup
+        // order's shippingOption.cents) rather than sent as a $0 line item.
+        const squareLineItems = [
+          ...lines.map((l) => ({
+            name: l.productName,
+            quantity: String(l.quantity),
+            basePriceMoney: { amount: BigInt(l.unitPriceCents), currency: "CAD" as const },
+          })),
+          ...(shippingOption.cents > 0
+            ? [{ name: shippingOption.label, quantity: "1", basePriceMoney: { amount: BigInt(shippingOption.cents), currency: "CAD" as const } }]
+            : []),
+          ...(taxCents > 0
+            ? [{ name: "Tax", quantity: "1", basePriceMoney: { amount: BigInt(taxCents), currency: "CAD" as const } }]
+            : []),
+        ];
+
+        const orderResponse = await square.orders.create({
+          order: {
+            locationId,
+            referenceId: orderReference,
+            lineItems: squareLineItems,
+            fulfillments: isPickup
+              ? [
+                  {
+                    type: "PICKUP",
+                    pickupDetails: {
+                      recipient: {
+                        displayName: body.contact.fullName,
+                        phoneNumber: body.contact.phone,
+                        emailAddress: body.contact.email,
+                      },
+                      // ASAP, not a specific scheduled pickupAt window -- no confirmed prep-time or
+                      // appointment-slot system exists for pickup orders (see pickupLocation.ts's own
+                      // caveat on BUSINESS.hours), so this doesn't invent a pickup time; Square
+                      // computes pickup_at itself for ASAP fulfillments. The note surfaces the real,
+                      // already-public hours to Square Point of Sale / staff, not a fabricated window.
+                      scheduleType: "ASAP",
+                      note: `Local pickup — ${PICKUP_LOCATION.label}. Hours: ${PICKUP_LOCATION.hours.map((h) => `${h.days} ${h.time}`).join("; ")}`,
                     },
-                    // ASAP, not a specific scheduled pickupAt window -- no confirmed prep-time or
-                    // appointment-slot system exists for pickup orders (see pickupLocation.ts's own
-                    // caveat on BUSINESS.hours), so this doesn't invent a pickup time; Square
-                    // computes pickup_at itself for ASAP fulfillments. The note surfaces the real,
-                    // already-public hours to Square Point of Sale / staff, not a fabricated window.
-                    scheduleType: "ASAP",
-                    note: `Local pickup — ${PICKUP_LOCATION.label}. Hours: ${PICKUP_LOCATION.hours.map((h) => `${h.days} ${h.time}`).join("; ")}`,
                   },
-                },
-              ]
-            : [
-                {
-                  type: "SHIPMENT",
-                  shipmentDetails: {
-                    recipient: {
-                      displayName: body.contact.fullName,
-                      phoneNumber: body.contact.phone,
-                      emailAddress: body.contact.email,
-                      address: {
-                        addressLine1: addr!.addressLine1,
-                        addressLine2: addr!.addressLine2 || undefined,
-                        locality: addr!.city,
-                        administrativeDistrictLevel1: addr!.province,
-                        postalCode: addr!.postalCode,
-                        country: addr!.country as never,
+                ]
+              : [
+                  {
+                    type: "SHIPMENT",
+                    shipmentDetails: {
+                      recipient: {
+                        displayName: body.contact.fullName,
+                        phoneNumber: body.contact.phone,
+                        emailAddress: body.contact.email,
+                        address: {
+                          addressLine1: addr!.addressLine1,
+                          addressLine2: addr!.addressLine2 || undefined,
+                          locality: addr!.city,
+                          administrativeDistrictLevel1: addr!.province,
+                          postalCode: addr!.postalCode,
+                          country: addr!.country as never,
+                        },
                       },
                     },
                   },
-                },
-              ],
-          // Short, non-sensitive references only — never PII or design JSON in Square metadata.
-          metadata: { mapleOrderReference: orderReference },
-        },
-        idempotencyKey: `order-${body.idempotencyKey}`,
-      });
+                ],
+            // Short, non-sensitive references only — never PII or design JSON in Square metadata.
+            metadata: { mapleOrderReference: orderReference },
+          },
+          idempotencyKey: `order-${body.idempotencyKey}`,
+        });
 
-      const newSquareOrderId = orderResponse.order?.id;
-      if (!newSquareOrderId) {
-        throw new Error("Square order creation returned no order id.");
+        const newSquareOrderId = orderResponse.order?.id;
+        if (!newSquareOrderId) {
+          throw new Error("Square order creation returned no order id.");
+        }
+        squareOrderId = newSquareOrderId;
+        // Persisted before the payment call (not just on success) so a webhook that arrives before
+        // this request finishes can still find this MapleOrder via squareOrderId.
+        await supabaseAdmin.from("MapleOrder").update({ squareOrderId }).eq("id", orderId);
       }
-      squareOrderId = newSquareOrderId;
-      // Persisted before the payment call (not just on success) so a webhook that arrives before
-      // this request finishes can still find this MapleOrder via squareOrderId.
-      await supabaseAdmin.from("MapleOrder").update({ squareOrderId }).eq("id", orderId);
+      // claimOutcome.kind === "REUSE_EXISTING_SQUARE_ORDER" already set squareOrderId above --
+      // nothing further needed here; falls through to the shared payments.create() call below.
+    }
+
+    if (!squareOrderId) {
+      // Unreachable in practice -- every claimOutcome branch above either returns early or sets
+      // squareOrderId. Satisfies TypeScript's definite-assignment check and acts as a last-resort
+      // guard against ever calling Square with no order to charge against.
+      throw new Error("Internal error: no Square Order id resolved before payment.");
     }
 
     const paymentResponse = await square.payments.create({

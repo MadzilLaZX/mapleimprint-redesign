@@ -1,12 +1,14 @@
-# Payment idempotency: durable attempt state model (proposed, not yet live)
+# Payment idempotency: durable attempt state model (LIVE, both layers wired)
 
-Written this round after tracing the full payment lifecycle in `src/app/api/checkout/pay/route.ts`
-and `src/components/checkout/payment/SquarePaymentSection.tsx`. **Nothing in this document has
-been wired into the live payment route** — the decision logic it's built on
-(`src/lib/checkout/checkoutAttemptState.ts`) is written and tested in isolation, and the schema
-change it needs (`supabase/migrations/011_checkout_attempt_id.sql`) is written but not applied.
-Both require Square sandbox access to validate before going live, which this environment doesn't
-have (see `docs/local-test-environment-setup.md`).
+**STATUS UPDATE (2026-11-30): fully wired and live-tested against Square sandbox.** Everything
+below describing the model itself is now accurate; only its framing as "proposed, not yet live"
+is stale — kept as the original design record. Migrations 011-013 are applied to staging; the
+decision logic (`checkoutAttemptState.ts`) is wired into `/api/checkout/pay/route.ts`. The one gap
+this document originally deferred ("What this does NOT fully close," below) is now ALSO closed —
+see "Update: the remaining gap is now closed" at the bottom of this document.
+
+Written after tracing the full payment lifecycle in `src/app/api/checkout/pay/route.ts`
+and `src/components/checkout/payment/SquarePaymentSection.tsx`.
 
 ## The gap, traced precisely
 
@@ -63,7 +65,7 @@ payment completing, independent of whether our own synchronous response reached 
 checking the order's *current* DB status first, a retry that happens after the webhook has already
 landed will see `PAID` and stop — no second charge, no second Square call at all.
 
-## What this does NOT fully close
+## What this does NOT fully close (as originally written)
 
 A retry that fires **faster than the webhook arrives** (a genuine race, not just a lost response)
 could still see a non-`PAID` status and proceed to attempt a second payment. Fully closing that
@@ -73,6 +75,34 @@ payment already completed for that order. This is the next step once sandbox acc
 needs real verification of the exact Square SDK call shape and response handling, which isn't
 something to guess at without being able to test it. Documented here as the known remaining gap,
 not implemented.
+
+## Update: the remaining gap is now closed (2026-11-30)
+
+The analysis above turned out to be slightly off target: the real route never lets two requests
+attempt a `Payment` against the SAME `squareOrderId` without Square itself serializing them
+(confirmed live, see migrations 012/013's comments — a genuinely concurrent second payment attempt
+against an already-paid Square Order is rejected by Square with "The order is already paid," and
+`alreadyPaidByConcurrentAttempt()` in the route already turns that into a clean success response).
+
+The gap that WAS real and still open: `decideCheckoutAttemptAction()`'s `REUSE_ORDER_NEW_SQUARE_ORDER`
+result can be returned to **two different concurrent requests** for the same `checkoutAttemptId`,
+if both look up the order before either has persisted a `squareOrderId` onto it. Each would then
+independently call `square.orders.create()`, producing two SEPARATE Square Orders for the same
+logical attempt — which Square's own "already paid" check can't catch, since they're different
+orders. Realistic trigger: not a double-click (the Pay button disables itself while `submitting`),
+but a dropped/timed-out connection on the CLIENT side while the SERVER keeps processing the
+original request to completion — the client resets and the customer retries with a fresh card
+token but the same `checkoutAttemptId`.
+
+Closed in `supabase/migrations/016_square_order_creation_claim.sql` +
+`checkoutAttemptState.ts`'s `decideSquareOrderClaimOutcome()`: before calling
+`square.orders.create()`, the route atomically claims that right via `claim_square_order_creation()`
+(a `squareOrderCreationClaimedAt` sentinel column, self-healing after 30s in case a claimant
+crashes mid-flight). A losing claim never proceeds to Square — it either short-circuits as
+`ALREADY_PAID`, reuses a concurrent winner's `squareOrderId`, or returns the same "still
+processing, check back shortly" response already used elsewhere in this route. Unit-tested in
+isolation (`checkoutAttemptState.test.ts`); real-Preview/real-Square-sandbox concurrency
+verification tracked separately — see the commit that introduced this migration for the result.
 
 ## Why this wasn't wired into the live route this round
 

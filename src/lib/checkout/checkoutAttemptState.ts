@@ -1,10 +1,9 @@
-/** Pure decision logic for the durable payment-attempt state model proposed in
- *  docs/payment-idempotency-design.md -- NOT wired into /api/checkout/pay/route.ts yet (that
- *  requires Square sandbox validation first, which this environment doesn't have). Deliberately
- *  has zero dependency on Supabase or Square's SDK: given "what MapleOrder (if any) already exists
- *  for this stable checkoutAttemptId," decide what the route should do next. The actual DB lookup
- *  and Square calls stay in the route; this function only makes the decision testable in
- *  isolation, with a fake DB/Square client. */
+/** Pure decision logic for the durable payment-attempt state model from
+ *  docs/payment-idempotency-design.md -- wired into /api/checkout/pay/route.ts (live-tested
+ *  against Square sandbox; migrations 011-013). Deliberately has zero dependency on Supabase or
+ *  Square's SDK: given "what MapleOrder (if any) already exists for this stable checkoutAttemptId,"
+ *  decide what the route should do next. The actual DB lookup and Square calls stay in the route;
+ *  this function only makes the decision testable in isolation, with a fake DB/Square client. */
 
 export type MapleOrderStatus = "PENDING_PAYMENT" | "PAID" | "PAYMENT_FAILED" | "CANCELLED";
 
@@ -37,6 +36,43 @@ export type CheckoutAttemptAction =
    *  deliberately NOT silently resurrected by a stale retry. The route should reject this and
    *  tell the customer to start a new checkout (a fresh page load mints a new checkoutAttemptId). */
   | { kind: "REJECT_CANCELLED_ORDER"; orderReference: string };
+
+/** Raw result of the claim_square_order_creation() RPC (supabase/migrations/016_square_order_
+ *  creation_claim.sql) -- the atomic DB-level guard against the one race decideCheckoutAttemptAction
+ *  alone can't close: two requests for the SAME checkoutAttemptId both seeing
+ *  REUSE_ORDER_NEW_SQUARE_ORDER because neither has persisted a squareOrderId yet. */
+export interface SquareOrderClaimResult {
+  claimed: boolean;
+  currentStatus: MapleOrderStatus | null;
+  currentSquareOrderId: string | null;
+  orderReference: string | null;
+}
+
+export type SquareOrderClaimOutcome =
+  /** This request won the claim -- proceed to call square.orders.create(), exactly as before. */
+  | { kind: "PROCEED_CREATE_SQUARE_ORDER" }
+  /** A concurrent request for this order already completed payment between this request's
+   *  earlier checkoutAttemptId lookup and this claim attempt -- return success, never call Square. */
+  | { kind: "ALREADY_PAID"; orderReference: string }
+  /** A concurrent request already created a Square Order for this same MapleOrder -- reuse it
+   *  rather than creating a second one; Square's own "order already paid" rejection (confirmed
+   *  live, migrations 012/013) is still the final backstop if that request's payment lands first. */
+  | { kind: "REUSE_EXISTING_SQUARE_ORDER"; squareOrderId: string }
+  /** Another request's claim is still live (not stale) -- never race forward; the caller should
+   *  return a "still processing, try again shortly" response, same tone as the existing
+   *  payment.status !== "COMPLETED" response in /api/checkout/pay. */
+  | { kind: "CONCURRENT_CLAIM_IN_PROGRESS" };
+
+export function decideSquareOrderClaimOutcome(result: SquareOrderClaimResult): SquareOrderClaimOutcome {
+  if (result.claimed) return { kind: "PROCEED_CREATE_SQUARE_ORDER" };
+  if (result.currentStatus === "PAID" && result.orderReference) {
+    return { kind: "ALREADY_PAID", orderReference: result.orderReference };
+  }
+  if (result.currentSquareOrderId) {
+    return { kind: "REUSE_EXISTING_SQUARE_ORDER", squareOrderId: result.currentSquareOrderId };
+  }
+  return { kind: "CONCURRENT_CLAIM_IN_PROGRESS" };
+}
 
 export function decideCheckoutAttemptAction(existingOrder: ExistingOrderForAttempt | null): CheckoutAttemptAction {
   if (!existingOrder) return { kind: "CREATE_NEW_ORDER" };

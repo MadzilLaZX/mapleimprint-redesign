@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decideCheckoutAttemptAction, type ExistingOrderForAttempt } from "./checkoutAttemptState.ts";
+import {
+  decideCheckoutAttemptAction,
+  decideSquareOrderClaimOutcome,
+  type ExistingOrderForAttempt,
+  type SquareOrderClaimResult,
+} from "./checkoutAttemptState.ts";
 
 function order(overrides: Partial<ExistingOrderForAttempt> = {}): ExistingOrderForAttempt {
   return { id: "order-1", reference: "MO-TESTREF01", status: "PENDING_PAYMENT", squareOrderId: null, ...overrides };
@@ -48,4 +53,37 @@ test("every action for a non-null, non-PAID, non-CANCELLED order carries the SAM
     assert.equal(action.orderReference, "MO-XYZ123");
     assert.equal(action.squareOrderId, "sq-abc");
   }
+});
+
+// --- decideSquareOrderClaimOutcome: the DB-level guard closing the residual race between two
+// requests for the SAME checkoutAttemptId both reaching REUSE_ORDER_NEW_SQUARE_ORDER before
+// either has persisted a squareOrderId (migration 016, claim_square_order_creation()). ---
+
+function claimResult(overrides: Partial<SquareOrderClaimResult> = {}): SquareOrderClaimResult {
+  return { claimed: false, currentStatus: "PENDING_PAYMENT", currentSquareOrderId: null, orderReference: "MO-TESTREF01", ...overrides };
+}
+
+test("claim won -- proceed to create a Square Order, exactly as before this fix existed", () => {
+  const outcome = decideSquareOrderClaimOutcome(claimResult({ claimed: true }));
+  assert.deepEqual(outcome, { kind: "PROCEED_CREATE_SQUARE_ORDER" });
+});
+
+test("SECURITY/CORRECTNESS -- claim lost because a concurrent request already got the order to PAID: return success, never call Square", () => {
+  const outcome = decideSquareOrderClaimOutcome(claimResult({ claimed: false, currentStatus: "PAID" }));
+  assert.deepEqual(outcome, { kind: "ALREADY_PAID", orderReference: "MO-TESTREF01" });
+});
+
+test("SECURITY/CORRECTNESS -- claim lost because a concurrent request already created a Square Order: reuse it, never create a second one", () => {
+  const outcome = decideSquareOrderClaimOutcome(claimResult({ claimed: false, currentSquareOrderId: "sq-winner" }));
+  assert.deepEqual(outcome, { kind: "REUSE_EXISTING_SQUARE_ORDER", squareOrderId: "sq-winner" });
+});
+
+test("claim lost, order still PENDING_PAYMENT with no squareOrderId yet -- another claim is live and not stale; never race forward", () => {
+  const outcome = decideSquareOrderClaimOutcome(claimResult({ claimed: false }));
+  assert.deepEqual(outcome, { kind: "CONCURRENT_CLAIM_IN_PROGRESS" });
+});
+
+test("PAID status takes priority over a reported squareOrderId if somehow both are present on a lost claim", () => {
+  const outcome = decideSquareOrderClaimOutcome(claimResult({ claimed: false, currentStatus: "PAID", currentSquareOrderId: "sq-1" }));
+  assert.deepEqual(outcome, { kind: "ALREADY_PAID", orderReference: "MO-TESTREF01" });
 });
