@@ -476,7 +476,7 @@ export function CheckoutClient() {
         </div>
 
         <div className="order-1 lg:order-2">
-          <OrderSummary items={items} quote={quote} quoteLoading={quoteLoading} />
+          <OrderSummary items={items} quote={quote} quoteLoading={quoteLoading} quoteFailed={Boolean(quoteError)} />
         </div>
       </div>
     </div>

@@ -20,7 +20,23 @@ function money(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-function SummaryLines({ items, quote, quoteLoading }: { items: CartItem[]; quote: CheckoutQuote | null; quoteLoading: boolean }) {
+function SummaryLines({
+  items,
+  quote,
+  quoteLoading,
+  quoteFailed,
+}: {
+  items: CartItem[];
+  quote: CheckoutQuote | null;
+  quoteLoading: boolean;
+  /** True once the quote request has resolved to a real, non-loading failure (e.g. shipping
+   *  unavailable) -- distinguishes "genuinely still loading" from "resolved, but with no quote to
+   *  show," which otherwise look identical to this component (both are quoteLoading=false,
+   *  quote=null) and previously left this panel stuck on an animated "Calculating…" skeleton
+   *  forever even after the main panel had already shown the customer a clear error + Request a
+   *  Shipping Quote CTA. */
+  quoteFailed: boolean;
+}) {
   return (
     <>
       <ul className="space-y-4">
@@ -49,7 +65,15 @@ function SummaryLines({ items, quote, quoteLoading }: { items: CartItem[]; quote
       </ul>
 
       <div className="mt-5 space-y-1.5 border-t border-sand pt-4 text-sm">
-        {quoteLoading || !quote ? (
+        {quoteFailed ? (
+          // The quote request resolved, but with no usable total (e.g. shipping unavailable) --
+          // the main panel already shows the real error and Request a Shipping Quote CTA; this
+          // panel must say so too, not keep animating a "Calculating…" skeleton that implies the
+          // page is still working when it has actually already finished and failed.
+          <p className="py-2 text-sm text-muted" aria-live="polite">
+            Shipping &amp; tax will be confirmed once we have a shipping quote for this order.
+          </p>
+        ) : quoteLoading || !quote ? (
           // Reserves the SAME 4-row height as the real result below (Subtotal/Shipping/Tax/Total)
           // instead of a single line -- the page used to visibly grow taller the moment the
           // debounced quote fetch resolved, since a one-line "Calculating…" was much shorter than
@@ -92,7 +116,17 @@ function SummaryLines({ items, quote, quoteLoading }: { items: CartItem[]; quote
   );
 }
 
-export function OrderSummary({ items, quote, quoteLoading }: { items: CartItem[]; quote: CheckoutQuote | null; quoteLoading: boolean }) {
+export function OrderSummary({
+  items,
+  quote,
+  quoteLoading,
+  quoteFailed = false,
+}: {
+  items: CartItem[];
+  quote: CheckoutQuote | null;
+  quoteLoading: boolean;
+  quoteFailed?: boolean;
+}) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
@@ -101,7 +135,7 @@ export function OrderSummary({ items, quote, quoteLoading }: { items: CartItem[]
       <div className="hidden lg:sticky lg:top-6 lg:block lg:rounded-[24px] lg:bg-white lg:p-6">
         <h2 className="font-display text-sm font-semibold uppercase tracking-wide text-muted">Order Summary</h2>
         <div className="mt-4">
-          <SummaryLines items={items} quote={quote} quoteLoading={quoteLoading} />
+          <SummaryLines items={items} quote={quote} quoteLoading={quoteLoading} quoteFailed={quoteFailed} />
         </div>
       </div>
 
@@ -128,7 +162,7 @@ export function OrderSummary({ items, quote, quoteLoading }: { items: CartItem[]
               className="overflow-hidden"
             >
               <div className="px-5 pb-5">
-                <SummaryLines items={items} quote={quote} quoteLoading={quoteLoading} />
+                <SummaryLines items={items} quote={quote} quoteLoading={quoteLoading} quoteFailed={quoteFailed} />
               </div>
             </motion.div>
           )}
