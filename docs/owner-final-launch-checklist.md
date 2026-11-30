@@ -1,11 +1,13 @@
 # Owner final launch checklist
 
-Written at `checkout-square-payments` HEAD `2141df2`+ (see `git log` for the exact commit this
+Written at `checkout-square-payments` HEAD `71a3c33`+ (see `git log` for the exact commit this
 version shipped with). This is the single, concise handoff for resuming the Production launch —
 detailed technical procedures live in `docs/production-migration-and-launch-plan.md` (migrations),
 `docs/production-launch-runbook.md` (env vars, Square, bucket cutover, real-payment test, full
-GO/NO-GO checklist), and `docs/private-bucket-cutover.md` (artwork storage detail). This document
-is the index, not the manual — nothing below repeats what those already cover in depth.
+GO/NO-GO checklist), `docs/private-bucket-cutover.md` (artwork storage detail), and
+`docs/autonomous-work-checkpoint.md` (what was verified in the most recent autonomous session,
+and with what kind of evidence). This document is the index, not the manual — nothing below
+repeats what those already cover in depth.
 
 **Nothing in this document has been executed.** No Production setting, credential, or data has
 been touched to produce it.
@@ -56,11 +58,30 @@ Verified and ready — no further action needed before launch.
   expose a credential value.
 - 418/418 unit tests, clean TypeScript, clean ESLint, successful production build, Vercel Preview
   confirmed `READY` (`target: null`, never Production) — current as of this round.
+- **Full customer-journey re-verification against the live Preview** (this round): the entire
+  UAT suite (browsing, apparel Studio → real design persistence, drinkware entry point, quote
+  submission + duplicate-protection + validation, admin-redirect, network-failure handling, full
+  cart→checkout→real Square Sandbox payment→order creation, saved designs) re-run fresh — 13/13
+  passed, 1 expected skip (documented pre-existing limitation, not a regression). Plus 16/16
+  local Playwright specs (admin auth, quote drafts, order tracking, saved designs).
+- **Catalogue structural integrity** (this round, new tool: `scripts/check-catalog-coverage.mjs`):
+  all 1769 real products checked for broken routes, duplicate slugs, pricing-function exceptions,
+  and orphaned variant colours — zero errors. 73 "no image" warnings remain (a known, already
+  gracefully-handled supplier-asset gap, not a defect).
+- **Duplicate Square webhook delivery**: the real unique-constraint-based idempotency mechanism
+  (`ProcessedWebhookEvent_squareEventId_key`) was directly verified against real staging
+  Postgres this round — a repeated insert of the same event id correctly fails with the exact
+  error code the webhook route checks for.
 
 ## B. Remaining technical work
 
 Genuinely unfinished implementation or testing — not owner-dependent, but not yet done either.
 
+- **Admin fulfillment transitions (authenticated path)**: the unauthenticated-rejection path is
+  verified, but actually logging in as staff and performing a real status transition hasn't been
+  exercised this session — no `ADMIN_PASSWORD` is configured in this development environment.
+  Low risk (the underlying DB function and route were already code-audited in an earlier round),
+  but worth a real click-through whenever credentials are available locally.
 - **Local Docker-based integration tests** (`privateStorageIntegration.test.ts`,
   `chitChatsQuoteStore.integration.test.ts`'s local-stack path) remain unrun — Docker isn't
   installed in this development environment. Low priority: the equivalent behavior is already

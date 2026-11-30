@@ -15,7 +15,11 @@ import { test, expect, type Page, type BrowserContext } from "@playwright/test";
  * session out from under the later tests.
  */
 
-const PREVIEW_BASE = "https://mapleimprint-redesign-khqd9vnus-zaberali855-2993s-projects.vercel.app";
+// A Preview deployment's own unique URL changes on every push -- hardcoding one here always goes
+// stale. Pass the CURRENT Preview URL via UAT_PREVIEW_BASE_URL when running this suite; the
+// fallback below is only the last URL someone confirmed READY, kept so this file still documents
+// a real, once-working target rather than a placeholder, not because it's expected to stay valid.
+const PREVIEW_BASE = process.env.UAT_PREVIEW_BASE_URL ?? "https://mapleimprint-redesign-khqd9vnus-zaberali855-2993s-projects.vercel.app";
 const SHOT_DIR = "e2e/screenshots/uat";
 const RUN_TAG = `uat${Date.now()}`;
 const UAT_EMAIL = `${RUN_TAG}@example.com`;
