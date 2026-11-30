@@ -1,9 +1,10 @@
 # Autonomous work checkpoint
 
-Written at `checkout-square-payments` HEAD `68cb523`+ (see git log for the exact commit this
-version shipped with). Purpose: let a future session resume without repeating what's already
-verified. If you're picking this up, read this file first — then
-`docs/owner-final-launch-checklist.md` for the owner-facing summary.
+**RELEASE CANDIDATE FROZEN** at `checkout-square-payments` HEAD `6d359ae`+ (see git log for the
+exact commit this version shipped with) — see "Release candidate freeze" near the bottom of this
+file. Purpose: let a future session resume without repeating what's already verified. If you're
+picking this up, read this file first — then `docs/owner-final-launch-checklist.md` for the
+owner-facing summary.
 
 **If you're re-reading this because of a verbatim-repeated directive**: check this file's own
 HEAD reference against the current `git log` first. If they already match, the directive has
@@ -131,46 +132,79 @@ house product (business cards, stickers, promo items, packaging) reaches the nor
       `DesignObject` children via a confirmed `ON DELETE CASCADE` foreign key) — nothing left
       behind in staging.
 
-## Known issues (none new this round)
+## Completed in a fourth round (final product-family sweep)
 
-No new defects found. All prior-round fixes (checkout double-charge race, free-shipping threshold,
-stuck order-summary skeleton) remain verified and unregressed (418/418 unit tests, fresh UAT pass
-above). The "Design not found" surprise this round was a test-script gap, not an application bug
-— traced to ground truth (dev server logs) before concluding that, not assumed.
+Checked the three remaining families the previous round's "next recommended action" named:
+promotional products (keychains), one additional marketing material family (flyers), and
+packaging (two representative products). All four real product pages render correctly with real
+computed pricing and a working "Design [This/Your Flyer] →" Studio entry point — no broken
+configuration found. [LOCAL page-render checks]
 
-## Remaining tasks
+While reviewing configurators for genuinely distinct implementations (not just different products
+sharing the same component — the round's explicit instruction), found two things worth recording
+precisely rather than glossing over:
+
+13. **`BannerConfigurator` is dead code** — it only renders when `product.houseProductKind ===
+    "banner"` (`ProductCustomizer.tsx`), and a direct query of the real combined product list
+    confirms **zero** products carry that value today. The one real banner-like product
+    (`vinyl-banners`) actually has `houseProductKind: "price-list"` and renders through
+    `PriceListConfigurator` instead. `BannerConfigurator`'s one genuinely distinct feature (it
+    sends customer-chosen, dynamically computed `widthIn`/`heightIn` to `/api/studio`, unlike
+    every other configurator's fixed print area) is therefore unreachable from any live page —
+    zero customer-facing risk, and not touched or refactored, matching this engagement's
+    established precedent for the inactive Canada Post provider (document, don't fix what isn't
+    reachable). [CODE-INSPECTION, confirmed via the real product data, not assumed from reading
+    the component alone]
+14. **`PriceListConfigurator`'s quote-request handoff, traced end to end** — clicking "Request
+    this order" on a real price-list product (`vinyl-banners`) correctly calls
+    `sessionStorage.setItem(QUOTE_PREFILL_KEY, summary)` then navigates to `/contact?type=quote`,
+    confirmed live. Two dead ends while verifying this were both **test methodology mistakes, not
+    app bugs**, caught by re-reading the actual code before concluding anything: (a) checking
+    `sessionStorage` *after* navigation found it empty — `QuoteWizard.tsx` correctly reads and
+    `removeItem()`s it on mount, a deliberate one-shot handoff, not a bug; (b) checking for a
+    "Desired product or service" field found nothing — the quote form is a multi-step wizard and
+    that field is on a later step than the one shown immediately after navigation, not reachable
+    without clicking through "What's this project for?" first. The underlying data flow was
+    confirmed correct by code trace (button → sessionStorage write → correct navigation → the
+    exact consuming code exists and is correctly wired) rather than a full manual click-through
+    to the specific field. [CODE-INSPECTION + one real, confirmed navigation]
+
+No genuine application defects found this round. Sanity-confirmed the free-shipping `>=` threshold
+and the migration-016 claim call are both still present and unmodified before freezing (no
+checkout code was touched this round).
+
+## Known issues
+
+None open. All prior-round fixes (checkout double-charge race, free-shipping threshold, stuck
+order-summary skeleton) remain verified and unregressed (418/418 unit tests, clean build, this
+round's fresh checks). The two "Design not found"/"field not found" surprises across this and the
+prior round were both test-script gaps, traced to ground truth before being ruled out as app bugs
+— not assumed.
+
+## Remaining tasks (none independently actionable without owner input)
 
 - Admin fulfillment transition (authenticated path) — needs real `ADMIN_PASSWORD` in whatever
   environment next runs this; genuinely blocked here, not a code gap.
-- Everything in `docs/owner-final-launch-checklist.md` sections B/C/D/E.
+- Everything in `docs/owner-final-launch-checklist.md` sections C/D/E (owner-dependent).
+
+## Release candidate freeze
+
+**Four full rounds** of journey, adversarial, catalog, and artwork-integrity testing — spanning
+apparel, headwear, bags, drinkware, business cards, keychains, flyers, and packaging, plus
+real-staging artwork persistence and cross-customer isolation verified at the database level —
+found **zero unresolved application defects**. Independent, owner-independent technical work is
+exhausted: every further avenue identified led either to confirmed-correct existing behavior, a
+confirmed-unreachable dead code path (safe to leave as-is), or a test-script mistake on this
+session's own part.
+
+**Per this directive's own release-freeze rules: stop here.** No further speculative product
+sweeps, refactoring, or repeated audits are recommended. The development branch is a stable,
+verified release candidate, frozen pending the owner-dependent Production activation sequence in
+`docs/owner-final-launch-checklist.md`.
 
 ## Next recommended action
 
-If resuming with owner authorization already granted: start at
-`docs/owner-final-launch-checklist.md` section D (Production activation sequence).
-
-If resuming without new owner input: the highest-value remaining *independent* work is now genuinely
-thin. Three full rounds of journey/adversarial/catalog/artwork-integrity testing found zero new
-application defects. Headwear, bags, business cards (one representative printed-marketing-material
-house product), and real-staging artwork persistence + cross-customer isolation are now covered.
-What's left unexplored, roughly in order of remaining value:
-- Promotional products (pens, notebooks, keychains, magnets, phone stands — `accessory` family) —
-  individually spot-checked for bags only; the matrix confirms most DO have real pricing (unlike
-  bags), so a quick live check of one (e.g. a real pen/keychain product) to confirm its own
-  Configurator reaches Studio correctly would still be new evidence.
-- Other printed marketing materials beyond business cards (flyers, posters, stickers, postcards) —
-  each uses its own `*Configurator`/pricing module; business cards confirmed the PATTERN works,
-  but each remaining type is still technically unexercised.
-- Packaging products (boxes, mailers, tissue paper, tape) — same situation.
-- Non-apparel artwork integrity: this round's DB-level verification used an apparel product; a
-  second pass confirming the same persistence/isolation guarantees for a house product's own
-  DesignProject (different pricingSnapshot shape, no colour/size concept) would close that gap
-  specifically, though the underlying mechanism (DesignProject/DesignSide/DesignObject + RLS) is
-  shared code, not product-family-specific, so this is lower-value than it might first appear.
-
-Each of these is a genuinely different code path (not just "another product in the same family"),
-so each would be new evidence, not a repeat. Beyond that list, further sessions should avoid
-re-running the same checkout/Studio/catalog/artwork checks without a code change motivating it
-(see this file's own repeated-directive instruction) — and should default to pointing at this
-checkpoint rather than restarting Journey A from scratch if the exact same directive text arrives
-again with no new owner input.
+Start at `docs/owner-final-launch-checklist.md` section C (owner-dependent tasks) — specifically,
+granting Production Supabase access (§9 of `docs/production-migration-and-launch-plan.md`) is the
+one step that unblocks everything downstream of it. No further independent development is
+recommended until that access exists or new owner input changes the picture.

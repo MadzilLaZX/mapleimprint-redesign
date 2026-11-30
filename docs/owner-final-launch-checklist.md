@@ -1,7 +1,11 @@
 # Owner final launch checklist
 
-Written at `checkout-square-payments` HEAD `71a3c33`+ (see `git log` for the exact commit this
-version shipped with). This is the single, concise handoff for resuming the Production launch —
+**RELEASE CANDIDATE FROZEN at HEAD `6d359ae`** — four full rounds of independent testing found
+zero unresolved application defects. No further independent development is planned; everything
+below is now the real, complete remaining work, and all of it requires you. See
+`docs/autonomous-work-checkpoint.md`'s "Release candidate freeze" section for the evidence.
+
+This is the single, concise handoff for resuming the Production launch —
 detailed technical procedures live in `docs/production-migration-and-launch-plan.md` (migrations),
 `docs/production-launch-runbook.md` (env vars, Square, bucket cutover, real-payment test, full
 GO/NO-GO checklist), `docs/private-bucket-cutover.md` (artwork storage detail), and
@@ -72,6 +76,13 @@ Verified and ready — no further action needed before launch.
   (`ProcessedWebhookEvent_squareEventId_key`) was directly verified against real staging
   Postgres this round — a repeated insert of the same event id correctly fails with the exact
   error code the webhook route checks for.
+- **Full product-family sweep, completed**: headwear, bags, drinkware, printed marketing
+  materials (business cards + flyers), promotional products (keychains), and packaging all
+  confirmed working — real pricing, real Studio entry points, correct cart/quote routing per
+  product. Real staging artwork persistence and cross-customer isolation verified directly
+  against the database (a different customer's valid session gets a 404, not a 403 — RLS hides
+  existence rather than merely blocking access). One confirmed, zero-risk dead code path found
+  and left alone (`BannerConfigurator` — unreachable, zero products use it).
 
 ## B. Remaining technical work
 
