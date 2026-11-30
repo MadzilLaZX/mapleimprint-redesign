@@ -1,6 +1,6 @@
 # Autonomous work checkpoint
 
-Written at `checkout-square-payments` HEAD `c7bfa67`+ (see git log for the exact commit this
+Written at `checkout-square-payments` HEAD `68cb523`+ (see git log for the exact commit this
 version shipped with). Purpose: let a future session resume without repeating what's already
 verified. If you're picking this up, read this file first — then
 `docs/owner-final-launch-checklist.md` for the owner-facing summary.
@@ -90,11 +90,53 @@ recommended action": genuinely untested Studio product families.
     a real bag product page directly (`columbia-zigzag-ii-30l-backpack`) and reading the actual
     rendered message/button. [LOCAL-MOCKED, direct page read]
 
+## Completed in a third round (product-family coverage matrix + real artwork integrity)
+
+Built a quick coverage matrix by querying the real combined product list directly (not guessing):
+most house products (drinkware, promotional merchandise, printed marketing materials, packaging,
+personalized engraving) actually DO have real computed `startingPrice`/pricing via their own
+quote functions (`quoteBusinessCard`, `quoteSticker`, `quotePromo`, etc.) — **bags/aprons/
+accessories are the outlier**, not the norm, contrary to an easy assumption. Confirmed via
+`StudioClient.tsx`: `requiresQuote` is driven ONLY by `drinkwareConfigFor()` — every other priced
+house product (business cards, stickers, promo items, packaging) reaches the normal
+"Approve & add to cart" path, not a forced quote.
+
+11. **New: printed marketing materials (business cards) full Studio journey** — new spec
+    `e2e/studioPaperProductJourney.spec.ts` confirms, rather than assumes, that a real
+    self-service-priced house product reaches the real cart/checkout path. **Found and fixed a
+    bug in the test itself, not the app**: the first draft omitted `installStudioMocks()`
+    (wrongly assumed "no mocks needed" since config/pricing is client-side), which surfaced as
+    "Design not found" in the UI. Direct investigation (bypassing the UI, calling
+    `/api/studio` POST then GET directly) traced the REAL cause to the dev server log: a clean,
+    named `SUPABASE_SERVICE_ROLE_KEY is not set` 500 — the same already-known local-environment
+    limitation documented multiple times this engagement, not a new defect. The real POST
+    endpoint itself was separately confirmed to accept a `"card-front"` sideType payload and
+    return a real id (200) before mocks were added. Fixed test passes on Desktop Chrome + Mobile
+    Chrome. [LOCAL-MOCKED for the Studio mechanics; one direct, unmocked request confirming the
+    real POST route accepts this payload shape]
+12. **Real staging artwork integrity, verified at the database level (this round's major-priority
+    item)** — created a real DesignProject via Studio on the live Preview (real staging
+    Supabase), added a real text object, confirmed the real autosave "Saved" indicator, then:
+    - Queried staging Postgres directly for the `DesignProject` row: real `ownerSession`, correct
+      `productSlug`, `frozenAt` correctly null (never approved), `updatedAt` reflecting the save.
+    - Queried `DesignSide`/`DesignObject` directly: the real text object ("Heading") persisted to
+      the correct side (`front`), with `back`/`left-chest` correctly empty — not merely inferred
+      from a UI success message. [REAL-DB-DIRECT]
+    - **Cross-customer isolation, the real test**: a second browser context with NO cookie gets
+      `400 "Missing Studio session"`; a second context with a DIFFERENT, genuinely valid
+      `mi-session` cookie gets `404 "Design not found"` — not a `403`, meaning RLS makes another
+      customer's design invisible rather than confirming its existence. [REAL-STAGING,
+      direct HTTP requests against the real deployed Preview]
+    - Both synthetic test `DesignProject` rows deleted afterward (cascaded to their `DesignSide`/
+      `DesignObject` children via a confirmed `ON DELETE CASCADE` foreign key) — nothing left
+      behind in staging.
+
 ## Known issues (none new this round)
 
 No new defects found. All prior-round fixes (checkout double-charge race, free-shipping threshold,
 stuck order-summary skeleton) remain verified and unregressed (418/418 unit tests, fresh UAT pass
-above).
+above). The "Design not found" surprise this round was a test-script gap, not an application bug
+— traced to ground truth (dev server logs) before concluding that, not assumed.
 
 ## Remaining tasks
 
@@ -108,20 +150,27 @@ If resuming with owner authorization already granted: start at
 `docs/owner-final-launch-checklist.md` section D (Production activation sequence).
 
 If resuming without new owner input: the highest-value remaining *independent* work is now genuinely
-thin. Two full rounds of journey/adversarial/catalog testing found zero new application defects.
-Headwear and bags (this round's focus) are now covered. What's left unexplored, roughly in order
-of remaining value:
-- Promotional products (pens, notebooks, keychains, magnets, phone stands — `accessory` family,
-  same locations as bags) — likely the same quote-only pattern already confirmed for bags, but not
-  individually spot-checked.
-- Printed marketing materials (business cards, flyers, posters, stickers) — these use entirely
-  different Configurators (`PriceListConfigurator`/house pricing quote functions), never exercised
-  by any Studio journey test in this repo.
-- Packaging products (boxes, mailers, tissue paper, tape) — same situation as marketing materials.
+thin. Three full rounds of journey/adversarial/catalog/artwork-integrity testing found zero new
+application defects. Headwear, bags, business cards (one representative printed-marketing-material
+house product), and real-staging artwork persistence + cross-customer isolation are now covered.
+What's left unexplored, roughly in order of remaining value:
+- Promotional products (pens, notebooks, keychains, magnets, phone stands — `accessory` family) —
+  individually spot-checked for bags only; the matrix confirms most DO have real pricing (unlike
+  bags), so a quick live check of one (e.g. a real pen/keychain product) to confirm its own
+  Configurator reaches Studio correctly would still be new evidence.
+- Other printed marketing materials beyond business cards (flyers, posters, stickers, postcards) —
+  each uses its own `*Configurator`/pricing module; business cards confirmed the PATTERN works,
+  but each remaining type is still technically unexercised.
+- Packaging products (boxes, mailers, tissue paper, tape) — same situation.
+- Non-apparel artwork integrity: this round's DB-level verification used an apparel product; a
+  second pass confirming the same persistence/isolation guarantees for a house product's own
+  DesignProject (different pricingSnapshot shape, no colour/size concept) would close that gap
+  specifically, though the underlying mechanism (DesignProject/DesignSide/DesignObject + RLS) is
+  shared code, not product-family-specific, so this is lower-value than it might first appear.
 
 Each of these is a genuinely different code path (not just "another product in the same family"),
 so each would be new evidence, not a repeat. Beyond that list, further sessions should avoid
-re-running the same checkout/Studio/catalog checks without a code change motivating it (see this
-file's §16 instruction: "don't repeatedly perform the same checks without new evidence") — and
-should default to pointing at this checkpoint rather than restarting Journey A from scratch if the
-exact same directive text arrives again with no new owner input.
+re-running the same checkout/Studio/catalog/artwork checks without a code change motivating it
+(see this file's own repeated-directive instruction) — and should default to pointing at this
+checkpoint rather than restarting Journey A from scratch if the exact same directive text arrives
+again with no new owner input.
