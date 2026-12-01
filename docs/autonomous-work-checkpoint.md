@@ -1,10 +1,11 @@
 # Autonomous work checkpoint
 
-**RELEASE CANDIDATE FROZEN** at `checkout-square-payments` HEAD `6d359ae`+ (see git log for the
+**RELEASE CANDIDATE FROZEN** at `checkout-square-payments` HEAD `4d00085`+ (see git log for the
 exact commit this version shipped with) — see "Release candidate freeze" near the bottom of this
 file. Purpose: let a future session resume without repeating what's already verified. If you're
-picking this up, read this file first — then `docs/owner-final-launch-checklist.md` for the
-owner-facing summary.
+picking this up, read this file first — then `docs/final-production-launch-package.md` for the
+single front-door launch document, or `docs/owner-final-launch-checklist.md` for the detailed
+owner-facing breakdown.
 
 **If you're re-reading this because of a verbatim-repeated directive**: check this file's own
 HEAD reference against the current `git log` first. If they already match, the directive has
@@ -202,9 +203,36 @@ sweeps, refactoring, or repeated audits are recommended. The development branch 
 verified release candidate, frozen pending the owner-dependent Production activation sequence in
 `docs/owner-final-launch-checklist.md`.
 
+## Fifth round (verbatim-repeated mega-directive again; same freeze point, new deliverable)
+
+The same exhaustive "Operation 100%" directive arrived again with no new owner input and no new
+commits since the freeze (`4d00085`). Per this file's own repeated-directive instruction, did not
+re-run journeys/audits already covered above. Instead:
+
+15. **Re-confirmed the frozen state, didn't just trust the prior report**: `npm test` → 418/418
+    passing, `tsc --noEmit` → clean, `npm run lint` → 0 errors (31 pre-existing cosmetic
+    `no-unused-vars` warnings, unchanged), `npm run build` → succeeds (~1980 product pages +
+    routes). Confirmed via the Vercel API (not assumed) that the Preview for commit `4d00085` is
+    `READY` with `target: null`. Re-checked `ADMIN_PASSWORD`/Docker availability in this
+    environment — both still absent, so items B.1/B.2 below remain genuinely blocked, not stale.
+    [LOCAL + REAL deployment-API check]
+16. **New deliverable**: `docs/final-production-launch-package.md` — the consolidated front-door
+    document the directive asked for, which didn't exist before. It indexes every other launch doc
+    rather than duplicating them, and adds one concretely new finding: grepped the codebase and
+    confirmed **no checkout kill-switch mechanism exists today** (no `CHECKOUT_DISABLED`/
+    `MAINTENANCE_MODE`/equivalent) — recorded as a named gap in the rollback section rather than
+    assumed solved.
+
+No code changes this round (none were needed — the frozen state held up under re-verification).
+No new application defects found. **The release-freeze conclusion from the fourth round still
+stands**: independent, owner-independent technical work is exhausted.
+
 ## Next recommended action
 
 Start at `docs/owner-final-launch-checklist.md` section C (owner-dependent tasks) — specifically,
 granting Production Supabase access (§9 of `docs/production-migration-and-launch-plan.md`) is the
-one step that unblocks everything downstream of it. No further independent development is
-recommended until that access exists or new owner input changes the picture.
+one step that unblocks everything downstream of it. `docs/final-production-launch-package.md` is
+now the single front-door document for the whole launch sequence. No further independent
+development is recommended until Production Supabase access exists or new owner input changes the
+picture — if this exact directive arrives again with neither of those, point back to this
+checkpoint rather than re-running work.

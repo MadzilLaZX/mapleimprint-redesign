@@ -1,0 +1,175 @@
+# Final Production launch package
+
+**Status: RELEASE CANDIDATE FROZEN.** This is the single top-level entry point for launching
+Maple Imprint to Production. It is an index with a short summary of each area — it does not repeat
+the detailed procedures that already exist in the documents it links to.
+
+**Nothing in this document, or any document it links to, has been executed against Production.**
+No Production setting, credential, or data has been touched to produce this package.
+
+---
+
+## 1. Exact release commit
+
+- Branch: `checkout-square-payments`
+- Release-candidate commit: `4d00085` ("Freeze release candidate: final product-family sweep
+  complete, zero open defects")
+- Re-confirmed this session (2026-12-02), no code changed since the freeze: working tree clean
+  except an unrelated untracked `debug.log` (a local Chromium/Electron log file, not part of the
+  application — not committed).
+
+## 2. Verified Preview deployment
+
+- Vercel deployment `dpl_4eirRbyDYhRvz5giFtQ2XqNXwgWG` for commit `4d00085`: **READY**,
+  `target: null` (never Production).
+  `https://mapleimprint-redesign-112zl24li-zaberali855-2993s-projects.vercel.app`
+- Re-verified this session directly via the Vercel deployments API — not assumed from a prior
+  report.
+
+## 3. Final test results (re-run this session, not reused from memory)
+
+| Check | Result |
+|---|---|
+| Unit tests (`npm test`) | **418/418 passing** |
+| TypeScript (`npx tsc --noEmit`) | Clean, 0 errors |
+| ESLint (`npm run lint`) | 0 errors, 31 pre-existing `no-unused-vars` warnings (unused destructured params in test mocks/stubs — cosmetic, unchanged from prior rounds) |
+| Production build (`npm run build`) | Succeeds — all ~1980 product pages + routes compile |
+
+No regressions. This confirms the frozen state in `docs/autonomous-work-checkpoint.md` is still
+accurate as of today; see that file for the full evidence trail (four rounds of journey,
+adversarial, catalog, and artwork-integrity testing against real staging).
+
+## 4. Known technical limitations (not launch-blocking, documented not hidden)
+
+- **Admin fulfillment transitions (authenticated path)**: unauthenticated-rejection is verified;
+  the real logged-in transition hasn't been click-tested in this environment because no
+  `ADMIN_PASSWORD` is configured locally. The underlying DB function/route were already
+  code-audited. Re-confirmed still blocked this session — not a regression, unchanged.
+- **Local Docker-based integration tests**: still unavailable in this environment (`docker` not
+  found). Equivalent behavior already verified against real staging Supabase via Preview.
+- **Vercel Cron wiring** for the Chit Chats quote-cleanup route: deliberately not wired yet —
+  Vercel Crons only fire against Production, so adding this now would plant a dormant
+  Production-activating config ahead of time. Revisit during Production activation (Stage C below).
+- **Real Chit Chats rate pipeline**: untestable until at least one real packaging profile exists
+  (owner-dependent, item 6.4 below).
+- **`BannerConfigurator`**: confirmed dead code (zero live products use `houseProductKind:
+  "banner"`). Left in place, matching the established precedent of documenting rather than
+  removing unreachable code during this engagement.
+
+## 5. Production migration requirements
+
+Full procedure: `docs/production-migration-and-launch-plan.md`. Summary:
+
+- Apply migrations 001–016, in order, against the real Production Supabase project (never done —
+  Production schema is currently unverified/unknown from this side, since no access exists yet).
+- Migration 013 must run as a single script execution (it drops and recreates a payment-critical
+  function) — do not split it across multiple statements/runs.
+- Migration 016 introduces the atomic Square-Order-creation claim that closes the checkout
+  double-charge race — functionally re-verified this engagement against real staging Postgres
+  (concurrent claim attempts: exactly one winner).
+- Pay attention to Postgres's grant behavior on function signature changes: a changed parameter
+  list creates a new overload with its own default `PUBLIC` grant — always re-check grants after
+  any function-signature migration, not just assume the old grant carried over.
+- Run `scripts/production-readiness-checks.sql` before and after migrating, in the Supabase SQL
+  editor, to get a concrete before/after diff of actual schema state.
+
+## 6. Required configuration
+
+| Area | What's needed | Owner-dependent? |
+|---|---|---|
+| Supabase | Production org access granted to the connector account; `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` set in Vercel Production | Yes — access grant |
+| Square | `NEXT_PUBLIC_SQUARE_ENVIRONMENT=production` confirmed in Vercel; webhook subscription URL confirmed matching and enabled in Square's dashboard | Yes — dashboard confirmation |
+| Tax | GST/HST (+ QST if selling to Quebec) registration confirmed with accountant; code defaults to $0 tax until flipped | Yes — registration status |
+| Shipping | Real packaging dimensions/weights for at least one product; shipping-origin address confirmed in Chit Chats dashboard | Yes — physical measurement + dashboard |
+| Storage | `design-uploads` bucket flipped to private in Production (code already supports this; staging has run this way since creation) | Yes — one dashboard toggle, then smoke test |
+| Notifications | `OWNER_NOTIFICATION_EMAIL` — a real address, or a deliberate decision to leave unset | Yes — business decision |
+
+## 7. Tax and shipping prerequisites
+
+See `docs/production-launch-handoff.md` items 2–3 for the exact ask, and
+`docs/packaging-measurement-worksheet.md` for the measurement procedure. Both have a documented
+"launch now, activate later" fallback (Path A in `production-launch-handoff.md`): $0 tax and
+free/flat shipping are safe, honest interim defaults already coded — not bugs, not silent
+mistakes.
+
+## 8. Square activation procedure
+
+Full checklist: `docs/chit-chats-production-readiness.md` (shipping side) and
+`docs/production-launch-runbook.md` (Square side). Summary:
+1. Confirm `NEXT_PUBLIC_SQUARE_ENVIRONMENT=production` in Vercel.
+2. Confirm Square dashboard webhook subscription URL matches `SQUARE_WEBHOOK_NOTIFICATION_URL`
+   exactly and is enabled.
+3. Confirm Sandbox and Production credentials cannot be mixed — verified this engagement: the
+   codebase reads a single `NEXT_PUBLIC_SQUARE_ENVIRONMENT` value per deployment target (Preview
+   vs Production use Vercel's separate env-var scoping), so there is no code path that can read a
+   Sandbox key while believing it's in Production or vice versa.
+4. Perform the one real-card payment + refund test (owner-performed, Stage D below) — this is
+   also the only way to confirm Square's live payment form correctly accepts a real Canadian
+   billing postal code (Sandbox cannot test this at all).
+
+## 9. Artwork privacy cutover procedure
+
+Full procedure: `docs/private-bucket-cutover.md`. Summary: code is ready and already
+dress-rehearsed on staging (private since creation). Remaining step is a single Production
+dashboard toggle (`design-uploads` bucket public → private) followed immediately by a four-step
+smoke test (upload → reload → remove-background → quote submission → admin view → ZIP download).
+
+## 10. Owner action checklist
+
+See `docs/owner-final-launch-checklist.md` section C for the authoritative list. In priority
+order:
+1. Grant Production Supabase access (unblocks everything else — do this first).
+2. Confirm GST/HST (+QST) registration with your accountant.
+3. Confirm the Chit Chats shipping-origin address.
+4. Provide real measured packaging dimensions/weights for at least one product.
+5. Confirm Square Production environment + webhook configuration in the respective dashboards.
+6. Personally authorize and perform the one real-card payment + refund test.
+7. Give final sign-off before public checkout traffic is enabled.
+
+## 11. Production launch sequence
+
+Full step-by-step: `docs/owner-final-launch-checklist.md` section D. In order:
+1. Read-only Production schema verification (`scripts/production-readiness-checks.sql`).
+2. Apply migrations 001–016 in order (013 as one execution).
+3. Re-run the verification script to confirm end state.
+4. Set Production's `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel.
+5. Execute the artwork-storage privacy cutover + immediate smoke test.
+6. Perform the real-card payment + refund test.
+7. Run the full GO/NO-GO checklist (`docs/production-launch-runbook.md` §8 /
+   `docs/owner-final-launch-checklist.md` section E).
+8. Deploy `checkout-square-payments` to Production (merge/promote) — the one step this entire
+   engagement has deliberately never performed.
+
+## 12. Rollback and recovery plan
+
+Full detail: `docs/production-launch-runbook.md`. Key points, stated plainly rather than assumed
+safe:
+
+- **Application rollback** (bad deploy, no data touched): Vercel instant rollback to the previous
+  Production deployment. Safe and fast — this is the easy case.
+- **Migration rollback is NOT automatically safe.** None of migrations 001–016 should be assumed
+  reversible by simply running an inverse script:
+  - Migrations that add columns/tables with defaults are low-risk to leave in place even if the
+    app is rolled back (old code simply won't reference the new column).
+  - Migration 016's claim mechanism is safety-critical for checkout — do not drop it while any
+    Production traffic might still be relying on it, even during a rollback.
+  - If a migration must be undone, write and review a specific reverse migration for that
+    migration, do not guess a generic `DROP`/`ALTER`.
+- **Checkout stop switch**: if a Production incident requires stopping checkout immediately
+  without a full redeploy, the fastest safe lever is pausing the Square webhook subscription
+  and/or temporarily disabling the Production environment variable Square reads — document the
+  exact mechanism you choose at the time, since no pre-built "kill switch" route exists in the
+  codebase today (noted here as a gap, not assumed solved).
+- **Storage rollback**: reverting `design-uploads` from private back to public is possible in the
+  Supabase dashboard but re-exposes every previously-uploaded file's permanent URL — treat this as
+  a last resort, not a casual toggle.
+- **Stop conditions**: halt and do not proceed past the current stage if: a migration step errors
+  (even partially), the post-migration verification script doesn't match the expected schema, the
+  real-card test charges the wrong amount, or the webhook fails to fire/record on that same test
+  payment. Each of these is a "stop and investigate," not a "retry and hope."
+
+---
+
+*For the full evidence trail behind every claim above, see `docs/autonomous-work-checkpoint.md`.
+For the owner-facing task breakdown, see `docs/owner-final-launch-checklist.md`. Neither of those
+is superseded by this document — this one is the front door; those are the rooms behind it.*
