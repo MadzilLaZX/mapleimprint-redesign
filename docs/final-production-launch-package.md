@@ -19,29 +19,29 @@ owner-facing version of everything below.
 ## 1. Exact release commit
 
 - Branch: `checkout-square-payments`
-- Release-candidate commit: `4d00085` ("Freeze release candidate: final product-family sweep
-  complete, zero open defects")
-- Re-confirmed this session (2026-12-02), no code changed since the freeze: working tree clean
-  except an unrelated untracked `debug.log` (a local Chromium/Electron log file, not part of the
-  application — not committed).
+- Current commit: `af031cc` ("Add launch gate, Square/Vercel-env safety guard, and owner/staff
+  go-live docs") — built on the frozen release candidate `4d00085`, no application behavior
+  regressed since.
+- Working tree clean except an unrelated untracked `debug.log` (a local Chromium/Electron log
+  file, not part of the application — not committed).
 
 ## 2. Verified Preview deployment
 
-- Vercel deployment `dpl_4eirRbyDYhRvz5giFtQ2XqNXwgWG` for commit `4d00085`: **READY**,
+- Vercel deployment `dpl_ESkMomxh2SHUfsepNBJmnwCrhUTZ` for commit `af031cc`: **READY**,
   `target: null` (never Production).
-  `https://mapleimprint-redesign-112zl24li-zaberali855-2993s-projects.vercel.app`
-- Re-verified this session directly via the Vercel deployments API — not assumed from a prior
-  report.
+  `https://mapleimprint-redesign-n99yjhhop-zaberali855-2993s-projects.vercel.app`
+- Confirmed via the Vercel deployments API after the build actually completed (checked while it
+  was still `BUILDING`, re-checked and confirmed `READY` before reporting it as such).
 
 ## 3. Final test results (re-run this session, not reused from memory)
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | **421/421 passing** |
+| Unit tests (`npm test`) | **426/426 passing** |
 | TypeScript (`npx tsc --noEmit`) | Clean, 0 errors |
 | ESLint (`npm run lint`) | 0 errors, 31 pre-existing `no-unused-vars` warnings (unused destructured params in test mocks/stubs — cosmetic, unchanged from prior rounds) |
 | Production build (`npm run build`) | Succeeds — all ~1980 product pages + routes compile |
-| Live Preview UAT (`e2e/uat/liveAcceptance.spec.ts` against the current deployment) | **13/13 passed**, 1 expected skip (pre-existing, documented limitation) |
+| Live Preview UAT (`e2e/uat/liveAcceptance.spec.ts` against this exact deployment) | **13/13 passed**, 1 expected skip (pre-existing, documented limitation) — re-run specifically because this round's `squareEnvironmentGuard.ts` change touches the checkout code path; UAT-11's real Square Sandbox payment confirms it didn't regress |
 | Local Playwright (`e2e/`, Desktop Chrome) | **37/38 passed**, 1 known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`, self-documented in that spec's own header — not a regression), 4 skipped (Mobile-Chrome-only specs, project filter) |
 
 No regressions. This confirms the frozen state in `docs/autonomous-work-checkpoint.md` is still
