@@ -1,0 +1,77 @@
+# Staff operating guide
+
+Covers exactly what the `/admin` section can do today — nothing here describes a feature that
+doesn't exist yet. If a task below isn't possible in the UI, that's stated explicitly rather than
+implied.
+
+## Logging in
+
+Go to `/admin/login` and enter the shared staff password (`ADMIN_PASSWORD`). There are no
+separate per-staff accounts — anyone with the password has full access to everything below. The
+session lasts 12 hours, then you'll need to log in again.
+
+## Processing a paid order
+
+1. Go to `/admin/orders`. Filter by payment status (`Paid`) and/or fulfillment status, or search
+   by order reference, customer name, or email.
+2. Click the order's reference to open its detail page. You'll see the customer's contact info,
+   fulfillment method (pickup or delivery address), order total breakdown, and — for delivery
+   orders — any stored Chit Chats shipping quote.
+3. The **Fulfillment** panel shows the order's current stage and the one next action available:
+   - `Not started` → **Mark In production** (the first real action; "Awaiting production" is set
+     automatically the instant payment succeeds, before you do anything).
+   - `In production` → pickup orders show **Mark Ready for pickup**; delivery orders show a
+     carrier + tracking number field and **Mark Shipped** (tracking number is required — the
+     button won't submit without one).
+   - `Ready for pickup` or `Shipped` → **Mark Completed**.
+   - Once `Completed`, the panel just says the order is done — there's nothing further to click.
+4. Each click is final for that step — there's no "undo" button. If you click the wrong one, there
+   is no in-app way to revert it (see "Mistakes" below).
+
+## Retrieving customer artwork
+
+On an order or quote detail page, each line item shows its own file card, and a **Download all
+files (.zip)** button retrieves everything for the whole order/quote at once (original uploads,
+production-ready files, and a `design.json` reference file). This works the same way whether the
+`design-uploads` bucket is public or private — the app always serves a valid link.
+
+## Handling a quote request
+
+1. Go to `/admin/quotes`. Filter by status or search the same way as orders.
+2. Click a reference to see the customer's full submission (project description, quantity,
+   budget, message, any attached files via the same ZIP download).
+3. **There is currently no button in the UI to change a quote's status** (e.g. moving it from
+   `Submitted` to `Reviewing`/`Quoted`/`Won`/`Lost`). The status field exists and is filterable,
+   but nothing in `/admin` writes to it today. Track quote follow-up outside the app (email,
+   spreadsheet, whatever process you already use) until this is built.
+
+## Handling a failed payment
+
+There is no special UI for this. A failed payment just shows up in `/admin/orders` filtered to
+payment status `Payment failed` — no fulfillment panel appears (only `PAID` orders get one). To
+help a customer whose card was declined: ask them to retry checkout from their cart (nothing is
+lost — the cart isn't cleared on a failed payment). There's no admin-side "retry" or "resend
+payment link" button.
+
+## Handling a shipping exception
+
+If a delivery order's stored Chit Chats quote looks wrong, or a carrier loses a package, there is
+no in-app correction tool — the order detail page only *displays* the quote that was captured at
+checkout time, it can't be edited there. Handle the correction directly with the carrier and
+update the customer manually; record what happened outside the app for now.
+
+## Mistakes — what you can't undo
+
+- A fulfillment status transition, once clicked, has no "go back" button. (The underlying
+  database does keep a permanent audit trail of every transition with a timestamp —
+  `MapleOrderFulfillmentEvent` — so nothing is silently lost, but correcting a mis-click today
+  requires a direct database fix, not something staff can do from `/admin`.)
+- There's no way to cancel or refund an order from `/admin` — refunds are done directly in the
+  Square dashboard (outside this app entirely).
+
+## What staff do NOT have access to
+
+- Production Supabase, Square, or Chit Chats dashboards — those are separate logins, not reachable
+  from `/admin`.
+- Customer accounts — there's no customer login system; customers reach their own orders via
+  `/account/orders` using their order number + email, not a password.

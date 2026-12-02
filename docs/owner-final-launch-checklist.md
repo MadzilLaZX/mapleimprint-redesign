@@ -1,5 +1,9 @@
 # Owner final launch checklist
 
+**If you want the short version, read `docs/OWNER-GO-LIVE-ACTIONS.md` instead** — it covers the
+same ground in plain language, sequentially, with no jargon. This document is the fuller
+technical breakdown behind it.
+
 **RELEASE CANDIDATE FROZEN at HEAD `6d359ae`** — four full rounds of independent testing found
 zero unresolved application defects. No further independent development is planned; everything
 below is now the real, complete remaining work, and all of it requires you. See

@@ -4,8 +4,10 @@
 exact commit this version shipped with) — see "Release candidate freeze" near the bottom of this
 file. Purpose: let a future session resume without repeating what's already verified. If you're
 picking this up, read this file first — then `docs/final-production-launch-package.md` for the
-single front-door launch document, or `docs/owner-final-launch-checklist.md` for the detailed
-owner-facing breakdown.
+technical front-door, `docs/OWNER-GO-LIVE-ACTIONS.md` for the short owner-facing version, or
+`docs/owner-final-launch-checklist.md` for the detailed owner-facing breakdown. Run
+`node --env-file=.env.local scripts/launch-gate.mjs` for a live PASS/FAIL/BLOCKED/NOT VERIFIED
+snapshot before assuming anything below is still current.
 
 **If you're re-reading this because of a verbatim-repeated directive**: check this file's own
 HEAD reference against the current `git log` first. If they already match, the directive has
@@ -317,12 +319,60 @@ No application defects found. Two genuine, narrowly-scoped fixes made (kill-swit
 ESLint ignore list) — both outside application behavior, both with regression coverage or direct
 re-verification.
 
+## Eighth round (same session): launch-gate tooling, env matrix, owner/staff docs, one more real gap closed
+
+A "Final Boss: Operation Go-Live" directive asked for operational/business readiness tooling
+beyond pure technical verification. Re-confirmed HEAD/Preview/Supabase-access state first (all
+unchanged from round seven), then built what didn't exist yet:
+
+27. **`scripts/launch-gate.mjs`** — the single authoritative PASS/FAIL/BLOCKED/NOT VERIFIED
+    report across every launch area (git state, Preview, Production env, migrations, RLS/artwork,
+    Square, webhooks, kill switch, tax, shipping, checkout, artwork persistence, admin
+    fulfillment, backup/recovery, final owner approval). Reuses evidence from this engagement's
+    real staging/Preview checks rather than re-deriving it; every Production-scoped item is
+    explicitly `BLOCKED` with a named reason, never silently passed. Correctly reported `FAIL` on
+    git state while this round's own files were still uncommitted — proof it isn't rubber-stamping.
+28. **Found and fixed a real, previously-undetected gap**: `src/lib/server/squareClient.ts` had no
+    cross-check between Vercel's own deployment context (`VERCEL_ENV`) and the manually-set
+    `NEXT_PUBLIC_SQUARE_ENVIRONMENT`. Unlike the Supabase URL (a full connection string, trivially
+    distinguishable), Square's environment is just the string `"sandbox"`/`"production"` — a
+    human typo in Vercel's dashboard would have gone completely undetected until either a real
+    customer's payment silently did nothing (Production stuck on Sandbox) or test/Preview traffic
+    charged a real card (Preview pointed at Production). New
+    `src/lib/server/squareEnvironmentGuard.ts` (pure, unit-tested function, same pattern as the
+    existing `knownProductionSupabaseProject.ts`) now throws at request time if the two ever
+    disagree, in either direction. Wired into `createSquareClient()`.
+29. **`docs/environment-variable-matrix.md`** — every variable this app reads, across every
+    environment, in one table. No secret values; cites the existing live-checked
+    present/missing findings rather than re-deriving them.
+30. **`docs/staff-operating-guide.md`** — written by reading the actual `/admin` pages and
+    components (not assumed), so it only describes real capability. Explicitly states what's
+    *not* possible today (no quote-status-change button, no in-app refund/cancel, no fulfillment
+    undo) rather than implying those exist.
+31. **`docs/OWNER-GO-LIVE-ACTIONS.md`** — the short, jargon-free, sequential owner-facing doc the
+    directive asked for. No secrets requested in chat; nothing asked that's already in the repo.
+32. **Production Supabase access-model clarifications added** to
+    `docs/production-migration-and-launch-plan.md` §9: honestly notes that Supabase's own role
+    model likely does NOT technically separate "read-only" from "can run migrations later" within
+    one invited role — the read-only-first discipline is procedural, not a technical wall Supabase
+    itself provides. Re-confirmed via `list_projects` that Production access is still not granted.
+33. **`docs/final-production-launch-package.md` §11 restructured** into the nine explicit stages
+    requested (preconditions / permissions / actions / evidence / stop conditions each), replacing
+    the previous flat numbered list.
+34. **Full regression after the squareClient.ts change**: 426/426 unit tests (+5 new), clean
+    `tsc`, clean lint, successful build.
+
+No other genuine gaps found in a focused pass over duplicate-payment, incorrect-charge, exposed-
+artwork, unauthorized-admin, failed-order-creation, webhook-replay, and lost-design risk areas —
+all already covered by prior rounds' fixes and verification.
+
 ## Next recommended action
 
-Start at `docs/owner-final-launch-checklist.md` section C (owner-dependent tasks) — specifically,
-granting Production Supabase access (§9 of `docs/production-migration-and-launch-plan.md`) is the
-one step that unblocks everything downstream of it. `docs/final-production-launch-package.md` is
-now the single front-door document for the whole launch sequence. No further independent
-development is recommended until Production Supabase access exists or new owner input changes the
-picture — if this exact directive arrives again with neither of those, point back to this
-checkpoint rather than re-running work.
+Start at `docs/OWNER-GO-LIVE-ACTIONS.md` — it's now the one document the owner actually needs to
+read. `docs/owner-final-launch-checklist.md` section C and
+`docs/production-migration-and-launch-plan.md` §9 have the fuller technical version if wanted.
+Granting Production Supabase access remains the one step that unblocks everything downstream. No
+further independent development is recommended until that access exists or new owner input
+changes the picture — if this exact directive (or an equivalent one) arrives again with neither,
+point back to this checkpoint and `scripts/launch-gate.mjs`'s own report rather than re-running
+work.

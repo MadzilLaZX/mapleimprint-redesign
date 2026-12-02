@@ -252,6 +252,34 @@ visible to a future session:
 No invitation was sent, no permission was changed, and no Production credential was requested in
 producing this document.
 
+### Access model clarifications (answering the specific questions this matters for)
+
+- **Is project-level access enough, or does it need to be organization-wide?** Supabase's invite
+  happens at the **organization** level (there is no separate "invite to just this one project"
+  flow in Supabase's own UI) — but once invited, a non-Owner/Admin role's actual project
+  visibility is still governed by the organization's own project-access settings. If
+  `maple-imprint-catalogue`'s organization has other projects besides Production, ask whether
+  Supabase's project-scoped RBAC (where available on the org's plan) can limit the invited
+  account to just this one project. If that's not available on the current plan, the invited
+  account will see every project in the org — a real, disclosed scope expansion beyond "just
+  Production," not something to assume away.
+- **Does read-only inspection need a different role than later migrations?** Honestly: **probably
+  not, technically.** Supabase's roles (Owner/Admin/Developer/Read-only, depending on the org's
+  plan) don't finely separate "can run SELECT in the SQL editor" from "can run DDL in the SQL
+  editor" within the same role tier — the SQL editor itself doesn't enforce statement-type limits
+  beyond what the role can do. The real safety boundary for the read-only phase is **procedural**
+  (only the documented SELECT queries in this file get run, reviewed before running), not a
+  technical wall the Supabase role itself provides. Don't assume a role name implies a SQL-level
+  restriction it doesn't actually have.
+- **How to verify the correct project identity before running anything**: every query in this
+  document should be run with the project's own dashboard open to **Project Settings → General →
+  Reference ID**, confirmed to read `ovqkwedpwmuusnijbxro` (Production) — never assume from the
+  project's display name alone, which an organization could rename. The matching safeguard for
+  Claude's own ad hoc tool use: always call the Supabase connector's project-list operation first
+  and confirm the returned name/ref before running any query against it (the practice followed
+  throughout this engagement) — never reuse a project id from memory across sessions without
+  re-confirming it in the current one.
+
 ## 10. Owner-dependent blockers (unchanged by this session, listed for completeness, not re-investigated)
 
 - Production Supabase org access (§9, this document's new contribution).

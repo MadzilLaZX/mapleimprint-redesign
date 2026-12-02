@@ -7,6 +7,13 @@ the detailed procedures that already exist in the documents it links to.
 **Nothing in this document, or any document it links to, has been executed against Production.**
 No Production setting, credential, or data has been touched to produce this package.
 
+**New tooling this round** — run `node --env-file=.env.local scripts/launch-gate.mjs` for a single
+PASS/FAIL/BLOCKED/NOT VERIFIED report across every area below, with evidence cited per line (never
+converts a BLOCKED item into PASS just because a doc exists). `docs/environment-variable-matrix.md`
+is the complete per-variable, per-environment table. `docs/staff-operating-guide.md` covers what
+staff can actually do in `/admin` today. `docs/OWNER-GO-LIVE-ACTIONS.md` is the short, jargon-free
+owner-facing version of everything below.
+
 ---
 
 ## 1. Exact release commit
@@ -137,19 +144,105 @@ order:
 6. Personally authorize and perform the one real-card payment + refund test.
 7. Give final sign-off before public checkout traffic is enabled.
 
-## 11. Production launch sequence
+## 11. Production launch sequence — nine controlled stages
 
-Full step-by-step: `docs/owner-final-launch-checklist.md` section D. In order:
-1. Read-only Production schema verification (`scripts/production-readiness-checks.sql`).
-2. Apply migrations 001–016 in order (013 as one execution).
-3. Re-run the verification script to confirm end state.
-4. Set Production's `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel.
-5. Execute the artwork-storage privacy cutover + immediate smoke test.
-6. Perform the real-card payment + refund test.
-7. Run the full GO/NO-GO checklist (`docs/production-launch-runbook.md` §8 /
-   `docs/owner-final-launch-checklist.md` section E).
-8. Deploy `checkout-square-payments` to Production (merge/promote) — the one step this entire
-   engagement has deliberately never performed.
+Each stage lists what must already be true, who/what can act, exactly what to do, how to confirm
+it worked, and when to stop. Full technical detail for every stage lives in the docs referenced;
+this is the sequencing, not a replacement for them. Owner-facing version:
+`docs/OWNER-GO-LIVE-ACTIONS.md`.
+
+### Stage 1 — Owner prerequisites
+- **Preconditions**: none — this is the starting point.
+- **Who**: owner only.
+- **Actions**: grant Production Supabase access (`docs/production-migration-and-launch-plan.md`
+  §9); decide and confirm GST/HST (+QST) registration with an accountant; confirm the Chit Chats
+  shipping-origin address; supply real packaging measurements for at least one product
+  (`docs/packaging-measurement-worksheet.md`); confirm Square's Production environment + webhook
+  config in their respective dashboards.
+- **Evidence**: a fresh conversation can list the Production Supabase project; the other four are
+  owner-confirmed facts, not independently checkable by code.
+- **Stop condition**: none of Stages 2–7 can start without Stage 1's Supabase access specifically.
+
+### Stage 2 — Production inspection (read-only)
+- **Preconditions**: Stage 1's Supabase access exists.
+- **Permissions**: whatever read role Stage 1 granted — sufficient for `SELECT`-only queries.
+- **Actions**: run `scripts/production-readiness-checks.sql` in the Supabase SQL editor against
+  the real Production project. Confirm the project's Reference ID reads `ovqkwedpwmuusnijbxro`
+  before running anything.
+- **Evidence**: the script's own output — which migrations/functions/grants already exist.
+- **Stop condition**: if the Reference ID doesn't match, stop immediately — wrong project.
+
+### Stage 3 — Backup and migration (separate explicit authorization required)
+- **Preconditions**: Stage 2 complete and reviewed.
+- **Permissions**: same role, now actually executing SQL (see the access-model note in
+  `docs/production-migration-and-launch-plan.md` §9 — Supabase doesn't technically separate
+  read-only from DDL within one role; this is a procedural gate, not a technical one).
+- **Actions**: confirm automatic backups are enabled and note the latest timestamp; apply
+  migrations 001–016 in order, with migration 013 submitted as a single script execution
+  (`docs/production-migration-and-launch-plan.md` §1–3).
+- **Evidence**: re-run Stage 2's script; confirm the expected end state (all 16 artifacts present,
+  correct function signatures and grants).
+- **Stop condition**: any migration errors, even partially — stop and do not proceed to Stage 4
+  until the actual cause is understood, not just retried.
+
+### Stage 4 — Environment configuration (separate explicit authorization required)
+- **Preconditions**: Stage 3's migrations confirmed applied.
+- **Permissions**: Vercel project access (owner or whoever holds it).
+- **Actions**: set `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` for Production,
+  pointed at the real project confirmed in Stage 2; confirm `NEXT_PUBLIC_SQUARE_ENVIRONMENT` reads
+  `production` (its value is encrypted — this can only be checked directly in the dashboard).
+- **Evidence**: load the Production homepage/a product page after this deploy; confirm no "X is
+  not set" error in Vercel's runtime logs.
+- **Stop condition**: if any Supabase-dependent page still errors after this, stop — don't proceed
+  to a real-money test against a broken configuration.
+
+### Stage 5 — Artwork privacy cutover (separate explicit authorization required)
+- **Preconditions**: Stage 4's code/config is live in Production.
+- **Actions**: flip `design-uploads` to private in the Production Supabase dashboard; immediately
+  smoke-test (upload → reload → remove-background → quote submission → admin view → ZIP download)
+  — full sequence in `docs/private-bucket-cutover.md`.
+- **Evidence**: all five smoke-test steps succeed.
+- **Stop condition**: any smoke-test step fails — flip the bucket back to public immediately
+  (section 12 below), don't leave it half-migrated.
+
+### Stage 6 — Controlled real-payment verification (separate explicit authorization required)
+- **Preconditions**: Stages 1–5 complete.
+- **Who**: owner personally authorizes and performs this, immediately before it happens — not a
+  standing approval from earlier in this sequence.
+- **Actions**: one real, refundable Canadian-card payment through each live fulfillment path (at
+  minimum Ottawa pickup); confirm charge amount, webhook delivery, confirmation email, artwork
+  retrieval from the now-private bucket; refund through the Square dashboard.
+- **Evidence**: all of the above confirmed, in writing, before Stage 7.
+- **Stop condition**: wrong charge amount, missing webhook, or any discrepancy — refund, stop, and
+  diagnose before attempting again.
+
+### Stage 7 — Final Production deployment (separate explicit authorization required)
+- **Preconditions**: Stage 6 passed cleanly.
+- **Actions**: merge `checkout-square-payments` into `main` via a reviewed PR (never a direct
+  push); watch the resulting Production deployment reach `READY`.
+- **Evidence**: Vercel dashboard shows `READY` for the new Production deployment; the previous
+  deployment keeps serving until it does.
+- **Stop condition**: build failure — nothing live is affected; fix and retry, no rollback needed
+  since nothing new is serving traffic yet.
+
+### Stage 8 — Post-launch verification
+- **Actions**: payment, order, quote, and fulfillment flows spot-checked against real Production;
+  customer access (order tracking, saved designs) confirmed; webhook delivery monitored; security
+  posture unchanged (RLS, signed URLs, admin gating — all already verified at the code level,
+  re-confirm nothing about the deploy itself changed them).
+- **Evidence**: a short written confirmation of each, same evening as launch.
+- **Stop condition**: any customer-facing failure — proceed to Stage 9.
+
+### Stage 9 — Recovery
+- **Checkout shutdown**: `CHECKOUT_DISABLED=true` + redeploy (section 12 below) — not instant.
+- **Deployment rollback**: Vercel's Instant Rollback to the previous Production deployment —
+  code-only, no data implication.
+- **Database recovery**: point-in-time restore to immediately before the migration batch, if
+  something about the migration itself (not the deploy) is wrong — see section 12's caveat that
+  this is not automatically safe to assume unnecessary.
+- **Escalation**: if a real customer was affected (double-charge, wrong amount, exposed artwork),
+  that's a direct owner conversation, not just a technical fix — document what happened before
+  remediating.
 
 ## 12. Rollback and recovery plan
 
