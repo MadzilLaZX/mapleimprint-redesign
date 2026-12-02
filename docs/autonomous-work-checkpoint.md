@@ -257,6 +257,66 @@ that had NOT yet been done rather than re-auditing — found two:
     this change: 421/421 tests passing (418 prior + 3 new), clean `tsc`, clean lint, successful
     build.
 
+## Seventh round (same session): final lockdown verification
+
+A "verify everything, don't rebuild what's working" directive arrived next. Confirmed HEAD was
+genuinely `3a161bb` (matching the prior round's own report) before doing anything, then ran real
+verification rather than trusting the prior round's self-report blindly:
+
+19. **Latest Preview, re-confirmed via the Vercel API**: `dpl_5CLCFkSoT3ob4vhuoAB8EGJcqtKE` for
+    commit `3a161bb` is `READY`, `target: null` (it was still `BUILDING` when the prior round's
+    report was written — now confirmed finished).
+20. **Real interactive verification against that exact Preview** (not just HTTP 200 checks): re-ran
+    `e2e/uat/liveAcceptance.spec.ts` against it with `UAT_PREVIEW_BASE_URL` pointed at the new
+    deployment — 13/13 passed, 1 expected skip (the same pre-existing, documented limitation).
+    This includes a full real cart→checkout→**real Square Sandbox payment**→confirmation, which
+    directly proves the kill-switch's new code (unset/disabled-by-default on this deployment)
+    does not break normal checkout. [REAL-STAGING, real Square Sandbox]
+21. **Kill-switch "disabled" state, verified locally rather than by mutating the shared Preview's
+    env vars**: flipping `CHECKOUT_DISABLED` on the one shared Vercel Preview would affect every
+    other verification step that depends on it — not actually "isolated." Instead ran the exact
+    same route code locally: with `CHECKOUT_DISABLED=true`, `POST /api/checkout/pay` (any body,
+    even `{}`) returned `503` with the documented message, and staging `MapleOrder`/
+    `PaymentAttempt` row counts were confirmed unchanged (7/7 before and after) — no order, no
+    payment attempt, no Square call. With the var unset, the identical request correctly fell
+    through to normal validation (`400 "Your cart is empty"`), proving the gate doesn't block
+    normal operation. [REAL-DB-DIRECT row-count check + LOCAL route execution]
+22. **Found and fixed a real gap in the kill-switch itself**: the original exact-match comparison
+    (`=== "true"`) meant an operator typo under incident pressure (`"TRUE"`, `"True "` with a
+    pasted trailing space) would silently fail to disable checkout, with nothing anywhere to warn
+    that the value didn't match. Changed to `.trim().toLowerCase() === "true"` — still rejects
+    unrelated values (`"1"`, `"yes"`, `""`) so it isn't a loose truthy check, but tolerates the
+    realistic typo/whitespace cases. Tests rewritten to match (`checkoutKillSwitch.test.ts`).
+23. **Admin boundary, re-confirmed locally too**: `e2e/adminFulfillmentAuth.spec.ts` — 3/3 passed
+    (API route 401, both pages redirect to login). Combined with round six's REAL-DB-DIRECT
+    transition-function testing and this round's live UAT-09, the authenticated-session
+    click-through remains the only unverified piece, for the same unchanged reason (no local
+    `ADMIN_PASSWORD`).
+24. **Found and fixed a real local-tooling gap, not an application defect**: `npm run lint` spiked
+    from 31 warnings/0 errors to "2985 problems (133 errors...)" after running Playwright locally.
+    Root cause, traced rather than assumed: `playwright-report/` (correctly `.gitignore`d, never a
+    commit risk) wasn't in ESLint's own ignore list, so it was linting Playwright's own minified
+    HTML-reporter JS bundles as if they were source. Added `playwright-report/**` and
+    `test-results/**` to `eslint.config.mjs`'s `globalIgnores` — back to the real, correct count
+    (0 errors, 31 pre-existing warnings). Zero application-code errors were ever actually present;
+    confirmed by diffing which real files had findings before and after the fix (identical list).
+25. **Local Playwright flakiness, investigated rather than dismissed**: `cartFreeShippingThreshold.
+    spec.ts` (all 4 cases) and `studioToCartToQuote.spec.ts` each failed once, on different runs,
+    with no code touching either area since the freeze (confirmed by `git diff --stat`). Reproduced
+    3x and 2x respectively immediately after — both passed cleanly every time. Most likely cause:
+    this session's own repeated manual dev-server kill/restart cycles (for the kill-switch test)
+    left transient port/process state during the one run that failed. Final clean run: **37/38
+    local Playwright tests passed**, 1 failure (the same pre-existing, self-documented
+    `checkoutOrderSummaryQuoteFailed.spec.ts` local-`SUPABASE_SERVICE_ROLE_KEY`-gap, not new), 4
+    skipped (Mobile-Chrome-only specs, project filter mismatch — not failures).
+26. **Full regression, final state**: 421/421 unit tests, clean `tsc`, clean lint (0 errors, 31
+    warnings), successful build, 13/13 live Preview UAT (1 expected skip), 37/38 local Playwright
+    (1 known pre-existing gap, 4 project-mismatch skips).
+
+No application defects found. Two genuine, narrowly-scoped fixes made (kill-switch typo-tolerance,
+ESLint ignore list) — both outside application behavior, both with regression coverage or direct
+re-verification.
+
 ## Next recommended action
 
 Start at `docs/owner-final-launch-checklist.md` section C (owner-dependent tasks) — specifically,

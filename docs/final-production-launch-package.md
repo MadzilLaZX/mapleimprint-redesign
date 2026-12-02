@@ -30,14 +30,17 @@ No Production setting, credential, or data has been touched to produce this pack
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | **418/418 passing** |
+| Unit tests (`npm test`) | **421/421 passing** |
 | TypeScript (`npx tsc --noEmit`) | Clean, 0 errors |
 | ESLint (`npm run lint`) | 0 errors, 31 pre-existing `no-unused-vars` warnings (unused destructured params in test mocks/stubs — cosmetic, unchanged from prior rounds) |
 | Production build (`npm run build`) | Succeeds — all ~1980 product pages + routes compile |
+| Live Preview UAT (`e2e/uat/liveAcceptance.spec.ts` against the current deployment) | **13/13 passed**, 1 expected skip (pre-existing, documented limitation) |
+| Local Playwright (`e2e/`, Desktop Chrome) | **37/38 passed**, 1 known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`, self-documented in that spec's own header — not a regression), 4 skipped (Mobile-Chrome-only specs, project filter) |
 
 No regressions. This confirms the frozen state in `docs/autonomous-work-checkpoint.md` is still
 accurate as of today; see that file for the full evidence trail (four rounds of journey,
-adversarial, catalog, and artwork-integrity testing against real staging).
+adversarial, catalog, and artwork-integrity testing against real staging, plus this round's
+lockdown verification).
 
 ## 4. Known technical limitations (not launch-blocking, documented not hidden)
 
@@ -163,13 +166,17 @@ safe:
     Production traffic might still be relying on it, even during a rollback.
   - If a migration must be undone, write and review a specific reverse migration for that
     migration, do not guess a generic `DROP`/`ALTER`.
-- **Checkout stop switch**: set the `CHECKOUT_DISABLED` environment variable to exactly `true` in
-  Vercel's Production environment, then redeploy — `/api/checkout/pay` returns `503` to every
-  customer immediately, before any payment/order work starts
-  (`src/lib/checkout/checkoutKillSwitch.ts`). **Not instant**: Vercel bakes environment variables
-  into each deployment at build time, so this requires a redeploy to take effect, not just a
-  dashboard toggle — budget for that when deciding how fast you need to react. Unset it and
-  redeploy again to resume checkout.
+- **Checkout stop switch**: set the `CHECKOUT_DISABLED` environment variable to `true` (case and
+  surrounding whitespace don't matter — `"TRUE"`, `"True "` etc. all work, so a typo under
+  incident pressure still disables checkout) in Vercel's Production environment, then redeploy —
+  `/api/checkout/pay` returns `503` to every customer immediately, before any payment/order work
+  starts (`src/lib/checkout/checkoutKillSwitch.ts`). Directly verified this round: with the switch
+  on, zero `MapleOrder`/`PaymentAttempt` rows are created and no Square call happens (confirmed
+  via real staging row counts, before/after); with it off, normal checkout proceeds unaffected
+  (confirmed via a real Square Sandbox payment completing end-to-end against the live Preview).
+  **Not instant**: Vercel bakes environment variables into each deployment at build time, so this
+  requires a redeploy to take effect, not just a dashboard toggle — budget for that when deciding
+  how fast you need to react. Unset it and redeploy again to resume checkout.
 - **Storage rollback**: reverting `design-uploads` from private back to public is possible in the
   Supabase dashboard but re-exposes every previously-uploaded file's permanent URL — treat this as
   a last resort, not a casual toggle.

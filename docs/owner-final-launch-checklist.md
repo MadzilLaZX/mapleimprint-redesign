@@ -60,8 +60,13 @@ Verified and ready — no further action needed before launch.
   (validated against real staging Postgres — every query confirmed working, not just written),
   `scripts/check-env-vars.mjs`, `scripts/check-integrations-readonly.mjs` — all read-only, never
   expose a credential value.
-- 418/418 unit tests, clean TypeScript, clean ESLint, successful production build, Vercel Preview
+- 421/421 unit tests, clean TypeScript, clean ESLint, successful production build, Vercel Preview
   confirmed `READY` (`target: null`, never Production) — current as of this round.
+- **Checkout kill-switch** (`CHECKOUT_DISABLED` env var, `src/lib/checkout/checkoutKillSwitch.ts`):
+  added and directly verified both states this round — disabled state creates zero order/payment
+  rows and blocks before any Square call; enabled state leaves a real Square Sandbox payment
+  unaffected. Requires a redeploy to take effect, not an instant toggle. See
+  `docs/final-production-launch-package.md`'s rollback plan.
 - **Full customer-journey re-verification against the live Preview** (this round): the entire
   UAT suite (browsing, apparel Studio → real design persistence, drinkware entry point, quote
   submission + duplicate-protection + validation, admin-redirect, network-failure handling, full

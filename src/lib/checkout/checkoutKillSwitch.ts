@@ -8,6 +8,9 @@
 export const CHECKOUT_DISABLED_MESSAGE =
   "Checkout is temporarily unavailable. Please try again shortly, or contact us if this persists.";
 
+// Case/whitespace-tolerant on purpose: this is set by hand in Vercel's dashboard, often under
+// incident pressure -- "TRUE", "True", or a trailing space pasted in should still disable
+// checkout, not silently no-op with no warning anywhere that the value didn't match.
 export function isCheckoutDisabled(): boolean {
-  return process.env.CHECKOUT_DISABLED === "true";
+  return process.env.CHECKOUT_DISABLED?.trim().toLowerCase() === "true";
 }
