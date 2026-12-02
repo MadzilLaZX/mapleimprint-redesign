@@ -88,11 +88,14 @@ Verified and ready — no further action needed before launch.
 
 Genuinely unfinished implementation or testing — not owner-dependent, but not yet done either.
 
-- **Admin fulfillment transitions (authenticated path)**: the unauthenticated-rejection path is
-  verified, but actually logging in as staff and performing a real status transition hasn't been
-  exercised this session — no `ADMIN_PASSWORD` is configured in this development environment.
-  Low risk (the underlying DB function and route were already code-audited in an earlier round),
-  but worth a real click-through whenever credentials are available locally.
+- **Admin fulfillment transitions (authenticated HTTP click-through only)**: unauthenticated
+  rejection is verified, and the real authority behind every transition —
+  `transition_order_fulfillment_status()` — is now REAL-DB-DIRECT verified against staging for
+  every branch (unpaid rejection, illegal skips, wrong fulfillment method, missing tracking
+  number, idempotency, both full state chains). Only the thin HTTP/session wrapper (staff login +
+  button click) remains unexercised, because no `ADMIN_PASSWORD` is configured in this development
+  environment. Very low risk now — worth a real click-through whenever credentials are available
+  locally, but not blocking.
 - **Local Docker-based integration tests** (`privateStorageIntegration.test.ts`,
   `chitChatsQuoteStore.integration.test.ts`'s local-stack path) remain unrun — Docker isn't
   installed in this development environment. Low priority: the equivalent behavior is already

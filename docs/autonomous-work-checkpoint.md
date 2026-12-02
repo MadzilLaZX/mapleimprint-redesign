@@ -227,6 +227,36 @@ No code changes this round (none were needed — the frozen state held up under 
 No new application defects found. **The release-freeze conclusion from the fourth round still
 stands**: independent, owner-independent technical work is exhausted.
 
+## Sixth round (same session): two genuinely new, independently-actionable items found and closed
+
+After confirming the freeze held (round five above), looked specifically for independent work
+that had NOT yet been done rather than re-auditing — found two:
+
+17. **Fulfillment transition function, REAL-DB-DIRECT (previously only CODE-INSPECTION)**: the
+    "admin fulfillment transitions" gap in `docs/owner-final-launch-checklist.md` section B was
+    about the HTTP/session click-through specifically, but the underlying authority —
+    `transition_order_fulfillment_status()` (migration 014) — had only ever been exercised by the
+    real app previously for one happy-path pickup order (pre-existing audit rows, apparently from
+    original feature development, not from an audit round). Created three synthetic test orders
+    directly in staging Postgres (`TEST-FQA-NOTPAID`, `TEST-FQA-DELIVERY`, `TEST-FQA-PICKUP`) and
+    called the real function directly, verifying via the append-only audit table (not just return
+    values) that it correctly: rejects an unpaid order; rejects illegal state skips
+    (`AWAITING_PRODUCTION`→`COMPLETED`, `AWAITING_PRODUCTION`→`SHIPPED`); rejects the wrong
+    fulfillment method (`SHIPPED` for a pickup order, `READY_FOR_PICKUP` for a delivery order);
+    rejects `SHIPPED` with no tracking number; is idempotent on an exact repeat call (no duplicate
+    audit row); and completes both the full delivery (→`IN_PRODUCTION`→`SHIPPED`→`COMPLETED`) and
+    full pickup (→`IN_PRODUCTION`→`READY_FOR_PICKUP`→`COMPLETED`) chains correctly. All three test
+    orders deleted afterward (cascade confirmed, zero `TEST-FQA-%` rows remain). [REAL-DB-DIRECT]
+18. **Built the checkout kill-switch this round's own rollback-plan writeup had flagged as
+    missing**: `src/lib/checkout/checkoutKillSwitch.ts` + 3 unit tests
+    (`checkoutKillSwitch.test.ts`) + wired into `/api/checkout/pay/route.ts` as the very first
+    check, before any parsing/DB/Square work. Setting `CHECKOUT_DISABLED=true` in Vercel and
+    redeploying makes the route return 503 to every customer immediately. Documented accurately —
+    NOT instant, since Vercel bakes env vars into each deployment at build time, so this needs a
+    redeploy, not just a dashboard toggle. `.env.example` updated. Full validation re-run after
+    this change: 421/421 tests passing (418 prior + 3 new), clean `tsc`, clean lint, successful
+    build.
+
 ## Next recommended action
 
 Start at `docs/owner-final-launch-checklist.md` section C (owner-dependent tasks) — specifically,

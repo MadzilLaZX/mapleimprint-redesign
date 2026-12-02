@@ -41,10 +41,18 @@ adversarial, catalog, and artwork-integrity testing against real staging).
 
 ## 4. Known technical limitations (not launch-blocking, documented not hidden)
 
-- **Admin fulfillment transitions (authenticated path)**: unauthenticated-rejection is verified;
-  the real logged-in transition hasn't been click-tested in this environment because no
-  `ADMIN_PASSWORD` is configured locally. The underlying DB function/route were already
-  code-audited. Re-confirmed still blocked this session — not a regression, unchanged.
+- **Admin fulfillment transitions (authenticated HTTP click-through only)**: unauthenticated
+  rejection is verified, and the underlying `transition_order_fulfillment_status()` Postgres
+  function — the real authority for every transition — was directly exercised against real
+  staging Postgres this session (REAL-DB-DIRECT, synthetic orders, cleaned up afterward): correctly
+  rejects an unpaid order, rejects every illegal state skip, rejects the wrong fulfillment method
+  (SHIPPED for pickup, READY_FOR_PICKUP for delivery), rejects SHIPPED without a tracking number,
+  is idempotent on a repeated identical call, and correctly completes both the full pickup and
+  full delivery chains — confirmed via the append-only audit table, not just the function's return
+  value. What's left unverified is only the thin HTTP/session wrapper around it (the admin login +
+  button click), which needs a real `ADMIN_PASSWORD` not configured in this environment — low risk,
+  since the route's authorization gate was already separately verified (401 without a session) and
+  the business logic it calls is now thoroughly proven correct.
 - **Local Docker-based integration tests**: still unavailable in this environment (`docker` not
   found). Equivalent behavior already verified against real staging Supabase via Preview.
 - **Vercel Cron wiring** for the Chit Chats quote-cleanup route: deliberately not wired yet —
@@ -155,11 +163,13 @@ safe:
     Production traffic might still be relying on it, even during a rollback.
   - If a migration must be undone, write and review a specific reverse migration for that
     migration, do not guess a generic `DROP`/`ALTER`.
-- **Checkout stop switch**: if a Production incident requires stopping checkout immediately
-  without a full redeploy, the fastest safe lever is pausing the Square webhook subscription
-  and/or temporarily disabling the Production environment variable Square reads — document the
-  exact mechanism you choose at the time, since no pre-built "kill switch" route exists in the
-  codebase today (noted here as a gap, not assumed solved).
+- **Checkout stop switch**: set the `CHECKOUT_DISABLED` environment variable to exactly `true` in
+  Vercel's Production environment, then redeploy — `/api/checkout/pay` returns `503` to every
+  customer immediately, before any payment/order work starts
+  (`src/lib/checkout/checkoutKillSwitch.ts`). **Not instant**: Vercel bakes environment variables
+  into each deployment at build time, so this requires a redeploy to take effect, not just a
+  dashboard toggle — budget for that when deciding how fast you need to react. Unset it and
+  redeploy again to resume checkout.
 - **Storage rollback**: reverting `design-uploads` from private back to public is possible in the
   Supabase dashboard but re-exposes every previously-uploaded file's permanent URL — treat this as
   a last resort, not a casual toggle.

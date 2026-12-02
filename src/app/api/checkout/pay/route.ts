@@ -8,6 +8,7 @@ import { associateShippingQuoteWithOrder } from "@/lib/checkout/chitChatsOrderQu
 import { ShippingRateUnavailableError, OTTAWA_PICKUP_OPTION } from "@/lib/checkout/canadaPostShippingProvider";
 import { generateOrderReference } from "@/lib/checkout/generateOrderReference";
 import { humanPaymentError } from "@/lib/checkout/errorMessages";
+import { isCheckoutDisabled, CHECKOUT_DISABLED_MESSAGE } from "@/lib/checkout/checkoutKillSwitch";
 import { markOrderPaidAndNotify } from "@/lib/checkout/fulfillOrder";
 import { validatePostalCode } from "@/lib/checkout/validation";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
@@ -58,6 +59,12 @@ function badRequest(message: string) {
  * PAID from a confirmed Square payment status — never from "the request returned 200."
  */
 export async function POST(request: Request) {
+  // Checked before parsing anything -- the fastest, cheapest possible exit for an incident where
+  // checkout must stop immediately (see docs/final-production-launch-package.md's rollback plan).
+  if (isCheckoutDisabled()) {
+    return NextResponse.json({ error: CHECKOUT_DISABLED_MESSAGE }, { status: 503 });
+  }
+
   let body: PayRequestBody;
   try {
     body = await request.json();
