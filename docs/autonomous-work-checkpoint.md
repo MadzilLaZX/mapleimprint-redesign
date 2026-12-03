@@ -366,13 +366,66 @@ No other genuine gaps found in a focused pass over duplicate-payment, incorrect-
 artwork, unauthorized-admin, failed-order-creation, webhook-replay, and lost-design risk areas —
 all already covered by prior rounds' fixes and verification.
 
+## Ninth round (same session): real product/operational work, not more launch documentation
+
+A directive explicitly asked to stop producing documentation and instead find genuine product
+gaps — customer reliability, admin usability, quote management, accessibility, performance,
+security on new workflows. Investigated each category honestly rather than manufacturing work to
+fill all ten; found and fixed two real things, verified several others were already solid, and
+reported "no evidence" rather than guessing on performance.
+
+35. **Quote status management — the real gap this and a prior round had already named, now
+    closed.** Staff could view and filter quotes by status but had no way to ever change one —
+    every quote sat as `SUBMITTED` forever from the app's own perspective, with follow-up tracked
+    entirely outside it (a real "lost inquiry" risk, not a cosmetic gap). New
+    `src/lib/checkout/quoteStatus.ts` (status enum + validator, deliberately **no** state machine
+    — unlike order fulfillment, a sales process can legitimately move backward, e.g. `LOST` →
+    `REVIEWING` if a customer re-engages); new `POST /api/admin/quotes/[reference]/status`
+    (table update via the admin client — no new Postgres function needed, since there's no
+    payment-adjacent atomicity concern here); new `QuoteStatusControl.tsx`, wired into the quote
+    detail page, with a confirm step specifically for `WON`/`LOST`/`CANCELLED` (final-reading
+    outcomes, no undo). Also added a visual **"Unanswered"** flag on the quotes list for any
+    quote still `SUBMITTED` after 48 hours — directly addresses "identify unanswered quotes,
+    avoid losing customer inquiries." New auth-boundary Playwright tests (401 without a session,
+    same posture as every other `/api/admin/` route) + unit tests for the pure validator/staleness
+    logic.
+36. **Admin usability — one genuine "missing confirmation before a sensitive action" gap closed.**
+    `OrderFulfillmentControl`'s "Mark Completed" was the one transition with zero friction (SHIPPED
+    already requires typing a tracking number first) and no further step after it — exactly the
+    staff guide's own "no undo" risk, with nothing mitigating it. Added a one-step confirm/cancel,
+    matching the new quote control's pattern.
+37. **Investigated, found already solid, did not rebuild**: Studio upload failure (already sets
+    and renders a real error state, confirmed by reading the actual code, not assumed), saved-
+    design load failure (`SavedDesignsPanel` already has distinct loading/error/empty states),
+    network-failure-during-quote-submission (already covered by a prior round's live UAT test).
+    No changes made to any of these — they were already correct.
+38. **Accessibility**: reviewed existing coverage (`accessibilityFixes.spec.ts`: dialog focus
+    trap, Escape-to-close, mobile Undo/Redo visibility) rather than re-auditing from scratch. The
+    new UI this round (plain `<select>`/`<button>` elements, no custom ARIA widget) introduces no
+    new accessibility risk — confirmed by what it's built from, not assumed.
+39. **Performance**: no bundle analyzer or profiling tooling exists in this project, and `next
+    build`'s own output in this Next.js version doesn't print a size table. Installing new
+    tooling solely to go hunting for a maybe-problem would be exactly the guess-based work this
+    round's own directive warned against — reported honestly as "no evidence available," no
+    speculative optimization attempted.
+40. **Security**: the new quote-status route mirrors the already-reviewed order-fulfillment
+    route's exact trust boundary (gated by the same proxy.ts middleware, strict enum validation
+    before any DB write, generic error messages, no raw DB error leaked) — confirmed, not a new
+    gap. The fulfillment confirm-step change is purely client-side UX calling the same
+    already-reviewed route; no new security surface.
+41. **Playwright flakiness, investigated again**: `browsing.spec.ts`'s apparel-product-detail test
+    failed once during a full-suite run, passed cleanly both in isolation and on an immediate
+    full-suite re-run — same transient-under-parallel-load pattern documented in round seven, not
+    a regression (confirmed: this round's changes touch zero browsing/pricing code).
+42. **Full regression**: 430/430 unit tests (+4 new), clean `tsc`, clean lint, successful build,
+    40/41 local Playwright (1 known pre-existing local-only gap, unchanged; 4 skips).
+
 ## Next recommended action
 
-Start at `docs/OWNER-GO-LIVE-ACTIONS.md` — it's now the one document the owner actually needs to
-read. `docs/owner-final-launch-checklist.md` section C and
-`docs/production-migration-and-launch-plan.md` §9 have the fuller technical version if wanted.
-Granting Production Supabase access remains the one step that unblocks everything downstream. No
-further independent development is recommended until that access exists or new owner input
-changes the picture — if this exact directive (or an equivalent one) arrives again with neither,
-point back to this checkpoint and `scripts/launch-gate.mjs`'s own report rather than re-running
-work.
+For further autonomous sessions with no new owner input: the admin/operational surface has now
+had two real passes (fulfillment DB-function verification, quote status management) — the
+highest-value remaining *independent* candidate, if another one of these sessions runs, is a
+genuine accessibility pass with real tooling (e.g. axe-core wired into Playwright) rather than
+manual spot-checks, since that would be new evidence rather than a repeat. Otherwise: start at
+`docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase access remains the one step that
+unblocks everything downstream, and that has not changed this round.

@@ -23,7 +23,8 @@ session lasts 12 hours, then you'll need to log in again.
    - `In production` → pickup orders show **Mark Ready for pickup**; delivery orders show a
      carrier + tracking number field and **Mark Shipped** (tracking number is required — the
      button won't submit without one).
-   - `Ready for pickup` or `Shipped` → **Mark Completed**.
+   - `Ready for pickup` or `Shipped` → **Mark Completed** (asks you to confirm once, since it's the
+     last stage and there's nothing after it to click).
    - Once `Completed`, the panel just says the order is done — there's nothing further to click.
 4. Each click is final for that step — there's no "undo" button. If you click the wrong one, there
    is no in-app way to revert it (see "Mistakes" below).
@@ -37,13 +38,16 @@ production-ready files, and a `design.json` reference file). This works the same
 
 ## Handling a quote request
 
-1. Go to `/admin/quotes`. Filter by status or search the same way as orders.
+1. Go to `/admin/quotes`. Filter by status or search the same way as orders. Any quote still
+   showing **Unanswered** (a red tag next to its status) has been sitting as `Submitted` for more
+   than 48 hours — check these first so a real inquiry doesn't go cold.
 2. Click a reference to see the customer's full submission (project description, quantity,
    budget, message, any attached files via the same ZIP download).
-3. **There is currently no button in the UI to change a quote's status** (e.g. moving it from
-   `Submitted` to `Reviewing`/`Quoted`/`Won`/`Lost`). The status field exists and is filterable,
-   but nothing in `/admin` writes to it today. Track quote follow-up outside the app (email,
-   spreadsheet, whatever process you already use) until this is built.
+3. Use the **Quote status** dropdown to move it to `Reviewing`, `Quoted`, `Won`, `Lost`, or
+   `Cancelled` — any status can go to any other (there's no fixed order, since real sales
+   follow-up doesn't always move forward). Choosing `Won`, `Lost`, or `Cancelled` asks you to
+   confirm once, since those read as final outcomes. **This only changes what staff see** — it
+   never emails the customer or changes anything else about the quote.
 
 ## Handling a failed payment
 

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
+import { isStaleSubmittedQuote, STALE_SUBMITTED_HOURS } from "@/lib/checkout/quoteStatus";
 
 const PAGE_SIZE = 25;
 
@@ -63,22 +64,35 @@ export default async function AdminQuotesPage({
             </tr>
           </thead>
           <tbody>
-            {(quotes ?? []).map((quote) => (
-              <tr key={quote.id} className="border-b border-sand last:border-0">
-                <td className="px-4 py-3">
-                  <Link href={`/admin/quotes/${quote.reference}`} className="font-semibold text-ink-900 underline-offset-2 hover:underline">
-                    {quote.reference}
-                  </Link>
-                </td>
-                <td className="px-4 py-3 text-ink-900">
-                  {quote.contactName}
-                  <div className="text-xs text-muted">{quote.contactEmail}</div>
-                </td>
-                <td className="px-4 py-3">{quote.status}</td>
-                <td className="px-4 py-3">{quote.score}</td>
-                <td className="px-4 py-3 text-muted">{new Date(quote.createdAt).toLocaleDateString()}</td>
-              </tr>
-            ))}
+            {(quotes ?? []).map((quote) => {
+              const stale = isStaleSubmittedQuote(quote.status, quote.createdAt);
+              return (
+                <tr key={quote.id} className="border-b border-sand last:border-0">
+                  <td className="px-4 py-3">
+                    <Link href={`/admin/quotes/${quote.reference}`} className="font-semibold text-ink-900 underline-offset-2 hover:underline">
+                      {quote.reference}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 text-ink-900">
+                    {quote.contactName}
+                    <div className="text-xs text-muted">{quote.contactEmail}</div>
+                  </td>
+                  <td className="px-4 py-3">
+                    {quote.status}
+                    {stale && (
+                      <span
+                        title={`Still Submitted after more than ${STALE_SUBMITTED_HOURS} hours — may be at risk of being forgotten`}
+                        className="ml-2 rounded-full bg-crimson/10 px-2 py-0.5 text-xs font-semibold text-crimson"
+                      >
+                        Unanswered
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">{quote.score}</td>
+                  <td className="px-4 py-3 text-muted">{new Date(quote.createdAt).toLocaleDateString()}</td>
+                </tr>
+              );
+            })}
             {(quotes ?? []).length === 0 && (
               <tr>
                 <td colSpan={5} className="px-4 py-8 text-center text-muted">

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { buildFileInventory } from "@/lib/admin/fileInventory";
 import { LineFileCard } from "@/components/admin/LineFileCard";
+import { QuoteStatusControl } from "@/components/admin/QuoteStatusControl";
+import { isQuoteStatus } from "@/lib/checkout/quoteStatus";
 
 export default async function AdminQuoteDetailPage({ params }: { params: Promise<{ reference: string }> }) {
   const { reference } = await params;
@@ -17,6 +19,9 @@ export default async function AdminQuoteDetailPage({ params }: { params: Promise
     .maybeSingle();
 
   if (!quote) notFound();
+  // DB evidence (CHECK constraint, 003_quote_requests.sql) is the real authority -- this is only
+  // a defensive narrowing so the client component's prop type is never widened to `string`.
+  const currentStatus = isQuoteStatus(quote.status) ? quote.status : "SUBMITTED";
 
   const { data: lines } = await supabaseAdmin
     .from("QuoteRequestLine")
@@ -39,10 +44,7 @@ export default async function AdminQuoteDetailPage({ params }: { params: Promise
           {quote.message && <p className="mt-1 text-sm text-muted">{quote.message}</p>}
         </div>
         <div className="text-right">
-          <span className="rounded-full bg-sand px-3 py-1 text-xs font-semibold uppercase tracking-wide text-ink-900">
-            {quote.status}
-          </span>
-          <p className="mt-2 text-sm text-muted">Score {quote.score}</p>
+          <p className="text-sm text-muted">Score {quote.score}</p>
           <a
             href={`/api/admin/quotes/${quote.reference}/zip`}
             className="mt-3 inline-block rounded-full bg-ink-900 px-5 py-2 text-sm font-semibold text-white"
@@ -50,6 +52,10 @@ export default async function AdminQuoteDetailPage({ params }: { params: Promise
             Download all files (.zip)
           </a>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <QuoteStatusControl reference={quote.reference} currentStatus={currentStatus} />
       </div>
 
       <div className="mt-8 space-y-4">

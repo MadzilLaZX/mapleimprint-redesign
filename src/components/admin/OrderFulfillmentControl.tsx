@@ -27,6 +27,10 @@ export function OrderFulfillmentControl({
   const [tracking, setTracking] = useState(trackingNumber ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // COMPLETED is the one transition with zero other friction (SHIPPED already requires typing a
+  // tracking number first) and no further step after it -- see the staff guide's own "no undo"
+  // note. A confirm step here is cheap insurance against a mis-click on a true dead end.
+  const [confirmingCompleted, setConfirmingCompleted] = useState(false);
 
   const options = nextFulfillmentOptions(currentStatus, isPickup);
 
@@ -34,6 +38,10 @@ export function OrderFulfillmentControl({
     setError(null);
     if (requiresTracking && !tracking.trim()) {
       setError("Enter a tracking number before marking this order shipped.");
+      return;
+    }
+    if (toStatus === "COMPLETED" && !confirmingCompleted) {
+      setConfirmingCompleted(true);
       return;
     }
     setSubmitting(true);
@@ -55,6 +63,7 @@ export function OrderFulfillmentControl({
       router.refresh();
     } finally {
       setSubmitting(false);
+      setConfirmingCompleted(false);
     }
   }
 
@@ -104,6 +113,30 @@ export function OrderFulfillmentControl({
                 >
                   Mark {opt.label}
                 </button>
+              </div>
+            ) : opt.status === "COMPLETED" && confirmingCompleted ? (
+              <div key={opt.status} className="space-y-2 rounded-xl bg-canvas p-3">
+                <p className="text-sm text-ink-900">
+                  Mark this order Completed? This is the last stage — there&apos;s no further status after it.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleTransition(opt.status, false)}
+                    className="flex-1 rounded-full bg-ink-900 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    Confirm Completed
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setConfirmingCompleted(false)}
+                    className="flex-1 rounded-full border border-sand px-5 py-2 text-sm font-semibold text-ink-900 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
             ) : (
               <button

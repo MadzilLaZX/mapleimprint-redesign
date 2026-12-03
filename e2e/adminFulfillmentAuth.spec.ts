@@ -25,3 +25,20 @@ test("the orders list page also redirects an unauthenticated visitor", async ({ 
   await page.goto("/admin/orders");
   await page.waitForURL(/\/admin\/login/);
 });
+
+test("the new quote status API route is unauthorized without a staff session, same posture as every other /api/admin/ route", async ({ request }) => {
+  const res = await request.post("/api/admin/quotes/MI-SOMEREFERENCE/status", {
+    data: { toStatus: "REVIEWING" },
+  });
+  expect(res.status()).toBe(401);
+});
+
+test("the quote detail page (where the status control lives) redirects an unauthenticated visitor to login, never rendering quote data", async ({ page }) => {
+  await page.goto("/admin/quotes/MI-SOMEREFERENCE");
+  await page.waitForURL(/\/admin\/login/);
+});
+
+test("the quotes list page also redirects an unauthenticated visitor", async ({ page }) => {
+  await page.goto("/admin/quotes");
+  await page.waitForURL(/\/admin\/login/);
+});
