@@ -38,9 +38,11 @@ production-ready files, and a `design.json` reference file). This works the same
 
 ## Handling a quote request
 
-1. Go to `/admin/quotes`. Filter by status or search the same way as orders. Any quote still
-   showing **Unanswered** (a red tag next to its status) has been sitting as `Submitted` for more
-   than 48 hours — check these first so a real inquiry doesn't go cold.
+1. Go to `/admin/quotes`. If anything is unanswered, a red banner at the top of the page shows
+   the count and links straight to those quotes — it's computed independently of whatever
+   filter/page you're currently on, so it's always accurate even if you're looking at a different
+   view. Any quote still showing **Unanswered** (a red tag next to its status) has been sitting as
+   `Submitted` for more than 48 hours — check these first so a real inquiry doesn't go cold.
 2. Click a reference to see the customer's full submission (project description, quantity,
    budget, message, any attached files via the same ZIP download).
 3. Use the **Quote status** dropdown to move it to `Reviewing`, `Quoted`, `Won`, `Lost`, or

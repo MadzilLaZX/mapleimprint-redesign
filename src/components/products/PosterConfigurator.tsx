@@ -107,8 +107,11 @@ export function PosterConfigurator({ product }: { product: CatalogueProduct }) {
       </div>
 
       <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">Quantity</p>
+        <label htmlFor="poster-qty" className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">
+          Quantity
+        </label>
         <input
+          id="poster-qty"
           type="number"
           min={1}
           step={1}

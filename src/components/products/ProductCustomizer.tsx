@@ -342,6 +342,7 @@ function ApparelCustomizer({
                     type="number"
                     min={0}
                     inputMode="numeric"
+                    aria-label={`${size} quantity`}
                     value={quantities[size] ?? 0}
                     onChange={(e) => setQty(size, Number(e.target.value) || 0)}
                     className="w-10 bg-transparent text-center text-sm font-semibold text-ink-900 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"

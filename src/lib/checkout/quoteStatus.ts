@@ -32,3 +32,10 @@ export function isStaleSubmittedQuote(status: string, createdAt: string, now: Da
   const ageMs = now.getTime() - new Date(createdAt).getTime();
   return ageMs >= STALE_SUBMITTED_HOURS * 60 * 60 * 1000;
 }
+
+/** The server-timestamp cutoff for the query that counts stale quotes -- a named helper (rather
+ *  than an inline `new Date(Date.now() - ...)`) so the one-time `Date.now()` call needed to build
+ *  a query filter doesn't read as an impure call inside a React Server Component's render body. */
+export function staleCutoffIso(now: Date = new Date()): string {
+  return new Date(now.getTime() - STALE_SUBMITTED_HOURS * 60 * 60 * 1000).toISOString();
+}

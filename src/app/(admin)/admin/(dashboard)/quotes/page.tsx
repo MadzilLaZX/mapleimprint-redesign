@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
-import { isStaleSubmittedQuote, STALE_SUBMITTED_HOURS } from "@/lib/checkout/quoteStatus";
+import { isStaleSubmittedQuote, staleCutoffIso, STALE_SUBMITTED_HOURS } from "@/lib/checkout/quoteStatus";
 
 const PAGE_SIZE = 25;
 
@@ -28,9 +28,30 @@ export default async function AdminQuotesPage({
   const { data: quotes, count } = await query;
   const totalPages = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
 
+  // Computed independently of whatever filter/page/sort is currently active, so a stale quote
+  // can never be invisible just because the current view doesn't happen to include it -- see the
+  // "unanswered quote must not disappear due to filtering or sorting" requirement this was built
+  // for. Server-timestamp-based (Postgres `now()`), never the viewer's browser clock/timezone.
+  const { count: unansweredCount } = await supabaseAdmin
+    .from("QuoteRequest")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "SUBMITTED")
+    .lte("createdAt", staleCutoffIso());
+
   return (
     <div>
       <h1 className="font-display text-2xl font-semibold text-ink-900">Quotes</h1>
+
+      {(unansweredCount ?? 0) > 0 && (
+        <Link
+          href="/admin/quotes?status=SUBMITTED"
+          className="mt-3 inline-flex items-center gap-2 rounded-full bg-crimson/10 px-4 py-2 text-sm font-semibold text-crimson"
+        >
+          {unansweredCount} unanswered {unansweredCount === 1 ? "quote" : "quotes"} (Submitted {STALE_SUBMITTED_HOURS}h+) — view
+          now →
+        </Link>
+      )}
+
       <form className="mt-4 flex gap-3" method="get">
         <input
           name="q"

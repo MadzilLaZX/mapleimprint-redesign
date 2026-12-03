@@ -321,8 +321,11 @@ export function BannerConfigurator({ product }: { product: CatalogueProduct }) {
       </div>
 
       <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">Quantity</p>
+        <label htmlFor="banner-qty" className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">
+          Quantity
+        </label>
         <input
+          id="banner-qty"
           type="number"
           min={1}
           step={1}

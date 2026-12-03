@@ -34,6 +34,7 @@
     "use-image": "^1.1.4"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
     "@playwright/test": "^1.65.1",
     "@tabler/icons": "^3.46.0",
     "@tailwindcss/postcss": "^4",

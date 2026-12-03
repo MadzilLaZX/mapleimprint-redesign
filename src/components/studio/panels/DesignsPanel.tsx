@@ -193,49 +193,46 @@ function TemplateCard({
   onToggleFavorite: () => void;
   onApply: () => void;
 }) {
+  // A real <button> (favorite toggle) used to be nested inside a role="button" div (the whole
+  // card) -- confirmed via axe as a real nested-interactive violation on every card in this grid.
+  // Restructured so the two controls are DOM siblings (both positioned within this shared
+  // `relative` wrapper) instead of parent/child -- same visual result (favorite button still
+  // overlays the thumbnail's top-right corner), but no interactive element contains another.
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onApply}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onApply();
-        }
-      }}
-      aria-label={`Use ${template.name} template`}
-      className="group relative flex cursor-pointer flex-col gap-1.5 rounded-xl border border-sand bg-white p-2 text-left outline-none transition-colors hover:border-ink-950/30 focus-visible:border-ink-950/50 focus-visible:ring-2 focus-visible:ring-orange/50"
-    >
-      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-lg bg-canvas">
-        <TemplateThumbnail template={template} />
+    <div className="group relative flex flex-col gap-1.5 rounded-xl border border-sand bg-white p-2 transition-colors hover:border-ink-950/30">
+      <button
+        type="button"
+        onClick={onApply}
+        aria-label={`Use ${template.name} template`}
+        className="flex flex-col gap-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-orange/50"
+      >
+        <div className="relative aspect-[4/5] w-full overflow-hidden rounded-lg bg-canvas">
+          <TemplateThumbnail template={template} />
 
-        <button
-          type="button"
-          aria-label={favorited ? `Remove ${template.name} from favorites` : `Add ${template.name} to favorites`}
-          aria-pressed={favorited}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite();
-          }}
-          className="absolute right-1.5 top-1.5 z-10 rounded-full bg-white/90 p-1.5 text-ink-900/50 shadow-sm transition-colors hover:text-crimson focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange"
-        >
-          <Heart className="size-3.5" weight={favorited ? "fill" : "regular"} color={favorited ? "#D41414" : undefined} />
-        </button>
-
-        {/* Hover/focus overlay (Section 4/14) — a premium but restrained micro-interaction: fade +
-            slight rise, no bounce or scale-jump. Also appears on keyboard focus so the CTA is
-            reachable without a mouse. */}
-        <div className="pointer-events-none absolute inset-0 flex items-end justify-center bg-gradient-to-t from-ink-950/70 via-ink-950/0 to-ink-950/0 p-2 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-          <span className="translate-y-1 rounded-full bg-maple-gradient px-3 py-1.5 text-[11px] font-semibold text-ink-950 shadow-lg transition-transform duration-150 group-hover:translate-y-0 group-focus-visible:translate-y-0">
-            Use template
-          </span>
+          {/* Hover/focus overlay (Section 4/14) — a premium but restrained micro-interaction: fade +
+              slight rise, no bounce or scale-jump. Also appears on keyboard focus so the CTA is
+              reachable without a mouse. */}
+          <div className="pointer-events-none absolute inset-0 flex items-end justify-center bg-gradient-to-t from-ink-950/70 via-ink-950/0 to-ink-950/0 p-2 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+            <span className="translate-y-1 rounded-full bg-maple-gradient px-3 py-1.5 text-[11px] font-semibold text-ink-950 shadow-lg transition-transform duration-150 group-hover:translate-y-0 group-focus-within:translate-y-0">
+              Use template
+            </span>
+          </div>
         </div>
-      </div>
 
-      <div className="px-0.5">
-        <p className="truncate text-xs font-semibold text-ink-900">{template.name}</p>
-      </div>
+        <div className="px-0.5">
+          <p className="truncate text-xs font-semibold text-ink-900">{template.name}</p>
+        </div>
+      </button>
+
+      <button
+        type="button"
+        aria-label={favorited ? `Remove ${template.name} from favorites` : `Add ${template.name} to favorites`}
+        aria-pressed={favorited}
+        onClick={onToggleFavorite}
+        className="absolute right-1.5 top-1.5 z-10 rounded-full bg-white/90 p-1.5 text-ink-900/50 shadow-sm transition-colors hover:text-crimson focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange"
+      >
+        <Heart className="size-3.5" weight={favorited ? "fill" : "regular"} color={favorited ? "#D41414" : undefined} />
+      </button>
     </div>
   );
 }

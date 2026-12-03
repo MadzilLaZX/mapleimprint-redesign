@@ -79,7 +79,11 @@ export function CartView() {
       <ul className="mt-6 divide-y divide-sand rounded-[28px] bg-white px-6">
         {items.map((item) => (
           <li key={item.id} className="flex items-center gap-4 py-5">
-            <Link href={`/products/${item.categorySlug}`} className="relative size-20 shrink-0 overflow-hidden rounded-xl bg-canvas">
+            <Link
+              href={`/products/${item.categorySlug}`}
+              aria-label={`Browse ${item.categoryName}`}
+              className="relative size-20 shrink-0 overflow-hidden rounded-xl bg-canvas"
+            >
               <ProductImage src={item.image} alt="" sizes="80px" className="object-cover" iconClassName="size-6" showLabel={false} />
             </Link>
             <div className="min-w-0 flex-1">

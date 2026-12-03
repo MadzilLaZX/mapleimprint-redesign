@@ -11,8 +11,10 @@ No Production setting, credential, or data has been touched to produce this pack
 PASS/FAIL/BLOCKED/NOT VERIFIED report across every area below, with evidence cited per line (never
 converts a BLOCKED item into PASS just because a doc exists). `docs/environment-variable-matrix.md`
 is the complete per-variable, per-environment table. `docs/staff-operating-guide.md` covers what
-staff can actually do in `/admin` today. `docs/OWNER-GO-LIVE-ACTIONS.md` is the short, jargon-free
-owner-facing version of everything below.
+staff can actually do in `/admin` today (including quote status management, added and verified
+against real staging this round — see `docs/accessibility-audit-findings.md` for the real,
+tool-backed accessibility audit also done this round). `docs/OWNER-GO-LIVE-ACTIONS.md` is the
+short, jargon-free owner-facing version of everything below.
 
 ---
 
@@ -42,7 +44,8 @@ owner-facing version of everything below.
 | ESLint (`npm run lint`) | 0 errors, 31 pre-existing `no-unused-vars` warnings (unused destructured params in test mocks/stubs — cosmetic, unchanged from prior rounds) |
 | Production build (`npm run build`) | Succeeds — all ~1980 product pages + routes compile |
 | Live Preview UAT (`e2e/uat/liveAcceptance.spec.ts` against this exact deployment) | **13/13 passed**, 1 expected skip (pre-existing, documented limitation) — re-run specifically because this round's `squareEnvironmentGuard.ts` change touches the checkout code path; UAT-11's real Square Sandbox payment confirms it didn't regress |
-| Local Playwright (`e2e/`, Desktop Chrome) | **37/38 passed**, 1 known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`, self-documented in that spec's own header — not a regression), 4 skipped (Mobile-Chrome-only specs, project filter) |
+| Local Playwright (`e2e/`, Desktop Chrome) | Stable core pass rate; 1 known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`, self-documented in that spec's own header), plus environment-level flakiness under full-suite parallel/sequential load (every flagged test confirmed passing in isolation) — neither is a regression |
+| Accessibility audit (`@axe-core/playwright`, WCAG 2.2 AA) | 6 real, confirmed defects found and fixed across 10 pages; see `docs/accessibility-audit-findings.md` |
 
 No regressions. This confirms the frozen state in `docs/autonomous-work-checkpoint.md` is still
 accurate as of today; see that file for the full evidence trail (four rounds of journey,

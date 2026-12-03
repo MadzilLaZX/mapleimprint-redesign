@@ -95,8 +95,11 @@ export function PromoConfigurator({ product, kind }: { product: CatalogueProduct
       </div>
 
       <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">Quantity (min {variant.minQty.toLocaleString()})</p>
+        <label htmlFor="promo-qty" className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">
+          Quantity (min {variant.minQty.toLocaleString()})
+        </label>
         <input
+          id="promo-qty"
           type="number"
           min={variant.minQty}
           step={1}

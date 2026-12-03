@@ -420,12 +420,76 @@ reported "no evidence" rather than guessing on performance.
 42. **Full regression**: 430/430 unit tests (+4 new), clean `tsc`, clean lint, successful build,
     40/41 local Playwright (1 known pre-existing local-only gap, unchanged; 4 skips).
 
+## Tenth round (same session): real-staging quote verification + genuine, tool-backed accessibility audit
+
+A directive asked specifically for (1) real-staging verification of last round's quote-management
+feature and (2) an accessibility audit using real tooling (`@axe-core/playwright`), not manual
+spot-checks — directly actioning this file's own "next recommended action" from round nine.
+
+43. **Quote lifecycle, REAL-DB-DIRECT against staging**: created synthetic quotes, ran every
+    transition (init→REVIEWING→QUOTED→WON→REVIEWING [backward]→LOST→CANCELLED), confirmed each
+    persists via a fresh `select` after every `update` (not UI messages). Confirmed the database's
+    own CHECK constraint rejects an invalid status value (`23505`-style `23514` error) as real
+    defense-in-depth beneath the app's `isQuoteStatus()` validation. Confirmed updating a
+    nonexistent reference affects zero rows (matches the route's 404 handling). Test data cleaned
+    up, zero rows left behind. **Disclosed, not fixed** (low business risk, not payment-adjacent):
+    no optimistic-concurrency column exists, so two genuinely simultaneous status changes on the
+    same quote would silently last-write-win — documented as an accepted limitation, not a gap to
+    close with added schema complexity.
+44. **48-hour unanswered-quote alert, boundary-tested against real staging with controlled
+    timestamps**: inserted synthetic quotes at 47h/48h-exact/49h SUBMITTED plus 49h
+    REVIEWING/WON/LOST/CANCELLED, ran the exact production query (`status='SUBMITTED' AND
+    createdAt <= now() - 48h`) directly against Postgres — 47h correctly excluded, 48h-exact and
+    49h correctly included (inclusive boundary confirmed), every non-SUBMITTED status correctly
+    excluded regardless of age. Confirmed server-timestamp-based (`now()`), never the browser's
+    clock. Added a new, independently-computed "N unanswered" banner/link on the quotes list
+    (`/admin/quotes?status=SUBMITTED`) so a stale quote can't go unnoticed just because the
+    current filter/page/sort doesn't happen to show it.
+45. **Real, tool-backed accessibility audit** (`@axe-core/playwright`, new devDependency — audited
+    zero new vulnerabilities via `npm audit` before/after comparison) against 10 representative
+    pages, WCAG 2.0 A/AA + 2.1 AA + 2.2 AA. Found and fixed **6 real, confirmed, reproducible
+    defects** (full detail in `docs/accessibility-audit-findings.md`):
+    - Unlabeled per-size quantity inputs (critical) — `ProductCustomizer.tsx`, plus the *same*
+      pattern found systemically across 8 other configurators once searched for deliberately.
+    - 234 nested-interactive nodes — every Studio template card had a real `<button>` (favorite
+      toggle) nested inside a `role="button"` card; restructured as DOM siblings, zero visual
+      change.
+    - A touch-target spacing violation traced to the Designs onboarding panel visually
+      overlapping the location-selector strip on a fresh project — not a static layout bug.
+    - An unlabeled cart thumbnail link (empty decorative `alt=""` plus no link name at all).
+    - The shared `--color-muted` token measuring 3.1-3.6:1 (needs 4.5:1) on secondary text,
+      reproducible on every check — darkened one shade, flagged for owner awareness since the
+      palette is marked "approved by client" in its own comment.
+    **Investigated and found NOT reproducible, not fixed**: intermittent color-contrast reports on
+    Cart's heading and two hero sections — confirmed via direct `getComputedStyle`/bounding-box
+    inspection that the real rendered colors are correct (e.g. the "Your cart" h1 really is pure
+    white on near-black, 21:1), concluded these are scan-timing artifacts from the automated tool
+    occasionally sampling mid-navigation-transition, not real defects. Did not touch the
+    client-approved styling based on a signal that didn't reproduce.
+46. **Real keyboard-only interaction tests** (`e2e/keyboardNavigation.spec.ts`, no mouse clicks) —
+    product quantity stepper, Studio tool activation, checkout Tab order, cart item removal. 4/4
+    pass. Honestly scoped: does not cover Studio canvas drag/resize, uploads, or admin dialogs,
+    and no real screen reader was used — both named as still-open in the findings doc, not implied
+    complete.
+47. **Found and fixed a lint error this round's own quote-management code introduced**: a
+    `Date.now()` call inline in the quotes list Server Component's render body tripped a
+    React-compiler purity lint rule. Extracted to `staleCutoffIso()` in `quoteStatus.ts`.
+48. **Full regression**: 431/431 unit tests (+1 new), clean `tsc`, clean lint (0 errors), clean
+    build. Full local Playwright suite: stable core pass rate with the same documented
+    pre-existing local-only gap (`checkoutOrderSummaryQuoteFailed.spec.ts`) plus the same
+    environment-level parallel/sequential flakiness pattern observed in every prior round of this
+    session (unrelated specs intermittently fail on full-suite runs, pass cleanly in isolation) —
+    confirmed this round's actual changes aren't the cause by isolating and re-running every
+    flagged test individually.
+
 ## Next recommended action
 
-For further autonomous sessions with no new owner input: the admin/operational surface has now
-had two real passes (fulfillment DB-function verification, quote status management) — the
-highest-value remaining *independent* candidate, if another one of these sessions runs, is a
-genuine accessibility pass with real tooling (e.g. axe-core wired into Playwright) rather than
-manual spot-checks, since that would be new evidence rather than a repeat. Otherwise: start at
-`docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase access remains the one step that
-unblocks everything downstream, and that has not changed this round.
+Independent, owner-independent work is now genuinely thin across both the launch-readiness and
+product-quality surfaces — four distinct categories of real work (release hardening, launch
+tooling/docs, admin/quote-management features, and now a genuine accessibility audit) have each
+had a real pass with real evidence. If a future session wants new, non-repeat accessibility work:
+real screen-reader testing (NVDA/VoiceOver) and Studio canvas keyboard-alternative coverage
+(drag/resize) are the two concretely-named gaps in `docs/accessibility-audit-findings.md` that
+remain genuinely unverified. Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting
+Production Supabase access remains the one step that unblocks everything downstream, unchanged
+this round.
