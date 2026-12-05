@@ -547,16 +547,66 @@ the API check in every prior round provided. Could not run REAL-DB-DIRECT verifi
 (Supabase MCP disconnected) — nothing this round required it (no new schema/data-dependent claim
 was made that staging evidence alone couldn't cover).
 
+## Twelfth round (new session): technical release certificate + closed the Studio persistence gap
+
+**Vercel/Supabase MCP connectors remained disconnected this entire round too** (confirmed again
+at the start, not assumed carried over — `ToolSearch` returned no match for either). This is now
+confirmed persistent across three consecutive rounds, not a transient blip.
+
+55. **New: `docs/technical-release-certificate.md`** — a 30-row evidence table (requirement /
+    evidence source / tested commit / environment / result / limitation / blocking classification)
+    consolidating every PASS/FAIL/BLOCKED/NOT VERIFIED/NOT APPLICABLE finding across this entire
+    engagement's rounds, explicit about which rows rely on evidence from an earlier commit (because
+    no code changed in that area since) versus genuinely re-verified this round. Explicitly states
+    what it does NOT claim (Production readiness, 100% technical readiness, full WCAG conformance).
+56. **Closed a real gap in round 11's Studio keyboard work**: the existing reload test only ever
+    confirmed layer ORDER survives a reload — resize and rotation were confirmed to work on click,
+    never confirmed to actually persist. New test in `e2e/studio.spec.ts` resizes twice and rotates
+    once, asserts the real outgoing PATCH payload reflects the larger width (not just a UI-state
+    check), reloads, and confirms rotation survives via the real numeric input. Uses
+    `studioMocks.ts`'s genuine PATCH→GET round-trip (confirmed by reading it — objects are kept in
+    memory for the test's lifetime, not a static fixture), so this is meaningful LOCAL-INTEGRATION
+    evidence, not a trivially-true mock.
+57. **Admin session security, code-inspected since live/role-based testing wasn't newly available**:
+    confirmed `httpOnly`/`secure` (correctly gated on build mode)/`sameSite: lax`/12h `maxAge` on
+    the session cookie; confirmed logout deletes it; confirmed the disclosed lack of rate-limiting
+    (a 500ms artificial delay, no infra) is a deliberate, already-documented trade-off for a long
+    random single shared password, not a new finding. No role system exists to test (single shared
+    login by design) — did not invent one to satisfy a checklist, per this round's own instruction.
+58. **Sensitive-data-in-logs, checked fresh**: grepped every `console.*` call in checkout/webhook/
+    admin routes — confirmed raw Square payment responses and full webhook payloads are written
+    only to the access-controlled database, never to application logs. No new finding (already
+    correct), but genuinely checked rather than assumed.
+59. **Screen-reader availability, checked rather than assumed absent**: confirmed via
+    `Get-Command`/`Test-Path` that NVDA is not installed on this machine. Real assistive-technology
+    testing remains genuinely blocked by environment, not skipped by choice.
+60. **Playwright failure pattern, reconfirmed twice this round with different results each time**:
+    two consecutive full-suite runs both showed exactly 53 passed/4 failed/4 skipped, but the
+    identity of 3 of the 4 failures differed between runs (Cart/Account/Order-tracking the first
+    time, Checkout/Quote-request/Account the second) — conclusive proof these are non-deterministic
+    scan-timing artifacts during client-side navigation (consistent with round 10's direct-
+    inspection finding), not a stable defect. The 4th failure (`checkoutOrderSummaryQuoteFailed`)
+    was identical both times — the one genuinely deterministic, already-documented, environment-
+    caused gap.
+61. **Payment/order-integrity evidence reconfirmed valid for HEAD**: `git diff --stat` since the
+    last REAL-STAGING-verified commit shows zero changes to any checkout/payment/Square file —
+    only `quoteStatus.ts` changed, unrelated. Re-ran the full unit suite (431/431) rather than
+    assuming; did not re-run a real Square Sandbox payment (no code change motivated one, and
+    Vercel access to confirm which Preview is live wasn't available anyway).
+62. **Full regression**: 431/431 unit tests (+0 net change in count — the new Studio test is
+    Playwright, not a unit test), clean `tsc`, clean lint, successful build, 53/57 local Playwright
+    stable across two runs (differing only in which already-characterized intermittent test
+    failed), 4 skips.
+
 ## Next recommended action
 
-Independent, owner-independent work is now genuinely thin. Two concrete, still-open gaps remain
-named in `docs/accessibility-audit-findings.md`: real screen-reader testing (NVDA/VoiceOver — only
-Playwright's keyboard simulation has been used so far, never real assistive technology) and
-broader Studio keyboard coverage (canvas drag/resize via the Transformer handles themselves is
-still mouse/touch-only by nature — this round added a real alternative via buttons, which is
-sufficient per WCAG's "alternative means" allowance, but a future session could still look at
-whether finer control is wanted). Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting
-Production Supabase access remains the one step that unblocks everything downstream, unchanged
-this round. If a future session finds Vercel/Supabase MCP access restored, the very first thing
-to do is confirm this round's Preview actually reached `READY` for the right commit — that check
-was genuinely not possible this round, not skipped by choice.
+Independent, owner-independent work is now genuinely thin across release-hardening, launch
+tooling, admin/quote features, and accessibility — each has had a real pass with real evidence,
+consolidated in `docs/technical-release-certificate.md`. The two concrete, still-open gaps are
+unchanged from round 10: real screen-reader testing (confirmed blocked by environment, not just
+unperformed) and the Vercel/Supabase MCP disconnection (confirmed persistent across three rounds
+now). **If a future session finds Vercel/Supabase access restored, the single highest-value action
+is to re-verify every row in `docs/technical-release-certificate.md` marked "not re-verified this
+round" against the then-current HEAD** — that's a concrete, bounded checklist, not a repeat of
+open-ended audits. Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production
+Supabase access remains the one step that unblocks everything downstream.

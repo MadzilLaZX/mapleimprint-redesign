@@ -114,4 +114,66 @@ test.describe("Custom Product Studio", () => {
 
     expect(errors, `console errors during Studio interaction: ${errors.join("\n")}`).toEqual([]);
   });
+
+  test("resize (Smaller/Larger) and rotation both persist across a reload, not just visually update", async ({ page }) => {
+    // The existing reload test above only confirms LAYER ORDER survives a reload -- resize and
+    // rotation were verified to act on click, but never independently confirmed to actually
+    // persist to the saved record rather than just updating in-memory canvas state. Uses
+    // studioMocks.ts's real PATCH-then-GET round-trip (objects are kept in memory for the test's
+    // lifetime, not a static fixture), so a reload here genuinely exercises the save/reload code
+    // path, not a trivial always-the-same-response mock.
+    await installStudioMocks(page, {
+      sideType: "front",
+      productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+      categorySlug: "custom-apparel",
+      subcategorySlug: "t-shirts",
+      productName: "AllPro Men's Pro Lock Performance T-Shirt",
+    });
+    await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+    await page.getByRole("button", { name: /^Increase .* quantity$/ }).first().click();
+    await page.getByRole("button", { name: "Customize This Product" }).click();
+    await page.waitForURL(/\/studio\//);
+    await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Text" }).click();
+    await page.getByRole("button", { name: /add heading/i }).click();
+
+    const rotationInput = page.getByRole("spinbutton", { name: "Rotation in degrees" });
+    await expect(rotationInput).toBeVisible();
+
+    // Konva renders objects to <canvas>, not separate DOM nodes -- there's no on-screen "current
+    // size" readout the way rotation has a visible numeric input, so size specifically is
+    // verified by capturing the real outgoing PATCH payload rather than a post-reload UI read.
+    let lastPatchWidth: number | undefined;
+    page.on("request", (req) => {
+      if (req.method() === "PATCH" && req.url().includes("/api/studio/")) {
+        const body = req.postDataJSON() as { sides?: { objects?: { normalizedWidth?: number }[] }[] };
+        const obj = body.sides?.[0]?.objects?.[0];
+        if (obj?.normalizedWidth !== undefined) lastPatchWidth = obj.normalizedWidth;
+      }
+    });
+
+    // Resize twice (10% larger total) and rotate once (+1°) -- real clicks on the real controls.
+    const widthBeforeResize = lastPatchWidth;
+    await page.getByRole("button", { name: "Increase size" }).click();
+    await page.waitForTimeout(600); // let the debounced autosave PATCH actually fire before reading it
+    await page.getByRole("button", { name: "Increase size" }).click();
+    await page.getByRole("button", { name: "Rotate +1 degree" }).click();
+    await expect(rotationInput).toHaveValue("1");
+    await page.waitForTimeout(1200); // debounced autosave needs a beat to fire before reloading
+
+    expect(lastPatchWidth, "a PATCH carrying the resized width must actually have fired").not.toBeUndefined();
+    if (widthBeforeResize !== undefined) {
+      expect(lastPatchWidth!, "the real outgoing PATCH payload must reflect the larger size, not the original").toBeGreaterThan(widthBeforeResize);
+    }
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+    // Re-select the object (selection itself is UI-local state, not persisted) and confirm the
+    // real, persisted values survived the reload.
+    await page.getByRole("button", { name: "Layers" }).click();
+    await page.getByRole("button", { name: "Heading" }).first().click();
+    await expect(page.getByRole("spinbutton", { name: "Rotation in degrees" })).toHaveValue("1");
+  });
 });

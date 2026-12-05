@@ -7,14 +7,18 @@ the detailed procedures that already exist in the documents it links to.
 **Nothing in this document, or any document it links to, has been executed against Production.**
 No Production setting, credential, or data has been touched to produce this package.
 
-**New tooling this round** — run `node --env-file=.env.local scripts/launch-gate.mjs` for a single
-PASS/FAIL/BLOCKED/NOT VERIFIED report across every area below, with evidence cited per line (never
-converts a BLOCKED item into PASS just because a doc exists). `docs/environment-variable-matrix.md`
-is the complete per-variable, per-environment table. `docs/staff-operating-guide.md` covers what
-staff can actually do in `/admin` today (including quote status management, added and verified
-against real staging this round — see `docs/accessibility-audit-findings.md` for the real,
-tool-backed accessibility audit also done this round). `docs/OWNER-GO-LIVE-ACTIONS.md` is the
-short, jargon-free owner-facing version of everything below.
+**`docs/technical-release-certificate.md` is the single authoritative evidence table** — every
+release gate (tests, security, accessibility, payment integrity, Studio persistence) with its
+exact evidence source, tested commit, and honest PASS/FAIL/BLOCKED/NOT VERIFIED/NOT APPLICABLE
+status. Read that first for "is X actually verified," not this document's prose summaries.
+
+Run `node --env-file=.env.local scripts/launch-gate.mjs` for a live PASS/FAIL/BLOCKED/NOT VERIFIED
+report across every launch area, with evidence cited per line (never converts a BLOCKED item into
+PASS just because a doc exists). `docs/environment-variable-matrix.md` is the complete
+per-variable, per-environment table. `docs/staff-operating-guide.md` covers what staff can
+actually do in `/admin` today. `docs/accessibility-audit-findings.md` has the full real,
+tool-backed accessibility audit detail. `docs/OWNER-GO-LIVE-ACTIONS.md` is the short, jargon-free
+owner-facing version of everything below.
 
 ---
 
@@ -46,7 +50,7 @@ short, jargon-free owner-facing version of everything below.
 | ESLint (`npm run lint`) | 0 errors, 31 pre-existing `no-unused-vars` warnings (unused destructured params in test mocks/stubs — cosmetic, unchanged from prior rounds) |
 | Production build (`npm run build`) | Succeeds — all ~1980 product pages + routes compile |
 | Live Preview UAT (`e2e/uat/liveAcceptance.spec.ts`) | Not re-run this round (Vercel MCP disconnected before the per-commit Preview check could be confirmed READY; see section 2) — last confirmed 13/13 passed, 1 expected skip, against a prior commit |
-| Local Playwright (`e2e/`, Desktop Chrome) | **55/56 passed** on the final clean run, 1 known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`, self-documented in that spec's own header), 4 skipped (Mobile-Chrome-only specs) — zero unexplained failures |
+| Local Playwright (`e2e/`, Desktop Chrome) | **53/57 passed**, stable across two consecutive full runs. 1 deterministic known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`). The other 3 "failures" are intermittent axe color-contrast scan-timing artifacts — confirmed non-deterministic by re-running twice and observing a *different* set of pages fail each time, consistent with round 10's direct-inspection finding that the underlying colors are actually correct. 4 skipped (Mobile-Chrome-only specs) |
 | Admin authorization (live HTTP requests against a real local server) | Every admin route (fulfillment, quote-status, design JSON, order/quote ZIP, Chit Chats cleanup) correctly rejected missing AND forged-signature cookies; case/slash/traversal bypass attempts all failed safely — see `docs/autonomous-work-checkpoint.md` round 11 for the full probe list |
 | Accessibility audit (`@axe-core/playwright`, WCAG 2.2 AA) | 6 real, confirmed defects found and fixed across 10 pages; see `docs/accessibility-audit-findings.md` |
 

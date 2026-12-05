@@ -103,6 +103,38 @@ Admin quote/order management pages (beyond `/admin/login`) require a real staff 
 redirects before rendering real content (confirmed by `e2e/adminFulfillmentAuth.spec.ts`).
 **BLOCKED**, not silently skipped.
 
+## Real screen-reader testing — confirmed blocked by environment, not skipped by choice
+
+Checked for NVDA on this machine (`Get-Command nvda`, `Test-Path` on both standard install
+locations, and a running-process check) — not installed. No other screen reader is available in
+this environment either. Real assistive-technology testing has never been performed on this
+project; this is named as a genuine gap, not implied-complete.
+
+**Manual test script for the owner or a QA tester with NVDA (free, Windows) or VoiceOver (built
+into macOS) available:**
+
+1. **Homepage** — turn on the screen reader, load `/`. Confirm the page title is announced, the
+   main heading is read first (not navigation), and the primary call-to-action is reachable and
+   announced with a clear name (not just "button" or "link").
+2. **Product customization** — open a product page, Tab to the per-size quantity inputs (fixed
+   this round — confirm each one is now announced as "`<size>` quantity", not just "spinbutton").
+3. **Custom Product Studio** — open Studio, add a text object, confirm the screen reader announces
+   something when an object is selected. Open the Layers panel, confirm each layer's name is
+   announced distinctly. Use the new Smaller/Larger and rotation buttons (Inspector panel) and
+   confirm each announces its action name clearly on focus.
+4. **Checkout** — Tab through the contact form, confirm every field's label is announced before
+   its input. Trigger a validation error (e.g. leave email blank) and confirm the error is
+   announced automatically, not just shown visually.
+5. **Quote request (`/contact`)** — step through the multi-step wizard with the screen reader on;
+   confirm each step's heading is announced on arrival (not silently changing content).
+6. **Cart** — confirm the "Browse `<category>`" link added this round (previously unlabeled) is
+   announced with that name, not silently.
+7. **Admin login** — confirm the password field is announced as a password field, and a failed
+   login's error message is announced.
+
+Record pass/fail per step with the exact screen reader + browser combination used (e.g. "NVDA
+2024.x + Chrome") — results are specific to that pairing, not universal.
+
 ## Target coverage, honestly stated
 
 WCAG 2.2 AA was the target rule set for the automated scan (`wcag2a`, `wcag2aa`, `wcag21aa`,
