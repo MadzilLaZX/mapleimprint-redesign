@@ -28,6 +28,13 @@ session lasts 12 hours, then you'll need to log in again.
    - Once `Completed`, the panel just says the order is done — there's nothing further to click.
 4. Each click is final for that step — there's no "undo" button. If you click the wrong one, there
    is no in-app way to revert it (see "Mistakes" below).
+5. The customer gets an automatic email the moment you mark a delivery order **Shipped** or
+   **Completed** (pickup orders don't — you're handing it to them in person, so an email would be
+   redundant). You don't need to send anything yourself.
+6. For a delivery order with a stored shipping quote, you'll see a **Request postage** button.
+   Clicking it will always show a "not available yet" message today — real label purchasing isn't
+   turned on (see `docs/shipping-configuration.md` for why). It's there so you can see what's
+   coming, not because it works yet.
 
 ## Retrieving customer artwork
 
@@ -65,6 +72,12 @@ If a delivery order's stored Chit Chats quote looks wrong, or a carrier loses a 
 no in-app correction tool — the order detail page only *displays* the quote that was captured at
 checkout time, it can't be edited there. Handle the correction directly with the carrier and
 update the customer manually; record what happened outside the app for now.
+
+If a quote has a shipment reference shown as a clickable link, that opens Chit Chats' own real
+tracking page for it — but that's the *quote*, created automatically when the customer checked
+out, not necessarily the box that actually got packed and shipped (since real label purchasing
+isn't turned on yet, there's no automatic link between the two). Don't treat it as proof of what
+was actually sent.
 
 ## Mistakes — what you can't undo
 

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { FULFILLMENT_STATUSES } from "@/lib/checkout/orderFulfillment";
+import { sendEmail } from "@/lib/automation/email/resend";
+import { shipmentConfirmationEmail, deliveryConfirmationEmail } from "@/lib/automation/email/templates";
 
 /** Authorization: this route lives under /api/admin/, which proxy.ts's matcher
  *  ("/api/admin/:path*") already gates on a valid staff session cookie -- no auth check needed
@@ -30,8 +32,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
   }
 
   const supabaseAdmin = createAdminClient();
-  const { data: order } = await supabaseAdmin.from("MapleOrder").select("id").eq("reference", reference).maybeSingle();
+  // fulfillmentStatus/contact fields read BEFORE the transition, specifically so the email logic
+  // below can tell a genuine NEW transition apart from an idempotent repeat of an
+  // already-shipped/already-completed order (the RPC's own return value can't distinguish these --
+  // both return success:true with the same new_status) -- without this, a staff double-click would
+  // send the customer a second "your order has shipped" email.
+  const { data: order } = await supabaseAdmin
+    .from("MapleOrder")
+    .select("id, fulfillmentStatus, contactName, contactEmail, shippingAddress")
+    .eq("reference", reference)
+    .maybeSingle();
   if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
+  const statusBefore = order.fulfillmentStatus as string | null;
+  const isPickup = (order.shippingAddress as { fulfillmentMethod?: string } | null)?.fulfillmentMethod === "pickup";
 
   const { data, error } = await supabaseAdmin.rpc("transition_order_fulfillment_status", {
     p_order_id: order.id,
@@ -48,6 +61,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
   const result = data?.[0] as { success: boolean; error: string | null; new_status: string | null } | undefined;
   if (!result?.success) {
     return NextResponse.json({ error: result?.error ?? "Couldn't update fulfillment status." }, { status: 422 });
+  }
+
+  const isGenuineNewTransition = statusBefore !== result.new_status;
+  if (isGenuineNewTransition && !isPickup && result.new_status === "SHIPPED") {
+    const { subject, html, text } = shipmentConfirmationEmail({
+      reference,
+      contactName: order.contactName as string,
+      contactEmail: order.contactEmail as string,
+      shippingCarrier,
+      trackingNumber,
+    });
+    await sendEmail({ to: order.contactEmail as string, subject, html, text });
+  }
+  if (isGenuineNewTransition && !isPickup && result.new_status === "COMPLETED") {
+    const { subject, html, text } = deliveryConfirmationEmail({
+      reference,
+      contactName: order.contactName as string,
+      contactEmail: order.contactEmail as string,
+    });
+    await sendEmail({ to: order.contactEmail as string, subject, html, text });
   }
 
   return NextResponse.json({ fulfillmentStatus: result.new_status });

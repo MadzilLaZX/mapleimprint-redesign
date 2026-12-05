@@ -598,15 +598,78 @@ confirmed persistent across three consecutive rounds, not a transient blip.
     stable across two runs (differing only in which already-characterized intermittent test
     failed), 4 skips.
 
+## Thirteenth round (new session): shipping & delivery system — inventory first, then close real gaps
+
+**Vercel/Supabase MCP connectors remain disconnected — confirmed again at the start of this round
+(5th consecutive round)**, not assumed. Given the primary mission this round was a major
+operational feature ("build and finish the Chit Chats shipping system"), the first and most
+important step was a thorough inventory of what already exists, to avoid rebuilding working
+functionality — see below for what that inventory found.
+
+63. **Inventory finding: the Chit Chats integration is NOT missing — it's extensive.** 14 library
+    modules (`chitChatsShippingProvider.ts` alone is 34KB with a 22KB test file) implement
+    rate-fetching, response caching, a full concurrency-safe quote coordinator (claim/wait/
+    takeover/lease-expiry), packaging-profile resolution, and the real $300 free-shipping policy
+    — correctly requiring a real serviceable-destination rate check before ever granting free
+    shipping, never a fabricated $0 rate. **Already ACTIVATED in Preview** (owner-approved
+    2026-11-22); Production deliberately still uses `FreeShippingProvider` pending a separate
+    activation decision. Did not rebuild any of this.
+64. **New, confirmed-real API research** (WebFetch against the live public OpenAPI spec, same
+    method every prior round used): the Shipment object has a real `tracking_url` field; the
+    public tracking page pattern (`https://chitchats.com/tracking/{shipment_id}`, lowercase) is
+    directly documented and needs no API call; the `PATCH /shipments/{id}/buy` schema (request:
+    `postage_type`; response: full Shipment incl. `tracking_url`/`carrier_tracking_code`/three
+    label-file URLs) is now confirmed in detail; **no webhook support exists anywhere in this
+    API** (searched the entire spec, zero mentions) — any future automated tracking sync would
+    need polling, not a push mechanism. All added to `docs/chit-chats-production-readiness.md`'s
+    "Round 4" section.
+65. **New: shipment/delivery confirmation emails** (`shipmentConfirmationEmail()`/
+    `deliveryConfirmationEmail()`, `templates.ts`) — fire automatically when staff mark a
+    delivery order `SHIPPED`/`COMPLETED`, using the existing Resend infrastructure (fails silently
+    if unconfigured, same posture as every other email here). Duplicate-send protected by
+    comparing fulfillment status before/after the RPC call in the fulfillment route (the RPC's
+    own return value can't distinguish a genuine new transition from an idempotent repeat).
+66. **New: a real, documented tracking link for staff** — `chitChatsTrackingUrl()`
+    (`chitChatsStoredQuoteLookup.ts`) builds the confirmed real URL pattern from the stored
+    quote's shipment id, now a clickable link on the admin order page. **Deliberately NOT shown to
+    customers**: that shipment id is the checkout-time rate-quote draft, not necessarily what was
+    actually shipped (postage purchasing was never activated) — showing it as a customer-facing
+    "track your package" link could point at a stale/unpurchased draft. Documented explicitly in
+    `docs/shipping-configuration.md`, not silently done.
+67. **New: an honest admin "Request postage" workflow** — `purchasePostageForOrder()`
+    (`chitChatsPostagePurchase.ts`, order-id-keyed, bypassing the checkout-time fingerprint/
+    concurrency machinery that exists for a different problem), a new
+    `POST /api/admin/orders/[reference]/purchase-postage` route, and a `PostagePurchaseControl`
+    UI component. **Deliberately still reaches the same throwing stub purchaser as every prior
+    round** — did not implement the real `PATCH .../buy` call. Explicitly reasoned through why:
+    real, production-only Chit Chats credentials exist locally (no sandbox exists for Chit Chats
+    at all), and every prior round of this entire engagement stopped short of this exact line for
+    exactly that reason. This round preserves that boundary rather than being the first to cross
+    it — the new code gives staff a real, discoverable action with an honest "not available yet"
+    error, which is strictly better than the feature not existing in the UI at all, without ever
+    creating real financial risk.
+68. **New: `docs/shipping-configuration.md`** — the consolidated, owner-facing index Phase 15
+    asked for: credentials, origin address, packaging data, destination scope (Canada-only,
+    confirmed in code), free-shipping geographic eligibility (unchanged, not silently altered),
+    customs (not applicable — domestic-only), label-purchasing permissions, tracking setup,
+    notification setup, a step-by-step Production activation sequence, and a safe rollback
+    procedure. References existing detailed docs rather than duplicating them.
+69. **Full regression**: 443/443 unit tests (+12 new this round), clean `tsc`, clean lint, clean
+    build, 54/58 local Playwright stable (3 intermittent axe scan-timing artifacts already
+    characterized in round 10 as non-reproducible, 1 known pre-existing local-only gap, 4 skips) —
+    zero new regressions from any of this round's shipping work.
+
 ## Next recommended action
 
 Independent, owner-independent work is now genuinely thin across release-hardening, launch
-tooling, admin/quote features, and accessibility — each has had a real pass with real evidence,
-consolidated in `docs/technical-release-certificate.md`. The two concrete, still-open gaps are
-unchanged from round 10: real screen-reader testing (confirmed blocked by environment, not just
-unperformed) and the Vercel/Supabase MCP disconnection (confirmed persistent across three rounds
-now). **If a future session finds Vercel/Supabase access restored, the single highest-value action
-is to re-verify every row in `docs/technical-release-certificate.md` marked "not re-verified this
-round" against the then-current HEAD** — that's a concrete, bounded checklist, not a repeat of
-open-ended audits. Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production
-Supabase access remains the one step that unblocks everything downstream.
+tooling, admin/quote features, accessibility, and now the shipping system — each has had a real
+pass with real evidence. The remaining shipping gaps are **all genuinely owner-dependent**, not
+engineering tasks: packaging measurements, the origin-address discrepancy, and the explicit
+go-ahead to eventually implement real postage purchasing (see `docs/shipping-configuration.md`
+section 11). The two standing environment gaps are unchanged: real screen-reader testing
+(confirmed blocked, not just unperformed) and the Vercel/Supabase MCP disconnection (now 5
+consecutive rounds). If a future session finds Vercel/Supabase access restored, the single
+highest-value action is still to re-verify every row in `docs/technical-release-certificate.md`
+marked "not re-verified this round" against the then-current HEAD. Otherwise: start at
+`docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase access remains the one step that
+unblocks everything downstream.

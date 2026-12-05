@@ -205,6 +205,117 @@ export function orderConfirmationEmail(order: OrderConfirmationInput): { subject
   return { subject, html, text };
 }
 
+interface ShipmentNotificationInput {
+  reference: string;
+  contactName: string;
+  contactEmail: string;
+  /** Free-text, exactly what staff typed into OrderFulfillmentControl -- never invented, never
+   *  assumed to be a real Chit Chats carrier even when Chit Chats is the intended provider, since
+   *  today's fulfillment workflow is entirely staff-entered (see docs/shipping-configuration.md). */
+  shippingCarrier: string | null;
+  trackingNumber: string | null;
+}
+
+/** Sent once, the moment staff mark a delivery order "Shipped" (src/app/api/admin/orders/
+ *  [reference]/fulfillment/route.ts) -- the caller is responsible for only calling this on a
+ *  genuine NEW transition (comparing the order's fulfillment status before/after the RPC call),
+ *  not on an idempotent repeat of an already-shipped order; this function has no way to know
+ *  that itself. Pickup orders never reach "Shipped" at all (see orderFulfillment.ts's state
+ *  machine), so this is delivery-only by construction, not a type this function enforces. */
+export function shipmentConfirmationEmail(order: ShipmentNotificationInput): { subject: string; html: string; text: string } {
+  const firstName = order.contactName.split(" ")[0] || order.contactName;
+  const subject = `Your order is on its way — ${order.reference}`;
+  const statusUrl = `${SITE_URL}/order/${order.reference}/confirmation`;
+  const carrierLine = order.shippingCarrier ? `Carrier: ${order.shippingCarrier}` : null;
+  const trackingLine = order.trackingNumber ? `Tracking number: ${order.trackingNumber}` : null;
+
+  const text = [
+    `Hi ${firstName},`,
+    "",
+    `Good news — your order ${order.reference} has shipped.`,
+    "",
+    ...(carrierLine ? [carrierLine] : []),
+    ...(trackingLine ? [trackingLine] : []),
+    "",
+    `Track your order: ${statusUrl}`,
+    "",
+    `${BUSINESS.name}`,
+    BUSINESS.phoneDisplay,
+    SITE_URL,
+    BUSINESS_ADDRESS_ONE_LINE,
+  ].join("\n");
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;color:#1a1a1a;max-width:520px;margin:0 auto;">
+      <p>Hi ${escapeHtml(firstName)},</p>
+      <p>Good news — your order <strong>${escapeHtml(order.reference)}</strong> has shipped.</p>
+      ${
+        carrierLine || trackingLine
+          ? `<table cellpadding="6" cellspacing="0" style="width:100%;background:#f7f4ef;border-radius:8px;margin:16px 0;">
+              ${carrierLine ? `<tr><td style="font-weight:600;white-space:nowrap;">Carrier</td><td>${escapeHtml(order.shippingCarrier ?? "")}</td></tr>` : ""}
+              ${trackingLine ? `<tr><td style="font-weight:600;white-space:nowrap;">Tracking number</td><td>${escapeHtml(order.trackingNumber ?? "")}</td></tr>` : ""}
+            </table>`
+          : ""
+      }
+      <p><a href="${statusUrl}">Track your order</a></p>
+      <p style="margin-top:24px;">
+        ${escapeHtml(BUSINESS.name)}<br/>
+        ${escapeHtml(BUSINESS.phoneDisplay)}<br/>
+        <a href="${SITE_URL}">${SITE_URL}</a><br/>
+        ${escapeHtml(BUSINESS_ADDRESS_ONE_LINE)}
+      </p>
+    </div>
+  `;
+
+  return { subject, html, text };
+}
+
+interface DeliveryNotificationInput {
+  reference: string;
+  contactName: string;
+  contactEmail: string;
+}
+
+/** Sent once, the moment staff mark a DELIVERY order "Completed" -- for a pickup order,
+ *  "Completed" means picked up in person (the customer is already standing there; an email would
+ *  be redundant), so the caller only invokes this for delivery orders, same convention as
+ *  shipmentConfirmationEmail above. No real "delivered" event exists to confirm this against
+ *  (Chit Chats has no webhook support, confirmed against the live API docs) -- this reflects the
+ *  staff's own manual confirmation, not an automated carrier event, and says so honestly. */
+export function deliveryConfirmationEmail(order: DeliveryNotificationInput): { subject: string; html: string; text: string } {
+  const firstName = order.contactName.split(" ")[0] || order.contactName;
+  const subject = `Your order has arrived — ${order.reference}`;
+
+  const text = [
+    `Hi ${firstName},`,
+    "",
+    `Your order ${order.reference} has been marked delivered. We hope you love it!`,
+    "",
+    `If anything looks off, just reply to this email and we'll sort it out.`,
+    "",
+    `${BUSINESS.name}`,
+    BUSINESS.phoneDisplay,
+    SITE_URL,
+    BUSINESS_ADDRESS_ONE_LINE,
+  ].join("\n");
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;color:#1a1a1a;max-width:520px;margin:0 auto;">
+      <p>Hi ${escapeHtml(firstName)},</p>
+      <p>Your order <strong>${escapeHtml(order.reference)}</strong> has been marked delivered. We hope you love it!</p>
+      <p>If anything looks off, just reply to this email and we'll sort it out.</p>
+      <p style="margin-top:24px;">
+        ${escapeHtml(BUSINESS.name)}<br/>
+        ${escapeHtml(BUSINESS.phoneDisplay)}<br/>
+        <a href="${SITE_URL}">${SITE_URL}</a><br/>
+        ${escapeHtml(BUSINESS_ADDRESS_ONE_LINE)}
+      </p>
+    </div>
+  `;
+
+  return { subject, html, text };
+}
+
 interface AdminOrderPaidInput {
   reference: string;
   contactName: string;

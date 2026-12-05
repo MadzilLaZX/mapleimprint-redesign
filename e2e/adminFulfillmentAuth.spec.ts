@@ -42,3 +42,10 @@ test("the quotes list page also redirects an unauthenticated visitor", async ({ 
   await page.goto("/admin/quotes");
   await page.waitForURL(/\/admin\/login/);
 });
+
+test("the new purchase-postage API route is unauthorized without a staff session, same posture as every other /api/admin/ route", async ({ request }) => {
+  const res = await request.post("/api/admin/orders/MO-SOMEREFERENCE/purchase-postage", {
+    data: {},
+  });
+  expect(res.status()).toBe(401);
+});

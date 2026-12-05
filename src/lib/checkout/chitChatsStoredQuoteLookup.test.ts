@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findStoredShippingQuoteForOrder } from "./chitChatsStoredQuoteLookup.ts";
+import { findStoredShippingQuoteForOrder, chitChatsTrackingUrl } from "./chitChatsStoredQuoteLookup.ts";
+
+test("chitChatsTrackingUrl: builds the real documented pattern, lowercased", () => {
+  assert.equal(chitChatsTrackingUrl("Y2F0B87U1H"), "https://chitchats.com/tracking/y2f0b87u1h");
+});
+
+test("chitChatsTrackingUrl: already-lowercase ids pass through unchanged", () => {
+  assert.equal(chitChatsTrackingUrl("shp_12345"), "https://chitchats.com/tracking/shp_12345");
+});
 
 function fakeAdmin(row: Record<string, unknown> | null) {
   return {

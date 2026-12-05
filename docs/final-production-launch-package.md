@@ -17,8 +17,10 @@ report across every launch area, with evidence cited per line (never converts a 
 PASS just because a doc exists). `docs/environment-variable-matrix.md` is the complete
 per-variable, per-environment table. `docs/staff-operating-guide.md` covers what staff can
 actually do in `/admin` today. `docs/accessibility-audit-findings.md` has the full real,
-tool-backed accessibility audit detail. `docs/OWNER-GO-LIVE-ACTIONS.md` is the short, jargon-free
-owner-facing version of everything below.
+tool-backed accessibility audit detail. `docs/shipping-configuration.md` is the consolidated
+Chit Chats shipping activation index (credentials, packaging data, label-purchasing permissions,
+Production activation sequence, rollback). `docs/OWNER-GO-LIVE-ACTIONS.md` is the short,
+jargon-free owner-facing version of everything below.
 
 ---
 
@@ -45,12 +47,12 @@ owner-facing version of everything below.
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | **431/431 passing** |
+| Unit tests (`npm test`) | **443/443 passing** |
 | TypeScript (`npx tsc --noEmit`) | Clean, 0 errors |
 | ESLint (`npm run lint`) | 0 errors, 31 pre-existing `no-unused-vars` warnings (unused destructured params in test mocks/stubs — cosmetic, unchanged from prior rounds) |
 | Production build (`npm run build`) | Succeeds — all ~1980 product pages + routes compile |
 | Live Preview UAT (`e2e/uat/liveAcceptance.spec.ts`) | Not re-run this round (Vercel MCP disconnected before the per-commit Preview check could be confirmed READY; see section 2) — last confirmed 13/13 passed, 1 expected skip, against a prior commit |
-| Local Playwright (`e2e/`, Desktop Chrome) | **53/57 passed**, stable across two consecutive full runs. 1 deterministic known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`). The other 3 "failures" are intermittent axe color-contrast scan-timing artifacts — confirmed non-deterministic by re-running twice and observing a *different* set of pages fail each time, consistent with round 10's direct-inspection finding that the underlying colors are actually correct. 4 skipped (Mobile-Chrome-only specs) |
+| Local Playwright (`e2e/`, Desktop Chrome) | **54/58 passed**, stable pattern across every round's runs. 1 deterministic known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`). The other 3 "failures" are intermittent axe color-contrast scan-timing artifacts — confirmed non-deterministic across multiple rounds by observing a *different* set of pages fail each run, consistent with round 10's direct-inspection finding that the underlying colors are actually correct. 4 skipped (Mobile-Chrome-only specs) |
 | Admin authorization (live HTTP requests against a real local server) | Every admin route (fulfillment, quote-status, design JSON, order/quote ZIP, Chit Chats cleanup) correctly rejected missing AND forged-signature cookies; case/slash/traversal bypass attempts all failed safely — see `docs/autonomous-work-checkpoint.md` round 11 for the full probe list |
 | Accessibility audit (`@axe-core/playwright`, WCAG 2.2 AA) | 6 real, confirmed defects found and fixed across 10 pages; see `docs/accessibility-audit-findings.md` |
 

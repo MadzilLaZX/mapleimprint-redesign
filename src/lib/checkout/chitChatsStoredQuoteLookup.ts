@@ -24,6 +24,20 @@ export interface StoredShippingQuoteInfo {
  * wired, or packagingProfiles.ts had no real entry yet, so the request never produced a quote
  * worth persisting). Never fabricated.
  */
+/** Chit Chats' own documented public tracking page (confirmed against the live API spec at
+ *  https://chitchats.com/docs/api/v1, not assumed): "if the Chit Chats shipment ID is Y2F0B87U1H
+ *  you can get the public tracking page at: https://chitchats.com/tracking/y2f0b87u1h" --
+ *  lowercase, no API credentials needed to view it. This is the STORED QUOTE's shipment id (the
+ *  draft shipment created at checkout time to get a rate), which is NOT necessarily the shipment
+ *  that was actually fulfilled -- postage purchasing (chitChatsPostagePurchase.ts) is still an
+ *  unimplemented stub in this codebase, so no real purchased shipment exists for any order today.
+ *  Safe for STAFF to use as a quick reference/debugging link (they understand it's the quote's
+ *  draft, not a confirmed shipment) -- deliberately NOT surfaced to customers as a "track your
+ *  package" link for that same reason; see docs/shipping-configuration.md. */
+export function chitChatsTrackingUrl(chitChatsShipmentId: string): string {
+  return `https://chitchats.com/tracking/${chitChatsShipmentId.toLowerCase()}`;
+}
+
 export async function findStoredShippingQuoteForOrder(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: SupabaseClient<any, any, any>,

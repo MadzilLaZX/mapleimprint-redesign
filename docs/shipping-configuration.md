@@ -1,0 +1,153 @@
+# Shipping configuration
+
+The single entry point for everything needed to activate real Chit Chats shipping in Production.
+It is an index — detailed procedures live in the documents it links to, not duplicated here.
+
+**Current state**: the full Chit Chats integration (rate-fetching, caching, concurrency-safe
+quote coordination, packaging-profile resolution, the $300 free-shipping policy, checkout UI) is
+already built and activated in **Preview only** — see `docs/chit-chats-production-readiness.md`
+for the complete evidence trail. Production still uses `FreeShippingProvider` (ships everything
+free, no threshold) until a separate, deliberate decision activates the real policy there too.
+**No real postage has ever been purchased, and no real shipment has ever been created** in any
+round of this engagement.
+
+## 1. Chit Chats credentials required
+
+| Variable | Status | Notes |
+|---|---|---|
+| `CHIT_CHATS_API_ACCESS_TOKEN` | Present locally and in Preview | Real production credential — no sandbox exists for Chit Chats at all |
+| `CHIT_CHATS_CLIENT_ID` | Present locally and in Preview | Client ID `208241` (confirmed, see `chit-chats-production-readiness.md`) |
+| `CHIT_CHATS_ENVIRONMENT` | Present, must be `"production"` | `staging.chitchats.com` is confirmed unreachable (404) for this account — this is correct, not a bug |
+
+**For Production**: these three variables are deliberately absent from Production's Vercel
+config today (confirmed in `docs/environment-variable-matrix.md`) — `resolveShippingProvider`
+keeps Production on `FreeShippingProvider` regardless, so adding them early would do nothing and
+risks confusion. Add them only alongside the deliberate code change in section 9 below.
+
+## 2. Origin address
+
+**Unresolved business question, not something this codebase will silently reconcile**: the Chit
+Chats account's on-file Settings → Returns address differs from `BUSINESS.addressLine1`/
+`addressLine2` in `src/lib/constants.ts` (the address this website publishes for Ottawa pickup).
+Owner-reported 2026-11-15, still unresolved. **Owner action needed**: confirm which address is
+correct for (a) customer-facing Ottawa pickup and (b) Chit Chats ship-from/returns — they may or
+may not be the same address. See `pickupLocation.ts`'s header for where this is flagged in code.
+
+## 3. Packaging weight and dimensions
+
+**Zero packaging profiles exist today** (`packagingProfiles.ts`'s `PACKAGING_PROFILES` is empty).
+`size_x`/`size_y`/`size_z` are confirmed **required** fields on Chit Chats' own `POST /shipments`
+schema — this means **no real rate can succeed for any product** until at least one real,
+owner-measured profile exists. Full measurement procedure:
+`docs/packaging-measurement-worksheet.md`. Once added, `ChitChatsShippingProvider.getOptions()`
+picks it up automatically — no further code change needed for that specific product.
+
+## 4. Supported destination countries
+
+Confirmed in code (`ShippingAddressInput`, `canadianTaxRates.ts`): this checkout is
+**Canada-only** today — province/postal code validation (`validatePostalCode`) and the tax
+provider both assume a Canadian address. **No US or international shipping support exists in this
+codebase.** Building it would mean: a non-Canadian address-validation path, customs fields (see
+section 6), and confirming Chit Chats' own supported destinations for this account — none of
+which this round invented, per the standing "never fabricate business scope" rule. Treat
+international shipping as a separate, future feature request, not a gap in what exists today.
+
+## 5. Free-shipping geographic eligibility
+
+**Preserved exactly as documented, not changed this round**: free shipping applies to Canadian
+orders with a merchandise subtotal of $300.00 CAD or more (before tax and shipping), **and only
+after a real Chit Chats rate request confirms the destination is actually serviceable** —
+`ChitChatsShippingProvider` never grants free shipping on an unserviceable/unreachable
+destination; a failure always surfaces as "request a shipping quote," never a fabricated $0 rate.
+This is narrower than "free shipping is free, period" — Maple still pays Chit Chats' real rate for
+every order under $300, and the *business* absorbs the cost of orders $300+, the carrier does not
+ship for free. No change to this policy's geographic scope (Canada-only, matching section 4) was
+made or considered this round.
+
+## 6. Customs information
+
+**Not applicable today** — this checkout is Canada-only domestic shipping (section 4); customs
+descriptions, declared values, country-of-origin, and harmonized tariff codes only become
+relevant if/when international shipping is built as a separate feature. Nothing here was invented
+in anticipation of that.
+
+## 7. Label purchasing permissions
+
+**Deliberately never implemented**, across every round of this engagement, including this one.
+`chitChatsPostagePurchase.ts`'s real network call (`PATCH /shipments/{id}/buy`) remains a
+throwing stub. This round added the surrounding real infrastructure — an admin "Request postage"
+button (`PostagePurchaseControl.tsx`) and route
+(`/api/admin/orders/[reference]/purchase-postage`) — that today always returns a clear "not
+available yet" error, by design. **Why**: Chit Chats has no sandbox; the real credentials in
+`.env.local`/Preview are production credentials; implementing the real call creates a route that
+could spend real money the instant it's reachable. See section 9 for the exact activation
+sequence once explicitly approved.
+
+## 8. Tracking setup
+
+- **No webhook support exists in the Chit Chats API at all** (confirmed against the live spec —
+  searched for every mention of "webhook," found none). Any future automated tracking-status sync
+  would require polling `GET /shipments/{id}`, not a push mechanism.
+- **Today's real tracking mechanism is 100% staff-managed**: staff manually enter a carrier name
+  and tracking number when marking an order "Shipped" (`OrderFulfillmentControl.tsx`), displayed
+  to the customer on `/order/[reference]/confirmation`. This is accurate and sufficient for the
+  current fully-manual fulfillment workflow.
+- A real, documented Chit Chats public tracking link (`https://chitchats.com/tracking/{id}`,
+  confirmed against the live spec) is now shown to **staff only** next to the stored quote's
+  draft shipment id — not customers, since that id is the checkout-time rate-quote draft, not
+  necessarily what was actually shipped (postage purchasing was never activated).
+
+## 9. Notification setup
+
+- `shipmentConfirmationEmail()` and `deliveryConfirmationEmail()` (new this round,
+  `templates.ts`) fire automatically when staff mark a delivery order `SHIPPED`/`COMPLETED`,
+  using the existing Resend infrastructure (`sendEmail()`) — fails silently (logs, doesn't throw)
+  if `RESEND_API_KEY`/`RESEND_FROM_EMAIL` aren't configured, same posture as every other email in
+  this codebase. Duplicate-send protected: only fires on a genuine new transition, not a repeat.
+- `OWNER_NOTIFICATION_EMAIL` remains unset in both Preview and Production — not a shipping-specific
+  gap, tracked separately in `docs/OWNER-GO-LIVE-ACTIONS.md`.
+
+## 10. Environment variables — full reference
+
+See `docs/environment-variable-matrix.md`'s "Chit Chats" section for the complete table (which
+variables, which environment, required vs. optional, safe validation method). Not duplicated here.
+
+## 11. Production activation procedure
+
+In dependency order — each step assumes the previous ones are done. **None of this has been
+executed; this is the plan, not a log of completed work.**
+
+1. **Owner resolves section 2** (origin address discrepancy).
+2. **Owner measures and provides at least one real packaging profile** (section 3,
+   `docs/packaging-measurement-worksheet.md`).
+3. **Owner confirms geographic scope stays Canada-only for launch**, or explicitly requests
+   international support as a separate, scoped feature (section 4).
+4. **Run `scripts/chit-chats-production-rate-check.mjs`** (dry run first) against the now-real
+   values from steps 1–2 to confirm the request shape is accepted as-is.
+5. **Flip `resolveShippingProvider`'s Production branch** (`shippingProvider.ts`) from
+   `FreeShippingProvider` to the real `ChitChatsShippingProvider` — a one-line, reviewed code
+   change, the same pattern `resolveTaxProvider` already follows for tax.
+6. **Add the three Chit Chats env vars to Production's Vercel config** (section 1) — only after
+   step 5's code is already deployed, never before (adding credentials Production doesn't use
+   yet accomplishes nothing and risks confusion).
+7. **Separately, only when the owner explicitly wants real label purchasing**: implement the real
+   `PATCH /shipments/{id}/buy` call in `chitChatsPostagePurchase.ts`, replacing the stub — this
+   is a deliberately separate, later decision from steps 1–6 (which only activate real *rate
+   quoting*, not purchasing). Requires explicit, in-the-moment owner approval for the first real
+   purchase, mirroring the real-card-payment approval pattern already established for Square.
+8. **Run the full GO/NO-GO checklist** (`docs/production-launch-runbook.md`) before announcing
+   real shipping rates are live.
+
+## 12. Safe rollback procedure
+
+- **Rolling back real rate quoting** (step 5 above): revert `resolveShippingProvider`'s
+  Production branch back to `FreeShippingProvider` — a one-line code revert + redeploy, no data
+  migration involved. Orders already placed under the real policy are unaffected (the rate was
+  already charged and recorded; reverting only changes behavior for *future* orders).
+- **Rolling back label purchasing** (step 7, if ever activated): remove the call site that invokes
+  `purchasePostageForOrder`/`purchasePostageForQuote`, or revert to the throwing stub — any
+  already-purchased postage is unaffected (Chit Chats' own dashboard is the source of truth for
+  real purchased shipments, not this codebase).
+- **No Production migration is required for anything in this document** — the Chit Chats-related
+  tables (migration 010) are additive and already applied to staging; nothing here proposes a new
+  schema change for Production specifically.

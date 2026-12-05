@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { purchasePostageForQuote, type ChitChatsPostagePurchaser } from "./chitChatsPostagePurchase.ts";
+import { purchasePostageForQuote, purchasePostageForOrder, type ChitChatsPostagePurchaser } from "./chitChatsPostagePurchase.ts";
 import {
   InMemoryChitChatsQuoteStore,
   buildQuoteFingerprint,
@@ -78,4 +78,41 @@ test("purchasePostageForQuote: the default purchaser (no real credentials) throw
   const store = new InMemoryChitChatsQuoteStore();
   await claimAndFill(store, [{ id: "cc", label: "Chit Chats", cents: 1850 }], "ship_abc123");
   await assert.rejects(() => purchasePostageForQuote(store, fingerprint, "chit_chats_select", now), /not implemented/);
+});
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function fakeAdminForOrderQuote(row: Record<string, unknown> | null): any {
+  return {
+    from(table: string) {
+      if (table !== "MapleOrderShippingQuote") throw new Error(`unexpected table ${table}`);
+      return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row }) }) }) };
+    },
+  };
+}
+
+test("purchasePostageForOrder: throws if no stored quote exists for this order", async () => {
+  await assert.rejects(() => purchasePostageForOrder(fakeAdminForOrderQuote(null), "order-1", "chit_chats_select"), /No stored shipping quote/);
+});
+
+test("purchasePostageForOrder: throws if the stored quote has no Chit Chats shipment id", async () => {
+  await assert.rejects(
+    () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: null }), "order-1", "chit_chats_select"),
+    /nothing to purchase postage for/,
+  );
+});
+
+test("purchasePostageForOrder: calls the purchaser with the real shipment id", async () => {
+  let receivedId: string | null = null;
+  const fakePurchaser: ChitChatsPostagePurchaser = async (id) => {
+    receivedId = id;
+  };
+  await purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_xyz" }), "order-1", "chit_chats_select", fakePurchaser);
+  assert.equal(receivedId, "ship_xyz");
+});
+
+test("purchasePostageForOrder: the default purchaser (no real credentials) throws rather than silently succeeding", async () => {
+  await assert.rejects(
+    () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_xyz" }), "order-1", "chit_chats_select"),
+    /not implemented/,
+  );
 });

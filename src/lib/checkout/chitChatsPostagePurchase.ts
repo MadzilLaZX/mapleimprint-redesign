@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChitChatsQuoteStore } from "./chitChatsQuoteStore.ts";
 import { ShippingRateUnavailableError } from "./canadaPostShippingProvider.ts";
 
@@ -55,4 +56,41 @@ export async function purchasePostageForQuote(
 
   await purchaser(quote.chitChatsShipmentId, postageType);
   await quoteStore.markPurchased(fingerprint, now);
+}
+
+/**
+ * The admin-facing counterpart to purchasePostageForQuote above, for a STAFF MEMBER deliberately
+ * acting on one specific, already-known order -- not the checkout-time concurrency/dedup path
+ * (ChitChatsQuoteStore, keyed by fingerprint), which exists to prevent two SIMULTANEOUS checkout
+ * requests from creating duplicate quotes. There's no such race here: exactly one staff member
+ * clicks exactly one button for exactly one order.
+ *
+ * Reads from MapleOrderShippingQuote (migration 015, order-id-keyed, see
+ * chitChatsStoredQuoteLookup.ts) instead of the fingerprint-keyed table. That table has NO
+ * "purchasedAt" column today -- deliberately not adding one via a new migration this round
+ * (Supabase staging access was unavailable to test it against, per this engagement's own
+ * "any required migration must be tested in staging first" rule) -- so this function cannot yet
+ * record that a purchase happened, only attempt one. In practice this is moot today: the default
+ * `purchasePostageViaChitChats` unconditionally throws, so this never reaches a real purchase at
+ * all. See docs/shipping-configuration.md for exactly what's needed before that changes.
+ */
+export async function purchasePostageForOrder(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseAdmin: SupabaseClient<any, any, any>,
+  orderId: string,
+  postageType: string,
+  purchaser: ChitChatsPostagePurchaser = purchasePostageViaChitChats,
+): Promise<void> {
+  const { data: quote } = await supabaseAdmin
+    .from("MapleOrderShippingQuote")
+    .select("chitChatsShipmentId")
+    .eq("orderId", orderId)
+    .maybeSingle();
+  if (!quote) {
+    throw new ShippingRateUnavailableError("No stored shipping quote exists for this order -- nothing to purchase postage for.");
+  }
+  if (!quote.chitChatsShipmentId) {
+    throw new Error("This order's quote has no associated Chit Chats shipment id -- nothing to purchase postage for.");
+  }
+  await purchaser(quote.chitChatsShipmentId, postageType);
 }

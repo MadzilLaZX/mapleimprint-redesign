@@ -5,7 +5,8 @@ import { buildFileInventory } from "@/lib/admin/fileInventory";
 import { LineFileCard } from "@/components/admin/LineFileCard";
 import { OrderFulfillmentControl } from "@/components/admin/OrderFulfillmentControl";
 import type { FulfillmentStatus } from "@/lib/checkout/orderFulfillment";
-import { findStoredShippingQuoteForOrder } from "@/lib/checkout/chitChatsStoredQuoteLookup";
+import { findStoredShippingQuoteForOrder, chitChatsTrackingUrl } from "@/lib/checkout/chitChatsStoredQuoteLookup";
+import { PostagePurchaseControl } from "@/components/admin/PostagePurchaseControl";
 
 export default async function AdminOrderDetailPage({ params }: { params: Promise<{ reference: string }> }) {
   const { reference } = await params;
@@ -108,9 +109,17 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
                 {storedQuote.carrier} — {storedQuote.service}: ${(storedQuote.originalQuotedCents / 100).toFixed(2)}
               </p>
               {storedQuote.chitChatsShipmentId && (
-                <p className="text-xs text-muted">Shipment ref {storedQuote.chitChatsShipmentId}</p>
+                <p className="text-xs text-muted">
+                  Draft shipment (quote only, not necessarily what shipped):{" "}
+                  <a href={chitChatsTrackingUrl(storedQuote.chitChatsShipmentId)} target="_blank" rel="noopener noreferrer" className="underline">
+                    {storedQuote.chitChatsShipmentId}
+                  </a>
+                </p>
               )}
               <p className="text-xs text-muted">Quoted {new Date(storedQuote.quotedAt).toLocaleString()}</p>
+              {order.status === "PAID" && storedQuote.chitChatsShipmentId && (
+                <PostagePurchaseControl reference={order.reference} />
+              )}
             </div>
           ) : (
             <p className="mt-2 text-sm text-muted">No stored carrier quote for this order.</p>

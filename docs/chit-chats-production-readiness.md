@@ -1,5 +1,67 @@
 # Chit Chats production-readiness review
 
+## Round 4 (this round) — tracking URL/buy-schema research, admin shipping review UI, shipment emails
+
+New, confirmed-real facts from the live OpenAPI spec at `https://chitchats.com/docs/api/v1`
+(WebFetch against the public, unauthenticated page — no credentials involved, same research
+method as every prior round):
+
+- **The Shipment object includes a real `tracking_url` field** — e.g.
+  `"tracking_url": "https://chitchats.com/tracking/i58u3z22c7"` — alongside `carrier_tracking_code`
+  (the underlying carrier's own number, distinct from Chit Chats' own shipment id).
+- **The public tracking page pattern is documented directly**: "if the Chit Chats shipment ID is
+  Y2F0B87U1H you can get the public tracking page at: https://chitchats.com/tracking/y2f0b87u1h"
+  (lowercase). No API call or credentials needed to view it. New
+  `chitChatsTrackingUrl()` helper (`chitChatsStoredQuoteLookup.ts`) implements exactly this,
+  wired into the admin order page as a real clickable link next to the stored quote's shipment id.
+  **Deliberately not surfaced to customers**: the quote-phase shipment id is a draft created at
+  checkout time to get a rate, not necessarily what was actually fulfilled (postage purchasing is
+  still unimplemented — see below), so a customer-facing "track your package" link built from it
+  could point at a stale/unpurchased draft. Staff understand that distinction; customers wouldn't.
+- **`PATCH /shipments/{id}/buy` schema confirmed**: request body is `{ "postage_type": string }`
+  (required) — matches what `chitChatsPostagePurchase.ts`'s header already said. Response is a
+  full Shipment object including `tracking_url`, `carrier_tracking_code`, and three label-file
+  URLs: `postage_label_png_url`, `postage_label_pdf_url`, `postage_label_zpl_url`. Error responses
+  (400/401/404) return `{ "error": { "message": "..." } }`.
+- **No webhook support exists anywhere in this API** — confirmed by searching the entire spec
+  for any mention of webhooks; none found. Any future automated tracking-status sync would need
+  **polling** `GET /shipments/{id}` (or the public `.json` tracking endpoint), not a push
+  mechanism. Moot today since no real shipment has ever been purchased (see below) — there's
+  nothing real to poll yet.
+- **Real shipment `status` values, confirmed from the spec**: `canceled`, `pending`, `ready`,
+  `in_transit`, `received`, `released`, `inducted`, `resolved`, `delivered`, `exception`, `voided`
+  (plus `unpaid` in example responses). Useful reference for whenever real polling is built;
+  not used by anything in this codebase today.
+
+**New code this round** (all additive, none touching the established "no real purchase without
+explicit owner approval" boundary):
+
+- `shipmentConfirmationEmail()` / `deliveryConfirmationEmail()` (`templates.ts`) — fire once, on a
+  genuine (not idempotent-repeat) transition to `SHIPPED`/`COMPLETED` for a delivery order, wired
+  into the fulfillment route. Duplicate-prevention works by comparing fulfillment status
+  before/after the RPC call, not by trusting the RPC's own return value (which can't distinguish
+  a new transition from a repeat).
+- `purchasePostageForOrder()` (`chitChatsPostagePurchase.ts`) — an admin-facing counterpart to the
+  existing `purchasePostageForQuote()`, operating directly on `MapleOrderShippingQuote` (order-id
+  keyed) instead of the checkout-time fingerprint/concurrency machinery, since a staff member
+  deliberately acting on one known order has no race to protect against. **Still reaches the same
+  throwing stub purchaser as before** — this round did NOT implement the real `PATCH .../buy`
+  call. New `POST /api/admin/orders/[reference]/purchase-postage` route + `PostagePurchaseControl`
+  UI component give staff a real, discoverable "Request postage" action that currently always
+  returns a clear, honest "not available yet" error rather than the feature not existing in the
+  UI at all.
+- **Why the real buy call still isn't implemented, explicitly**: this codebase has real,
+  production-only Chit Chats credentials available locally (confirmed present in `.env.local`
+  across multiple rounds) — there is no sandbox/test environment for Chit Chats at all. Every
+  prior round, across this entire engagement, deliberately stopped short of implementing the real
+  purchase call for exactly this reason: doing so creates a route that could spend real money the
+  moment it's reachable, and no amount of code-level gating fully eliminates that risk the way a
+  real sandbox would. This round preserves that same boundary rather than being the first to cross
+  it. See `docs/shipping-configuration.md` for the exact activation sequence once the owner
+  explicitly approves it.
+
+## Round 3 and earlier
+
 As of the latest round (following `cf8b866`): the packaging-profile architecture built last round
 is now actually wired into `ChitChatsShippingProvider.getOptions()` -- see "Round 3" below. Real
 production credentials exist locally (`.env.local`), confirmed to work against

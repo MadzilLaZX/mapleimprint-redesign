@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adminOrderPaidEmail, orderConfirmationEmail } from "./templates.ts";
+import { adminOrderPaidEmail, orderConfirmationEmail, shipmentConfirmationEmail, deliveryConfirmationEmail } from "./templates.ts";
 
 const BASE_ORDER = {
   reference: "MI-1042",
@@ -152,4 +152,45 @@ test("adminOrderPaidEmail: an amountBreakdown with tax shows Subtotal, Shipping,
   assert.match(text, /Subtotal: \$100\.00/);
   assert.match(text, /Tax: \$15\.41/);
   assert.match(html, /\$15\.41/);
+});
+
+test("shipmentConfirmationEmail: subject and body include the order reference", () => {
+  const { subject, text } = shipmentConfirmationEmail({ ...BASE_ORDER, shippingCarrier: "Canada Post", trackingNumber: "CP123456789CA" });
+  assert.match(subject, /MI-1042/);
+  assert.match(text, /MI-1042/);
+});
+
+test("shipmentConfirmationEmail: includes carrier and tracking number when both are provided", () => {
+  const { text, html } = shipmentConfirmationEmail({ ...BASE_ORDER, shippingCarrier: "Canada Post", trackingNumber: "CP123456789CA" });
+  assert.match(text, /Carrier: Canada Post/);
+  assert.match(text, /Tracking number: CP123456789CA/);
+  assert.match(html, /Canada Post/);
+  assert.match(html, /CP123456789CA/);
+});
+
+test("shipmentConfirmationEmail: omits carrier/tracking lines entirely when neither is recorded, rather than showing blank fields", () => {
+  const { text, html } = shipmentConfirmationEmail({ ...BASE_ORDER, shippingCarrier: null, trackingNumber: null });
+  assert.doesNotMatch(text, /Carrier:/);
+  assert.doesNotMatch(text, /Tracking number:/);
+  assert.doesNotMatch(html, /Carrier<\/td>/);
+});
+
+test("shipmentConfirmationEmail: links to the real order confirmation/tracking page", () => {
+  const { html } = shipmentConfirmationEmail({ ...BASE_ORDER, shippingCarrier: null, trackingNumber: null });
+  assert.match(html, /\/order\/MI-1042\/confirmation/);
+});
+
+test("shipmentConfirmationEmail: html-escapes customer-supplied carrier/tracking text", () => {
+  const { html } = shipmentConfirmationEmail({
+    ...BASE_ORDER,
+    shippingCarrier: "<script>alert(1)</script>",
+    trackingNumber: null,
+  });
+  assert.doesNotMatch(html, /<script>/);
+});
+
+test("deliveryConfirmationEmail: subject and body include the order reference and customer first name", () => {
+  const { subject, text } = deliveryConfirmationEmail(BASE_ORDER);
+  assert.match(subject, /MI-1042/);
+  assert.match(text, /Jordan/);
 });
