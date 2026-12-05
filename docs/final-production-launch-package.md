@@ -21,30 +21,33 @@ short, jargon-free owner-facing version of everything below.
 ## 1. Exact release commit
 
 - Branch: `checkout-square-payments`
-- Current commit: `af031cc` ("Add launch gate, Square/Vercel-env safety guard, and owner/staff
-  go-live docs") — built on the frozen release candidate `4d00085`, no application behavior
+- Current commit: see `git log -1` (this doc is updated per-round; check
+  `docs/autonomous-work-checkpoint.md`'s most recent round header for the exact SHA this content
+  corresponds to) — built on the frozen release candidate `4d00085`, no application behavior
   regressed since.
 - Working tree clean except an unrelated untracked `debug.log` (a local Chromium/Electron log
   file, not part of the application — not committed).
 
 ## 2. Verified Preview deployment
 
-- Vercel deployment `dpl_ESkMomxh2SHUfsepNBJmnwCrhUTZ` for commit `af031cc`: **READY**,
-  `target: null` (never Production).
-  `https://mapleimprint-redesign-n99yjhhop-zaberali855-2993s-projects.vercel.app`
-- Confirmed via the Vercel deployments API after the build actually completed (checked while it
-  was still `BUILDING`, re-checked and confirmed `READY` before reporting it as such).
+- **Not independently confirmed this round** — the Vercel MCP connector disconnected mid-session
+  before this round's commit could be checked via the API. A `curl` against the branch's stable
+  alias URL returned `200` (the branch is serving something), which is weaker evidence than the
+  per-commit `READY` check every prior round performed via the Vercel API — named as a real
+  limitation, not glossed over. The next session with Vercel access restored should confirm this
+  specifically before assuming it's fine.
 
 ## 3. Final test results (re-run this session, not reused from memory)
 
 | Check | Result |
 |---|---|
-| Unit tests (`npm test`) | **426/426 passing** |
+| Unit tests (`npm test`) | **431/431 passing** |
 | TypeScript (`npx tsc --noEmit`) | Clean, 0 errors |
 | ESLint (`npm run lint`) | 0 errors, 31 pre-existing `no-unused-vars` warnings (unused destructured params in test mocks/stubs — cosmetic, unchanged from prior rounds) |
 | Production build (`npm run build`) | Succeeds — all ~1980 product pages + routes compile |
-| Live Preview UAT (`e2e/uat/liveAcceptance.spec.ts` against this exact deployment) | **13/13 passed**, 1 expected skip (pre-existing, documented limitation) — re-run specifically because this round's `squareEnvironmentGuard.ts` change touches the checkout code path; UAT-11's real Square Sandbox payment confirms it didn't regress |
-| Local Playwright (`e2e/`, Desktop Chrome) | Stable core pass rate; 1 known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`, self-documented in that spec's own header), plus environment-level flakiness under full-suite parallel/sequential load (every flagged test confirmed passing in isolation) — neither is a regression |
+| Live Preview UAT (`e2e/uat/liveAcceptance.spec.ts`) | Not re-run this round (Vercel MCP disconnected before the per-commit Preview check could be confirmed READY; see section 2) — last confirmed 13/13 passed, 1 expected skip, against a prior commit |
+| Local Playwright (`e2e/`, Desktop Chrome) | **55/56 passed** on the final clean run, 1 known pre-existing local-only gap (missing local `SUPABASE_SERVICE_ROLE_KEY`, self-documented in that spec's own header), 4 skipped (Mobile-Chrome-only specs) — zero unexplained failures |
+| Admin authorization (live HTTP requests against a real local server) | Every admin route (fulfillment, quote-status, design JSON, order/quote ZIP, Chit Chats cleanup) correctly rejected missing AND forged-signature cookies; case/slash/traversal bypass attempts all failed safely — see `docs/autonomous-work-checkpoint.md` round 11 for the full probe list |
 | Accessibility audit (`@axe-core/playwright`, WCAG 2.2 AA) | 6 real, confirmed defects found and fixed across 10 pages; see `docs/accessibility-audit-findings.md` |
 
 No regressions. This confirms the frozen state in `docs/autonomous-work-checkpoint.md` is still

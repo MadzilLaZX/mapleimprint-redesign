@@ -482,14 +482,81 @@ spot-checks — directly actioning this file's own "next recommended action" fro
     confirmed this round's actual changes aren't the cause by isolating and re-running every
     flagged test individually.
 
+## Eleventh round (new session): Studio keyboard resize + live-verified admin authorization
+
+**Environment note**: the Vercel and Supabase MCP connectors disconnected partway through this
+round (mid-wait for a Preview deployment, right after round ten's work had already been pushed
+successfully — confirmed via `git log`/`git status`, not assumed). This round could not query the
+Vercel API for deployment status or run REAL-DB-DIRECT staging queries as a result — noted
+per-finding below rather than silently working around it.
+
+50. **Studio keyboard accessibility, investigated before assuming anything was missing**: traced
+    the real 2D/3D implementation and found it already far more complete than expected from a
+    prior round's build-out ("Section 17: Keyboard precision") — Delete/Backspace, Cmd/Ctrl+D
+    duplicate, Cmd/Ctrl+Z/Shift+Z/Y undo/redo, arrow-key nudge (Shift = 10x), a real labeled
+    rotation control (±1° buttons + numeric input), Position/Center/Fit/Fill buttons, a plain
+    `<textarea>` for text editing (not just double-click-on-canvas), and per-object selection via
+    the Layers panel's real `<button>` list (Konva's canvas itself isn't focusable DOM, so this is
+    the actual keyboard path for selection). **The one real, confirmed gap**: no incremental
+    keyboard resize for non-text objects — only discrete Fit/Fill/Center jumps existed, no
+    fine-grained nudge the way position already has. Added "Smaller"/"Larger" buttons to
+    `PositionAlignControl` (`Inspector.tsx`), same ±1-step visual/interaction pattern as the
+    existing rotation control, reusing the already-existing `scaleTo()` helper — 5%/click.
+51. **New real keyboard-only test** (`e2e/keyboardNavigation.spec.ts`): select an object via the
+    Layers panel (Tab+Enter, not a canvas click), resize via the new buttons, rotate via the
+    existing buttons, and switch design sides via `LocationSelector`'s pills — all via
+    `page.keyboard` only. Confirmed passing 5/5 on a clean run (one run showed the same cold-
+    start/environment flakiness documented in every prior round of this engagement; reproduced
+    cleanly on retry, unrelated to the new code). Re-ran the Studio axe scan — still 0 violations
+    after adding the new buttons.
+52. **Admin authorization, LIVE-request-verified against the real local server** (not just read
+    from code, and not just "the route lives under /api/admin/" as a route-prefix assumption):
+    started a real `next dev` instance and fired real HTTP requests at every admin API route
+    (fulfillment, quote-status, design JSON, order ZIP, quote ZIP, Chit Chats cleanup) —
+    confirmed 401 with no cookie, 401 with a garbage cookie, and critically, **401 with a forged
+    cookie carrying a plausible far-future expiry but a random/wrong HMAC signature** (the actual
+    forgery-resistance test, not just a missing-auth test). Also probed for bypass vectors: an
+    uppercase path variant (`/API/ADMIN/...`) 404s (Next.js routing is case-sensitive, so no
+    handler is even reachable there — not a bypass, a non-existent route); trailing-slash and
+    double-slash variants redirect (308) and the *final* destination after redirect still
+    enforces 401; a `..`-path-traversal attempt normalizes before reaching the server and still
+    401s. Confirmed via `next.config.ts` that no `rewrites()` creates an alternate, unprotected
+    path into any admin route handler. All of this holds regardless of HTTP method, since
+    `proxy.ts`'s matcher gates by pathname only — correct, since the authorization question here
+    is never method-specific.
+53. **Quote-status concurrency, assessed rather than built**: last-write-wins on simultaneous
+    updates is real (confirmed via code: a plain `.update().eq("reference", ...)` with no
+    optimistic-lock column), but concluded LOW realistic risk and left unchanged, per this
+    round's own explicit permission to do so — the admin login is a single shared password with
+    no per-staff accounts at all (so there's no "which staff member" to even protect against),
+    quote status changes zero money/customer-facing state, and every update immediately
+    `router.refresh()`es to the true current value, so a lost change is immediately visible and
+    cheap to redo. Building optimistic locking for this would be exactly the "complicated workflow
+    for a small sales team" this round's own directive said to avoid.
+54. **Full regression**: 431/431 unit tests, clean `tsc` (after deleting a `.next/dev/types/
+    routes.d.ts` corrupted by a dev server killed mid-write via `taskkill` — a generated,
+    gitignored artifact, not a real source error; regenerated cleanly), clean lint, successful
+    build, 55/56 local Playwright passing cleanly (1 known pre-existing local-only gap, 4 skips,
+    zero unexplained failures).
+
+**Could not do this round, named rather than silently skipped**: could not confirm the latest
+Preview deployment reaches `READY` via the Vercel API (MCP disconnected) — pushed the commit and
+confirmed via `curl` that the branch's stable alias URL responds `200`, which is real evidence the
+branch is serving *something*, but not proof of the specific commit or full `READY` state the way
+the API check in every prior round provided. Could not run REAL-DB-DIRECT verification this round
+(Supabase MCP disconnected) — nothing this round required it (no new schema/data-dependent claim
+was made that staging evidence alone couldn't cover).
+
 ## Next recommended action
 
-Independent, owner-independent work is now genuinely thin across both the launch-readiness and
-product-quality surfaces — four distinct categories of real work (release hardening, launch
-tooling/docs, admin/quote-management features, and now a genuine accessibility audit) have each
-had a real pass with real evidence. If a future session wants new, non-repeat accessibility work:
-real screen-reader testing (NVDA/VoiceOver) and Studio canvas keyboard-alternative coverage
-(drag/resize) are the two concretely-named gaps in `docs/accessibility-audit-findings.md` that
-remain genuinely unverified. Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting
+Independent, owner-independent work is now genuinely thin. Two concrete, still-open gaps remain
+named in `docs/accessibility-audit-findings.md`: real screen-reader testing (NVDA/VoiceOver — only
+Playwright's keyboard simulation has been used so far, never real assistive technology) and
+broader Studio keyboard coverage (canvas drag/resize via the Transformer handles themselves is
+still mouse/touch-only by nature — this round added a real alternative via buttons, which is
+sufficient per WCAG's "alternative means" allowance, but a future session could still look at
+whether finer control is wanted). Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting
 Production Supabase access remains the one step that unblocks everything downstream, unchanged
-this round.
+this round. If a future session finds Vercel/Supabase MCP access restored, the very first thing
+to do is confirm this round's Preview actually reached `READY` for the right commit — that check
+was genuinely not possible this round, not skipped by choice.

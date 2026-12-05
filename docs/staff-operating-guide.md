@@ -74,6 +74,11 @@ update the customer manually; record what happened outside the app for now.
   requires a direct database fix, not something staff can do from `/admin`.)
 - There's no way to cancel or refund an order from `/admin` — refunds are done directly in the
   Square dashboard (outside this app entirely).
+- If two people (or two browser tabs) change the same quote's status at nearly the same moment,
+  whichever one saves last wins — there's no warning and no history of the one that got
+  overwritten. Low-risk in practice (there's one shared login, not per-staff accounts, and
+  changing a quote's status doesn't affect the customer or any money), but worth knowing if two
+  of you are ever looking at the same quote at once.
 
 ## What staff do NOT have access to
 

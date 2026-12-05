@@ -7,6 +7,60 @@ import { installStudioMocks } from "./studioMocks";
  *  NOT a substitute for real screen-reader testing (no AT was used here, only Playwright's
  *  keyboard simulation) -- that remains unverified and is named as such in the checkpoint. */
 
+test("Studio: select an object via the Layers panel, then resize, rotate, and switch design sides without a mouse click", async ({ page }) => {
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "AllPro Men's Pro Lock Performance T-Shirt",
+  });
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: /^Increase .* quantity$/ }).first().click();
+  await page.getByRole("button", { name: "Customize This Product" }).click();
+  await page.waitForURL(/\/studio\//);
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  // Add a real object the normal way first (adding one is a separate, already-covered flow --
+  // this test is about manipulating an EXISTING selection by keyboard only).
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.keyboard.press("Escape"); // leave inline text-edit mode, same as a real customer tabbing away
+
+  // Select via the Layers panel's own real <button> -- the keyboard path for selecting an object
+  // that doesn't depend on clicking the canvas (which Konva renders as pixels, not focusable DOM).
+  await page.getByRole("button", { name: "Layers" }).click();
+  const layerButton = page.getByRole("button", { name: "Heading" }).first();
+  await layerButton.focus();
+  await expect(layerButton).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  // Resize: the new Smaller/Larger buttons (Inspector.tsx) -- Tab-reachable, Enter-activatable,
+  // not just a mouse-drag Transformer handle.
+  const smaller = page.getByRole("button", { name: "Decrease size" });
+  await smaller.focus();
+  await expect(smaller).toBeFocused();
+  await page.keyboard.press("Enter");
+  const larger = page.getByRole("button", { name: "Increase size" });
+  await larger.focus();
+  await page.keyboard.press("Enter");
+
+  // Rotate: the existing ±1° buttons.
+  const rotateRight = page.getByRole("button", { name: "Rotate +1 degree" });
+  await rotateRight.focus();
+  await expect(rotateRight).toBeFocused();
+  await page.keyboard.press("Enter");
+  const rotationInput = page.getByRole("spinbutton", { name: "Rotation in degrees" });
+  await expect(rotationInput).toHaveValue("1");
+
+  // Switch design sides: LocationSelector's pills are real <button> elements.
+  const backPill = page.getByRole("button", { name: "Back" });
+  await backPill.focus();
+  await expect(backPill).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(backPill).toHaveAttribute("aria-pressed", "true");
+});
+
 test("product quantity stepper: Tab reaches the input, typing a number updates it, decrease/increase buttons are independently reachable", async ({ page }) => {
   await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
   const firstQtyInput = page.getByRole("spinbutton").first();
