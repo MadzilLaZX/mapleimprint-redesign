@@ -31,10 +31,16 @@ session lasts 12 hours, then you'll need to log in again.
 5. The customer gets an automatic email the moment you mark a delivery order **Shipped** or
    **Completed** (pickup orders don't — you're handing it to them in person, so an email would be
    redundant). You don't need to send anything yourself.
-6. For a delivery order with a stored shipping quote, you'll see a **Request postage** button.
-   Clicking it will always show a "not available yet" message today — real label purchasing isn't
-   turned on (see `docs/shipping-configuration.md` for why). It's there so you can see what's
-   coming, not because it works yet.
+6. For a delivery order with a stored shipping quote, you'll see the order, destination, service,
+   quoted cost, and draft shipment id, plus a **Purchase postage** button that asks you to confirm
+   once before doing anything. Clicking confirm will always show a "not available yet" message
+   today — real label purchasing isn't turned on (see `docs/shipping-configuration.md` for why).
+   It's there so you can see exactly what the real workflow will look like, not because it works
+   yet. If it's ever turned on: purchasing checks the shipment's real status with Chit Chats first
+   every time, so clicking it again after a confirmed purchase (or while one is still processing)
+   can never create a second charge — if a purchase attempt's result is ever unclear, the screen
+   will say so explicitly and tell you not to click it again right away; wait a moment and reopen
+   the page instead, which safely re-checks the real status before allowing another attempt.
 
 ## Retrieving customer artwork
 

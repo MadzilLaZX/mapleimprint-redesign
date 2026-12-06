@@ -3,6 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export interface StoredShippingQuoteInfo {
   carrier: string;
   service: string;
+  /** e.g. "chitchats-chit_chats_canada_tracked" -- see postageTypeFromServiceCode in
+   *  chitChatsPostagePurchase.ts for how the admin purchase control derives the real
+   *  `postage_type` Chit Chats' buy endpoint needs from this. Null for historical rows written
+   *  before this column existed. */
+  serviceCode: string | null;
   originalQuotedCents: number;
   chitChatsShipmentId: string | null;
   quotedAt: string;
@@ -45,7 +50,7 @@ export async function findStoredShippingQuoteForOrder(
 ): Promise<StoredShippingQuoteInfo | null> {
   const { data } = await supabaseAdmin
     .from("MapleOrderShippingQuote")
-    .select("carrier, service, originalQuotedCents, chitChatsShipmentId, quotedAt")
+    .select("carrier, service, serviceCode, originalQuotedCents, chitChatsShipmentId, quotedAt")
     .eq("orderId", order.id)
     .maybeSingle();
   return data ?? null;

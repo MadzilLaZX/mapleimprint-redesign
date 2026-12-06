@@ -34,7 +34,11 @@ export default function AccountPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <SavedDesignsPanel />
               {disabledPanels.map((panel) => (
-                <div key={panel.label} className="rounded-2xl bg-white p-5 opacity-60">
+                // opacity-90, not opacity-60 (found this round via a real, confirmed axe failure --
+                // not a flaky one -- then verified by hand: text-muted (#595959) at 60% opacity
+                // over white blends to ~2.7:1 contrast, well under WCAG AA's 4.5:1 minimum for
+                // normal text; 90% keeps a visibly "dimmed/disabled" look while staying >5:1).
+                <div key={panel.label} className="rounded-2xl bg-white p-5 opacity-90">
                   <panel.icon className="size-5 text-crimson" weight="duotone" />
                   <p className="mt-3 font-display font-semibold text-ink-900">{panel.label}</p>
                   <p className="mt-1 text-sm leading-relaxed text-muted">{panel.detail}</p>

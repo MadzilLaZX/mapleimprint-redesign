@@ -1,30 +1,256 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { ChitChatsQuoteStore } from "./chitChatsQuoteStore.ts";
 import { ShippingRateUnavailableError } from "./canadaPostShippingProvider.ts";
+import type { ChitChatsQuoteStore } from "./chitChatsQuoteStore.ts";
+import { chitChatsShipmentUrl, chitChatsShipmentBuyUrl, chitChatsRequestHeaders } from "../server/chitChatsClient.ts";
+import { CHIT_CHATS_REQUEST_TIMEOUT_MS } from "./chitChatsShippingProvider.ts";
+import { isChitChatsPostagePurchaseEnabled, ChitChatsPostagePurchaseDisabledError } from "./chitChatsPostagePurchaseGate.ts";
 
-// Dormant, NOT called from any live code path -- /api/checkout/pay never invokes this today, and
-// must not until two separate conditions are both true: (1) Square has confirmed the payment
-// succeeded (markOrderPaidAndNotify has already run), and (2) the order's fulfillment workflow
-// explicitly authorizes purchasing postage for it (a business/ops decision, not an automatic
-// consequence of payment -- e.g. an order might be held for manual review, or produced before
-// shipping is scheduled). This file exists so wiring that authorization in later is a call-site
-// change, not something designed from scratch under launch pressure.
+export { ChitChatsPostagePurchaseDisabledError } from "./chitChatsPostagePurchaseGate.ts";
+
+// Real (non-stub) PATCH /clients/<client_id>/shipments/{id}/buy adapter -- gated OFF by
+// isChitChatsPostagePurchaseEnabled() (chitChatsPostagePurchaseGate.ts), which defaults to
+// disabled and must be explicitly, deliberately turned on by an operator. Chit Chats has no
+// sandbox: the only reachable account is a real production one, so this code path is written and
+// tested entirely against mocked HTTP responses (chitChatsPostagePurchase.test.ts) and has NEVER
+// been exercised against the real endpoint in any round of this engagement. Mirrors the exact
+// error-handling shape fetchChitChatsRates (chitChatsShippingProvider.ts) already established:
+// credential-check -> request -> network-failure catch -> status handling -> parse-failure catch.
 //
-// Real call, once credentials and a confirmed request shape exist:
-//   PATCH /clients/<client_id>/shipments/{id}/buy  body: { "postage_type": "..." }
-// (https://chitchats.com/docs/api/v1) -- buying can take a few seconds; the API recommends polling
-// the shipment afterward rather than assuming the response is final.
+// Response/error shapes below (envelope `{ "shipment": {...} }` on success, `{ "error": {
+// "message": "..." } }` on failure, `postage_type` as the one request field) are taken from Chit
+// Chats' own published OpenAPI spec (https://chitchats.com/docs/api/v1), not invented.
 
-export type ChitChatsPostagePurchaser = (chitChatsShipmentId: string, postageType: string) => Promise<void>;
+export interface ChitChatsShipmentSnapshot {
+  id: string;
+  /** Chit Chats' own authoritative lifecycle state for this shipment -- confirmed enum values
+   *  include "unpaid", "pending", "ready" (postage purchased), "postage_requested" (a buy request
+   *  was accepted and is still being processed -- buying "can take a few seconds" per Chit Chats'
+   *  own docs), and "postage_purchase_failed". Typed as `string`, not a literal union, so an
+   *  unrecognized future value never fails to parse -- callers that branch on specific values
+   *  already treat anything else conservatively (see purchasePostageForOrder below). */
+  status: string;
+  trackingUrl: string | null;
+  carrierTrackingCode: string | null;
+  postageLabelPngUrl: string | null;
+  postageLabelPdfUrl: string | null;
+  postageLabelZplUrl: string | null;
+  /** String, not a number -- mirrors Chit Chats' own wire format (same posture as `purchase_amount`
+   *  on rate entries elsewhere in this codebase); null until a purchase has actually succeeded. */
+  purchaseAmount: string | null;
+}
 
-// Throws rather than silently no-op-ing or fabricating success -- consistent with every other
-// "not wired to real credentials yet" stub in this codebase (fetchCanadaPostRate; fetchChitChatsRates
-// in chitChatsShippingProvider.ts is now a real implementation, but postage purchasing is a
-// separate, still-unimplemented step -- see this file's header for why it stays dormant). Replace
-// this body with the real PATCH call above once approved.
-const purchasePostageViaChitChats: ChitChatsPostagePurchaser = async (_chitChatsShipmentId, _postageType) => {
-  throw new Error("Postage purchasing is not implemented -- no Chit Chats credentials exist in this codebase.");
+interface ChitChatsRawShipment {
+  id?: string;
+  status?: string;
+  tracking_url?: string | null;
+  carrier_tracking_code?: string | null;
+  postage_label_png_url?: string | null;
+  postage_label_pdf_url?: string | null;
+  postage_label_zpl_url?: string | null;
+  purchase_amount?: string | null;
+}
+
+interface ChitChatsShipmentEnvelope {
+  shipment?: ChitChatsRawShipment;
+}
+
+function mapChitChatsShipmentSnapshot(raw: ChitChatsRawShipment): ChitChatsShipmentSnapshot {
+  return {
+    id: raw.id ?? "",
+    status: typeof raw.status === "string" ? raw.status : "unknown",
+    trackingUrl: raw.tracking_url ?? null,
+    carrierTrackingCode: raw.carrier_tracking_code ?? null,
+    postageLabelPngUrl: raw.postage_label_png_url ?? null,
+    postageLabelPdfUrl: raw.postage_label_pdf_url ?? null,
+    postageLabelZplUrl: raw.postage_label_zpl_url ?? null,
+    purchaseAmount: raw.purchase_amount ?? null,
+  };
+}
+
+export class ChitChatsPostageAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChitChatsPostageAuthError";
+  }
+}
+
+export class ChitChatsPostageValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChitChatsPostageValidationError";
+  }
+}
+
+/** The outcome of a purchase attempt could not be confirmed either way (a network failure/timeout
+ *  during the PATCH call itself, or a 2xx response this code couldn't parse) -- NEVER treated as a
+ *  confirmed failure (which would make it look safe to retry) or a confirmed success (which would
+ *  make this code claim postage was bought when it might not have been). The one safe recovery
+ *  path is re-checking the shipment's own status via fetchChitChatsShipment on the NEXT attempt --
+ *  see purchasePostageForOrder's preflight check below -- never an automatic retry of the buy call
+ *  itself. */
+export class ChitChatsPostageAmbiguousOutcomeError extends Error {
+  public readonly chitChatsShipmentId: string;
+  constructor(chitChatsShipmentId: string, message: string) {
+    super(message);
+    this.name = "ChitChatsPostageAmbiguousOutcomeError";
+    this.chitChatsShipmentId = chitChatsShipmentId;
+  }
+}
+
+async function parseErrorMessage(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: { message?: unknown } };
+    return typeof body?.error?.message === "string" ? body.error.message : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Real (non-stub), read-only GET /clients/<client_id>/shipments/{id} -- always safe to call,
+ *  never gated, never spends money. This is the one mechanism this round relies on for durable,
+ *  migration-free duplicate-purchase protection: Chit Chats' own `status` field is authoritative
+ *  and persists on their side regardless of how many Supabase rows or server instances this app
+ *  has, so checking it immediately before every buy attempt is a real safeguard, not a
+ *  best-effort guess. */
+export async function fetchChitChatsShipment(chitChatsShipmentId: string): Promise<ChitChatsShipmentSnapshot> {
+  let url: string;
+  let headers: Record<string, string>;
+  try {
+    url = chitChatsShipmentUrl(chitChatsShipmentId);
+    headers = chitChatsRequestHeaders();
+  } catch {
+    throw new Error("Chit Chats credentials are not configured -- cannot check this shipment's status.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, { headers, signal: AbortSignal.timeout(CHIT_CHATS_REQUEST_TIMEOUT_MS) });
+  } catch {
+    throw new Error("Couldn't reach Chit Chats to check this shipment's status.");
+  }
+
+  if (response.status === 401) {
+    throw new ChitChatsPostageAuthError("Chit Chats rejected our credentials while checking this shipment's status.");
+  }
+  if (response.status === 404) {
+    throw new Error("Chit Chats has no record of this shipment.");
+  }
+  if (!response.ok) {
+    throw new Error(`Chit Chats couldn't return this shipment's status (status ${response.status}).`);
+  }
+
+  let data: ChitChatsShipmentEnvelope;
+  try {
+    data = (await response.json()) as ChitChatsShipmentEnvelope;
+  } catch {
+    throw new Error("Chit Chats returned an unreadable response while checking this shipment's status.");
+  }
+  if (!data.shipment?.id) {
+    throw new Error("Chit Chats' response didn't include shipment details.");
+  }
+  return mapChitChatsShipmentSnapshot(data.shipment);
+}
+
+/** MapleOrderShippingQuote.serviceCode stores the SAME `id` mapChitChatsRateEntries produces for a
+ *  rate option -- `chitchats-${postage_type}` (chitChatsShippingProvider.ts). This recovers the
+ *  real `postage_type` Chit Chats' buy endpoint needs from that stored value, so the admin
+ *  purchase control never has to guess or default to "unknown" (which purchasePostageViaChitChats
+ *  explicitly refuses to buy with). Returns null -- never a guessed fallback -- for historical
+ *  rows written before the serviceCode column existed, or any value that doesn't match the
+ *  expected shape. */
+export function postageTypeFromServiceCode(serviceCode: string | null): string | null {
+  if (!serviceCode?.startsWith("chitchats-")) return null;
+  const postageType = serviceCode.slice("chitchats-".length);
+  return postageType || null;
+}
+
+export type ChitChatsPostagePurchaser = (chitChatsShipmentId: string, postageType: string) => Promise<ChitChatsShipmentSnapshot>;
+
+/** The real PATCH /shipments/{id}/buy call. Gated OFF by default (isChitChatsPostagePurchaseEnabled)
+ *  -- throws ChitChatsPostagePurchaseDisabledError unconditionally unless an operator has explicitly
+ *  set CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true, which has never been done in any environment this
+ *  round has access to. NOT the default export's old unconditional-throw stub -- that behavior now
+ *  lives entirely in the gate, so this function is honest about exactly one thing standing between
+ *  "implemented" and "reachable." */
+const purchasePostageViaChitChats: ChitChatsPostagePurchaser = async (chitChatsShipmentId, postageType) => {
+  if (!isChitChatsPostagePurchaseEnabled()) {
+    throw new ChitChatsPostagePurchaseDisabledError();
+  }
+  if (!postageType.trim() || postageType === "unknown") {
+    throw new ChitChatsPostageValidationError("A specific postage_type is required to purchase postage -- refusing to guess one.");
+  }
+
+  let url: string;
+  let headers: Record<string, string>;
+  try {
+    url = chitChatsShipmentBuyUrl(chitChatsShipmentId);
+    headers = chitChatsRequestHeaders();
+  } catch {
+    throw new Error("Chit Chats credentials are not configured -- cannot purchase postage.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ postage_type: postageType }),
+      signal: AbortSignal.timeout(CHIT_CHATS_REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    // Network failure or timeout DURING the buy call itself -- Chit Chats may have already
+    // processed the purchase and we simply never heard back. Must not be reported as a failure
+    // (which would read as "safe to try again" and risk a second real purchase) and must not be
+    // auto-retried here.
+    throw new ChitChatsPostageAmbiguousOutcomeError(
+      chitChatsShipmentId,
+      "Chit Chats didn't respond in time -- we can't confirm whether this purchase went through. Check this shipment's status before trying again.",
+    );
+  }
+
+  if (response.status === 401) {
+    throw new ChitChatsPostageAuthError("Chit Chats rejected our credentials -- postage was not purchased.");
+  }
+  if (response.status === 400) {
+    const detail = await parseErrorMessage(response);
+    throw new ChitChatsPostageValidationError(detail || "Chit Chats rejected this purchase request -- postage was not purchased.");
+  }
+  if (response.status === 404) {
+    throw new Error("Chit Chats has no record of this shipment -- postage was not purchased.");
+  }
+  if (!response.ok) {
+    throw new Error(`Chit Chats couldn't complete this purchase (status ${response.status}) -- postage was not purchased.`);
+  }
+
+  let data: ChitChatsShipmentEnvelope;
+  try {
+    data = (await response.json()) as ChitChatsShipmentEnvelope;
+  } catch {
+    // A 2xx status but an unreadable body: Chit Chats says this succeeded but we can't read the
+    // details. Same ambiguous treatment as a network failure -- we genuinely don't know enough to
+    // call this a confirmed success, and it must not be confused with one.
+    throw new ChitChatsPostageAmbiguousOutcomeError(
+      chitChatsShipmentId,
+      "Chit Chats returned a successful status but an unreadable response. Check this shipment's status before trying again.",
+    );
+  }
+  if (!data.shipment?.id) {
+    throw new ChitChatsPostageAmbiguousOutcomeError(
+      chitChatsShipmentId,
+      "Chit Chats' response didn't include shipment details. Check this shipment's status before trying again.",
+    );
+  }
+
+  return mapChitChatsShipmentSnapshot(data.shipment);
 };
+
+export type PostagePurchaseOutcome =
+  | { kind: "purchased"; shipment: ChitChatsShipmentSnapshot }
+  | { kind: "already_purchased"; shipment: ChitChatsShipmentSnapshot }
+  /** Chit Chats' own status says a purchase is currently being processed (status
+   *  "postage_requested") -- NOT safe to attempt another buy call; staff should wait briefly and
+   *  check again, which re-runs the same safe preflight GET rather than ever retrying buy blindly. */
+  | { kind: "reconciliation_required"; shipment: ChitChatsShipmentSnapshot };
 
 /**
  * Purchases postage for an already-quoted, already-paid order's shipment, then marks the quote
@@ -42,37 +268,50 @@ export async function purchasePostageForQuote(
   postageType: string,
   now: Date,
   purchaser: ChitChatsPostagePurchaser = purchasePostageViaChitChats,
-): Promise<void> {
+): Promise<ChitChatsShipmentSnapshot> {
   const quote = await quoteStore.findReady(fingerprint, now);
   if (!quote) {
     throw new ShippingRateUnavailableError("This shipping quote has expired or was never completed -- it cannot be purchased.");
   }
   if (quote.purchasedAt) {
-    return; // already purchased -- safe no-op, not a second purchase attempt
+    throw new Error("This quote's postage has already been purchased.");
   }
   if (!quote.chitChatsShipmentId) {
     throw new Error("This quote has no associated Chit Chats shipment id -- nothing to purchase postage for.");
   }
 
-  await purchaser(quote.chitChatsShipmentId, postageType);
+  const shipment = await purchaser(quote.chitChatsShipmentId, postageType);
   await quoteStore.markPurchased(fingerprint, now);
+  return shipment;
 }
 
 /**
  * The admin-facing counterpart to purchasePostageForQuote above, for a STAFF MEMBER deliberately
  * acting on one specific, already-known order -- not the checkout-time concurrency/dedup path
  * (ChitChatsQuoteStore, keyed by fingerprint), which exists to prevent two SIMULTANEOUS checkout
- * requests from creating duplicate quotes. There's no such race here: exactly one staff member
- * clicks exactly one button for exactly one order.
+ * requests from creating duplicate quotes.
  *
- * Reads from MapleOrderShippingQuote (migration 015, order-id-keyed, see
- * chitChatsStoredQuoteLookup.ts) instead of the fingerprint-keyed table. That table has NO
- * "purchasedAt" column today -- deliberately not adding one via a new migration this round
- * (Supabase staging access was unavailable to test it against, per this engagement's own
- * "any required migration must be tested in staging first" rule) -- so this function cannot yet
- * record that a purchase happened, only attempt one. In practice this is moot today: the default
- * `purchasePostageViaChitChats` unconditionally throws, so this never reaches a real purchase at
- * all. See docs/shipping-configuration.md for exactly what's needed before that changes.
+ * Duplicate-purchase protection here is deliberately NOT a new database column (MapleOrderShippingQuote,
+ * migration 015, has no "purchasedAt" -- adding one needs a migration, and Supabase staging access
+ * has been unavailable this round to safely test one against). Instead, this always consults Chit
+ * Chats' OWN authoritative, durable shipment status via fetchChitChatsShipment immediately before
+ * ever attempting a buy:
+ *   - status "ready" (or a non-null purchase_amount): postage was already purchased, by this or any
+ *     earlier attempt (including one whose own response we never saw) -- returns "already_purchased",
+ *     never calls buy again.
+ *   - status "postage_requested": a purchase is actively being processed right now -- returns
+ *     "reconciliation_required", never calls buy again (this is the one case this round concluded a
+ *     narrow, safe poll -- re-running this same function -- is justified; see
+ *     docs/shipping-configuration.md section 8).
+ *   - any other status (unpaid/pending/postage_purchase_failed/unrecognized): safe to attempt a buy.
+ * This is a real safeguard against the two realistic duplicate-purchase scenarios the directive
+ * named -- a double-click/retry-after-timeout, and an already-completed purchase from an earlier
+ * session -- because Chit Chats' status is checked fresh from their system every time, not read
+ * from a local cache that could be stale or never written. The one gap this does NOT close is two
+ * requests that both pass the preflight check in the same narrow instant before either calls buy;
+ * see postagePurchaseInFlight below for the practical (not fully cross-instance-durable) mitigation,
+ * and docs/shipping-configuration.md for why a fully durable fix needs a migration this round can't
+ * safely add.
  */
 export async function purchasePostageForOrder(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -80,7 +319,8 @@ export async function purchasePostageForOrder(
   orderId: string,
   postageType: string,
   purchaser: ChitChatsPostagePurchaser = purchasePostageViaChitChats,
-): Promise<void> {
+  statusFetcher: (chitChatsShipmentId: string) => Promise<ChitChatsShipmentSnapshot> = fetchChitChatsShipment,
+): Promise<PostagePurchaseOutcome> {
   const { data: quote } = await supabaseAdmin
     .from("MapleOrderShippingQuote")
     .select("chitChatsShipmentId")
@@ -92,5 +332,51 @@ export async function purchasePostageForOrder(
   if (!quote.chitChatsShipmentId) {
     throw new Error("This order's quote has no associated Chit Chats shipment id -- nothing to purchase postage for.");
   }
-  await purchaser(quote.chitChatsShipmentId, postageType);
+  const chitChatsShipmentId: string = quote.chitChatsShipmentId;
+
+  return postagePurchaseInFlight(chitChatsShipmentId, async () => {
+    let snapshot: ChitChatsShipmentSnapshot;
+    try {
+      snapshot = await statusFetcher(chitChatsShipmentId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Couldn't verify this shipment's status.";
+      throw new Error(`${message} Not attempting a purchase without confirming current status first.`);
+    }
+
+    if (snapshot.status === "ready" || snapshot.purchaseAmount) {
+      return { kind: "already_purchased", shipment: snapshot };
+    }
+    if (snapshot.status === "postage_requested") {
+      return { kind: "reconciliation_required", shipment: snapshot };
+    }
+
+    const purchased = await purchaser(chitChatsShipmentId, postageType);
+    return { kind: "purchased", shipment: purchased };
+  });
+}
+
+// Best-effort, SAME-PROCESS mutual exclusion for the realistic "staff double-clicked the same
+// button" / "a retry fired while the first request was still in flight" case -- closes the narrow
+// window between this function's own preflight status check and its buy call that
+// fetchChitChatsShipment's result alone can't close (two requests could both observe "pending"
+// before either has called buy). Deliberately NOT a claim of cross-instance/cross-process
+// durability: a second request landing on a DIFFERENT warm serverless instance has no way to see
+// this map. The durable backstop for "was this already bought" remains the preflight status check
+// itself (Chit Chats' own record, consulted fresh every call) -- this map only removes the need to
+// race it in the common single-instance case. A fully cross-instance-safe lock needs a database
+// row to coordinate on, which needs a migration -- deferred this round per this file's own header.
+const inFlightPurchases = new Map<string, Promise<PostagePurchaseOutcome>>();
+
+async function postagePurchaseInFlight(
+  chitChatsShipmentId: string,
+  attempt: () => Promise<PostagePurchaseOutcome>,
+): Promise<PostagePurchaseOutcome> {
+  const existing = inFlightPurchases.get(chitChatsShipmentId);
+  if (existing) return existing;
+
+  const promise = attempt().finally(() => {
+    inFlightPurchases.delete(chitChatsShipmentId);
+  });
+  inFlightPurchases.set(chitChatsShipmentId, promise);
+  return promise;
 }

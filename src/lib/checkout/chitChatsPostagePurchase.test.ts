@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { purchasePostageForQuote, purchasePostageForOrder, type ChitChatsPostagePurchaser } from "./chitChatsPostagePurchase.ts";
+import {
+  purchasePostageForQuote,
+  purchasePostageForOrder,
+  fetchChitChatsShipment,
+  ChitChatsPostageAuthError,
+  ChitChatsPostageAmbiguousOutcomeError,
+  ChitChatsPostagePurchaseDisabledError,
+  type ChitChatsPostagePurchaser,
+  type ChitChatsShipmentSnapshot,
+} from "./chitChatsPostagePurchase.ts";
 import {
   InMemoryChitChatsQuoteStore,
   buildQuoteFingerprint,
@@ -18,6 +27,20 @@ const fingerprint = buildQuoteFingerprint(keyInput);
 const now = new Date("2026-11-13T00:00:00Z");
 const expiresAt = new Date("2026-11-13T00:10:00Z");
 const leaseExpiresAt = new Date("2026-11-13T00:00:30Z");
+
+function fakeShipment(overrides: Partial<ChitChatsShipmentSnapshot> = {}): ChitChatsShipmentSnapshot {
+  return {
+    id: "ship_abc123",
+    status: "ready",
+    trackingUrl: null,
+    carrierTrackingCode: null,
+    postageLabelPngUrl: null,
+    postageLabelPdfUrl: null,
+    postageLabelZplUrl: null,
+    purchaseAmount: "12.34",
+    ...overrides,
+  };
+}
 
 /** Test-only setup helper -- claims then fills a quote, mirroring what
  *  ChitChatsQuoteCoordinator.getOrCreateQuote() does for real, so these tests exercise
@@ -49,35 +72,41 @@ test("purchasePostageForQuote: a successful purchase calls the purchaser with th
   const fakePurchaser: ChitChatsPostagePurchaser = async (id, postageType) => {
     receivedId = id;
     receivedPostageType = postageType;
+    return fakeShipment({ id });
   };
 
-  await purchasePostageForQuote(store, fingerprint, "chit_chats_select", now, fakePurchaser);
+  const result = await purchasePostageForQuote(store, fingerprint, "chit_chats_select", now, fakePurchaser);
   assert.equal(receivedId, "ship_abc123");
   assert.equal(receivedPostageType, "chit_chats_select");
+  assert.equal(result.id, "ship_abc123");
 
   const quote = await store.findReady(fingerprint, now);
   assert.ok(quote?.purchasedAt, "the quote must be marked purchased after a successful buy");
 });
 
-test("purchasePostageForQuote: calling it twice is a safe no-op the second time -- never purchases postage twice", async () => {
+test("purchasePostageForQuote: calling it twice throws the second time -- never purchases postage twice", async () => {
   const store = new InMemoryChitChatsQuoteStore();
   await claimAndFill(store, [{ id: "cc", label: "Chit Chats", cents: 1850 }], "ship_abc123");
 
   let purchaseCalls = 0;
-  const countingPurchaser: ChitChatsPostagePurchaser = async () => {
+  const countingPurchaser: ChitChatsPostagePurchaser = async (id) => {
     purchaseCalls++;
+    return fakeShipment({ id });
   };
 
   await purchasePostageForQuote(store, fingerprint, "chit_chats_select", now, countingPurchaser);
-  await purchasePostageForQuote(store, fingerprint, "chit_chats_select", now, countingPurchaser);
+  await assert.rejects(
+    () => purchasePostageForQuote(store, fingerprint, "chit_chats_select", now, countingPurchaser),
+    /already been purchased/,
+  );
 
   assert.equal(purchaseCalls, 1, "a quote already marked purchased must never trigger a second real purchase call");
 });
 
-test("purchasePostageForQuote: the default purchaser (no real credentials) throws rather than silently succeeding", async () => {
+test("purchasePostageForQuote: the default purchaser is disabled by default -- throws without reaching the network", async () => {
   const store = new InMemoryChitChatsQuoteStore();
   await claimAndFill(store, [{ id: "cc", label: "Chit Chats", cents: 1850 }], "ship_abc123");
-  await assert.rejects(() => purchasePostageForQuote(store, fingerprint, "chit_chats_select", now), /not implemented/);
+  await assert.rejects(() => purchasePostageForQuote(store, fingerprint, "chit_chats_select", now), ChitChatsPostagePurchaseDisabledError);
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -101,18 +130,274 @@ test("purchasePostageForOrder: throws if the stored quote has no Chit Chats ship
   );
 });
 
-test("purchasePostageForOrder: calls the purchaser with the real shipment id", async () => {
+test("purchasePostageForOrder: a pending shipment is purchased via the real adapter and returns 'purchased'", async () => {
   let receivedId: string | null = null;
   const fakePurchaser: ChitChatsPostagePurchaser = async (id) => {
     receivedId = id;
+    return fakeShipment({ id, status: "ready" });
   };
-  await purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_xyz" }), "order-1", "chit_chats_select", fakePurchaser);
+  const statusFetcher = async (id: string) => fakeShipment({ id, status: "pending", purchaseAmount: null });
+
+  const result = await purchasePostageForOrder(
+    fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_xyz" }),
+    "order-1",
+    "chit_chats_select",
+    fakePurchaser,
+    statusFetcher,
+  );
   assert.equal(receivedId, "ship_xyz");
+  assert.equal(result.kind, "purchased");
 });
 
-test("purchasePostageForOrder: the default purchaser (no real credentials) throws rather than silently succeeding", async () => {
+test("purchasePostageForOrder: a shipment already 'ready' is reported as already_purchased -- never calls the purchaser again", async () => {
+  let purchaseCalls = 0;
+  const fakePurchaser: ChitChatsPostagePurchaser = async (id) => {
+    purchaseCalls++;
+    return fakeShipment({ id });
+  };
+  const statusFetcher = async (id: string) => fakeShipment({ id, status: "ready", purchaseAmount: "12.34" });
+
+  const result = await purchasePostageForOrder(
+    fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_xyz" }),
+    "order-1",
+    "chit_chats_select",
+    fakePurchaser,
+    statusFetcher,
+  );
+  assert.equal(result.kind, "already_purchased");
+  assert.equal(purchaseCalls, 0, "an already-purchased shipment must never trigger a second real purchase call");
+});
+
+test("purchasePostageForOrder: a shipment mid-purchase ('postage_requested') is reported as reconciliation_required -- never calls the purchaser", async () => {
+  let purchaseCalls = 0;
+  const fakePurchaser: ChitChatsPostagePurchaser = async (id) => {
+    purchaseCalls++;
+    return fakeShipment({ id });
+  };
+  const statusFetcher = async (id: string) => fakeShipment({ id, status: "postage_requested", purchaseAmount: null });
+
+  const result = await purchasePostageForOrder(
+    fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_xyz" }),
+    "order-1",
+    "chit_chats_select",
+    fakePurchaser,
+    statusFetcher,
+  );
+  assert.equal(result.kind, "reconciliation_required");
+  assert.equal(purchaseCalls, 0, "a shipment whose purchase is already in flight must never be bought a second time");
+});
+
+test("purchasePostageForOrder: the default purchaser is disabled by default", async () => {
+  const statusFetcher = async (id: string) => fakeShipment({ id, status: "pending", purchaseAmount: null });
   await assert.rejects(
-    () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_xyz" }), "order-1", "chit_chats_select"),
-    /not implemented/,
+    () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_xyz" }), "order-1", "chit_chats_select", undefined, statusFetcher),
+    ChitChatsPostagePurchaseDisabledError,
   );
 });
+
+test("purchasePostageForOrder: concurrent calls for the SAME shipment id share one in-flight attempt -- the purchaser runs only once", async () => {
+  let purchaseCalls = 0;
+  let statusCalls = 0;
+  const fakePurchaser: ChitChatsPostagePurchaser = async (id) => {
+    purchaseCalls++;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return fakeShipment({ id, status: "ready" });
+  };
+  const statusFetcher = async (id: string) => {
+    statusCalls++;
+    return fakeShipment({ id, status: "pending", purchaseAmount: null });
+  };
+
+  const admin = fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_concurrent" });
+  const [a, b] = await Promise.all([
+    purchasePostageForOrder(admin, "order-1", "chit_chats_select", fakePurchaser, statusFetcher),
+    purchasePostageForOrder(admin, "order-1", "chit_chats_select", fakePurchaser, statusFetcher),
+  ]);
+
+  assert.equal(purchaseCalls, 1, "two near-simultaneous requests for the same shipment must only purchase once");
+  assert.equal(statusCalls, 1, "the second request should share the first's in-flight attempt, not re-check status independently");
+  assert.equal(a.kind, "purchased");
+  assert.deepEqual(a, b, "both callers should observe the exact same outcome");
+});
+
+test("fetchChitChatsShipment: without credentials, throws without attempting a network call", async () => {
+  const ORIGINAL_CLIENT_ID = process.env.CHIT_CHATS_CLIENT_ID;
+  const ORIGINAL_TOKEN = process.env.CHIT_CHATS_API_ACCESS_TOKEN;
+  const ORIGINAL_FETCH = globalThis.fetch;
+  delete process.env.CHIT_CHATS_CLIENT_ID;
+  delete process.env.CHIT_CHATS_API_ACCESS_TOKEN;
+  let called = false;
+  globalThis.fetch = (async () => {
+    called = true;
+    throw new Error("must never be called");
+  }) as typeof fetch;
+  try {
+    await assert.rejects(() => fetchChitChatsShipment("ship_abc"), /credentials are not configured/);
+    assert.equal(called, false);
+  } finally {
+    if (ORIGINAL_CLIENT_ID === undefined) delete process.env.CHIT_CHATS_CLIENT_ID;
+    else process.env.CHIT_CHATS_CLIENT_ID = ORIGINAL_CLIENT_ID;
+    if (ORIGINAL_TOKEN === undefined) delete process.env.CHIT_CHATS_API_ACCESS_TOKEN;
+    else process.env.CHIT_CHATS_API_ACCESS_TOKEN = ORIGINAL_TOKEN;
+    globalThis.fetch = ORIGINAL_FETCH;
+  }
+});
+
+function withFakeCredentials<T>(fn: () => Promise<T>): Promise<T> {
+  const ORIGINAL_CLIENT_ID = process.env.CHIT_CHATS_CLIENT_ID;
+  const ORIGINAL_TOKEN = process.env.CHIT_CHATS_API_ACCESS_TOKEN;
+  const ORIGINAL_ENABLED = process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED;
+  const ORIGINAL_FETCH = globalThis.fetch;
+  process.env.CHIT_CHATS_CLIENT_ID = "test-client-id";
+  process.env.CHIT_CHATS_API_ACCESS_TOKEN = "test-access-token";
+  return fn().finally(() => {
+    if (ORIGINAL_CLIENT_ID === undefined) delete process.env.CHIT_CHATS_CLIENT_ID;
+    else process.env.CHIT_CHATS_CLIENT_ID = ORIGINAL_CLIENT_ID;
+    if (ORIGINAL_TOKEN === undefined) delete process.env.CHIT_CHATS_API_ACCESS_TOKEN;
+    else process.env.CHIT_CHATS_API_ACCESS_TOKEN = ORIGINAL_TOKEN;
+    if (ORIGINAL_ENABLED === undefined) delete process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED;
+    else process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = ORIGINAL_ENABLED;
+    globalThis.fetch = ORIGINAL_FETCH;
+  });
+}
+
+test("fetchChitChatsShipment: a real 200 response is parsed into a snapshot", () =>
+  withFakeCredentials(async () => {
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          shipment: {
+            id: "ship_abc",
+            status: "ready",
+            tracking_url: "https://chitchats.com/tracking/ship_abc",
+            carrier_tracking_code: "1Z999",
+            postage_label_png_url: "https://example.com/label.png",
+            postage_label_pdf_url: null,
+            postage_label_zpl_url: null,
+            purchase_amount: "12.34",
+          },
+        }),
+        { status: 200 },
+      )) as typeof fetch;
+    const snapshot = await fetchChitChatsShipment("ship_abc");
+    assert.equal(snapshot.status, "ready");
+    assert.equal(snapshot.trackingUrl, "https://chitchats.com/tracking/ship_abc");
+    assert.equal(snapshot.purchaseAmount, "12.34");
+  }));
+
+test("fetchChitChatsShipment: 401 throws ChitChatsPostageAuthError", () =>
+  withFakeCredentials(async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: { message: "Unauthorized" } }), { status: 401 })) as typeof fetch;
+    await assert.rejects(() => fetchChitChatsShipment("ship_abc"), ChitChatsPostageAuthError);
+  }));
+
+test("fetchChitChatsShipment: 404 throws a clear not-found error", () =>
+  withFakeCredentials(async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: { message: "Not Found" } }), { status: 404 })) as typeof fetch;
+    await assert.rejects(() => fetchChitChatsShipment("ship_abc"), /no record of this shipment/);
+  }));
+
+test("fetchChitChatsShipment: network failure throws a clear, non-ambiguous error (this is a read, not a purchase)", () =>
+  withFakeCredentials(async () => {
+    globalThis.fetch = (async () => {
+      throw new Error("network down");
+    }) as typeof fetch;
+    await assert.rejects(() => fetchChitChatsShipment("ship_abc"), /couldn't reach chit chats/i);
+  }));
+
+// The real buy adapter is not exported directly (purchasePostageForOrder/purchasePostageForQuote's
+// default parameter is private to this module) -- its gate, auth, validation, timeout, and
+// ambiguous-response behavior is exercised through purchasePostageForOrder with the REAL default
+// purchaser by enabling the gate and mocking global.fetch, which is the only way to reach it from
+// outside this module, exactly mirroring how it would really be invoked.
+test("real adapter (gate enabled): a successful 200 buy response is parsed and the quote is NOT re-fetched afterward", () =>
+  withFakeCredentials(async () => {
+    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+    let capturedMethod: string | undefined;
+    let capturedBody: string | undefined;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        capturedMethod = init.method;
+        capturedBody = init.body as string;
+        return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "ready", purchase_amount: "9.99" } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
+    }) as typeof fetch;
+
+    const result = await purchasePostageForOrder(
+      fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }),
+      "order-1",
+      "chit_chats_canada_tracked",
+    );
+    assert.equal(result.kind, "purchased");
+    assert.equal(result.shipment.purchaseAmount, "9.99");
+    assert.equal(capturedMethod, "PATCH");
+    assert.equal(JSON.parse(capturedBody!).postage_type, "chit_chats_canada_tracked");
+  }));
+
+test("real adapter (gate enabled): 401 on the buy call throws ChitChatsPostageAuthError, postage not purchased", () =>
+  withFakeCredentials(async () => {
+    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") return new Response(JSON.stringify({ error: { message: "Unauthorized" } }), { status: 401 });
+      return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
+    }) as typeof fetch;
+    await assert.rejects(
+      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "chit_chats_canada_tracked"),
+      ChitChatsPostageAuthError,
+    );
+  }));
+
+test("real adapter (gate enabled): 400 on the buy call throws ChitChatsPostageValidationError with the real detail message", () =>
+  withFakeCredentials(async () => {
+    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH")
+        return new Response(JSON.stringify({ error: { message: "postage_type is not valid for this shipment" } }), { status: 400 });
+      return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
+    }) as typeof fetch;
+    await assert.rejects(
+      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "bad_postage_type"),
+      /postage_type is not valid for this shipment/,
+    );
+  }));
+
+test("real adapter (gate enabled): a timeout/network failure on the buy call is ambiguous, not a confirmed failure", () =>
+  withFakeCredentials(async () => {
+    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") throw new Error("timed out");
+      return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
+    }) as typeof fetch;
+    await assert.rejects(
+      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "chit_chats_canada_tracked"),
+      ChitChatsPostageAmbiguousOutcomeError,
+    );
+  }));
+
+test("real adapter (gate enabled): an unparseable 2xx response on the buy call is ambiguous, not a confirmed success", () =>
+  withFakeCredentials(async () => {
+    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") return new Response("not json", { status: 200 });
+      return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
+    }) as typeof fetch;
+    await assert.rejects(
+      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "chit_chats_canada_tracked"),
+      ChitChatsPostageAmbiguousOutcomeError,
+    );
+  }));
+
+test("real adapter (gate disabled by default, even with real credentials present): never reaches the network", () =>
+  withFakeCredentials(async () => {
+    let called = false;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") called = true;
+      return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
+    }) as typeof fetch;
+    await assert.rejects(
+      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "chit_chats_canada_tracked"),
+      ChitChatsPostagePurchaseDisabledError,
+    );
+    assert.equal(called, false, "the real buy endpoint must never be reached while the gate is off");
+  }));

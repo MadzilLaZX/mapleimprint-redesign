@@ -73,21 +73,52 @@ in anticipation of that.
 
 ## 7. Label purchasing permissions
 
-**Deliberately never implemented**, across every round of this engagement, including this one.
-`chitChatsPostagePurchase.ts`'s real network call (`PATCH /shipments/{id}/buy`) remains a
-throwing stub. This round added the surrounding real infrastructure — an admin "Request postage"
-button (`PostagePurchaseControl.tsx`) and route
-(`/api/admin/orders/[reference]/purchase-postage`) — that today always returns a clear "not
-available yet" error, by design. **Why**: Chit Chats has no sandbox; the real credentials in
-`.env.local`/Preview are production credentials; implementing the real call creates a route that
-could spend real money the instant it's reachable. See section 9 for the exact activation
-sequence once explicitly approved.
+**Implemented against Chit Chats' confirmed API contract this round, but kept unreachable.**
+`chitChatsPostagePurchase.ts`'s real network call (`PATCH /shipments/{id}/buy`) is now a real
+implementation — auth, timeout, non-2xx handling, response parsing, and a distinct "ambiguous
+outcome" error for a timeout/network failure/unparseable 2xx during the buy call itself (which
+must never be read as a confirmed failure or auto-retried) — but it stays behind
+`CHIT_CHATS_POSTAGE_PURCHASE_ENABLED`, an explicit env var gate that defaults to disabled
+(`chitChatsPostagePurchaseGate.ts`) and has never been set to `true` in any environment this
+engagement has access to. **Why it's still gated, not activated**: Chit Chats has no sandbox; the
+real credentials in `.env.local`/Preview are production credentials; flipping the gate creates a
+route that could spend real money the instant it's reachable. See section 9 for the exact
+activation sequence once explicitly approved.
+
+**Duplicate-purchase protection** (admin path, `purchasePostageForOrder`): before every purchase
+attempt, the code calls the real, read-only `GET /shipments/{id}` and inspects Chit Chats' own
+`status` field (confirmed values: `unpaid`, `pending`, `ready`, `postage_requested`,
+`postage_purchase_failed`) — a shipment already `ready` (or carrying a non-null `purchase_amount`)
+is reported as already purchased and never bought again; one showing `postage_requested` (a
+purchase actively processing) is reported as needing reconciliation and is also never bought
+again. This is durable and migration-free: Chit Chats' own record is the source of truth,
+consulted fresh every time, not a local cache that could be stale or never written.
+`MapleOrderShippingQuote` (migration 015) has no `purchasedAt` column of its own — adding one was
+considered and deferred (would need a migration, and Supabase staging access was unavailable this
+round to test one against). A same-process, (orderId, shipment) — scoped in-memory lock closes the
+realistic remaining gap (a double-click/retry landing on the same warm instance); it is not a
+claim of cross-instance durability, which would need that deferred migration. The admin UI
+(`PostagePurchaseControl.tsx`) requires an explicit confirm step before calling this route at all,
+and the route itself (`/api/admin/orders/[reference]/purchase-postage`) separately rejects any
+request missing `confirm: true` — a client bypassing the UI entirely still can't skip
+confirmation.
 
 ## 8. Tracking setup
 
 - **No webhook support exists in the Chit Chats API at all** (confirmed against the live spec —
-  searched for every mention of "webhook," found none). Any future automated tracking-status sync
+  searched for every mention of "webhook," found none). Any general automated tracking-status sync
   would require polling `GET /shipments/{id}`, not a push mechanism.
+- **General polling was investigated again this round and is still NOT justified**: no real
+  shipment has ever been purchased in any environment this engagement has access to (section 7's
+  gate has never been enabled), so there is nothing real yet to poll the status of, and building a
+  general poller against shipments that don't exist would be speculative, not real coverage. The
+  current staff-managed model is preserved.
+- **One narrow, already-justified use of polling DOES exist now**: `purchasePostageForOrder`'s
+  duplicate-purchase preflight (section 7) re-checks `GET /shipments/{id}` every time it's called
+  — including when staff retry after an "ambiguous outcome" error. This is safe specifically
+  because it's read-only, bounded (one check per button click, not a timer), and resolves a real,
+  named problem (confirming whether an uncertain purchase actually happened) rather than
+  speculative tracking-status sync.
 - **Today's real tracking mechanism is 100% staff-managed**: staff manually enter a carrier name
   and tracking number when marking an order "Shipped" (`OrderFulfillmentControl.tsx`), displayed
   to the customer on `/order/[reference]/confirmation`. This is accurate and sufficient for the
@@ -130,11 +161,15 @@ executed; this is the plan, not a log of completed work.**
 6. **Add the three Chit Chats env vars to Production's Vercel config** (section 1) — only after
    step 5's code is already deployed, never before (adding credentials Production doesn't use
    yet accomplishes nothing and risks confusion).
-7. **Separately, only when the owner explicitly wants real label purchasing**: implement the real
-   `PATCH /shipments/{id}/buy` call in `chitChatsPostagePurchase.ts`, replacing the stub — this
-   is a deliberately separate, later decision from steps 1–6 (which only activate real *rate
-   quoting*, not purchasing). Requires explicit, in-the-moment owner approval for the first real
-   purchase, mirroring the real-card-payment approval pattern already established for Square.
+7. **Separately, only when the owner explicitly wants real label purchasing**: the real
+   `PATCH /shipments/{id}/buy` call is already implemented in `chitChatsPostagePurchase.ts` (not a
+   stub anymore) — this step is now just setting `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` in the
+   target environment, a deliberately separate, later decision from steps 1–6 (which only activate
+   real *rate quoting*, not purchasing). Requires explicit, in-the-moment owner approval for the
+   first real purchase, mirroring the real-card-payment approval pattern already established for
+   Square — and, before flipping it anywhere real postage would actually be bought, a real
+   end-to-end test against Chit Chats' real account for ONE low-cost shipment, watched manually,
+   since no sandbox exists to rehearse this safely first.
 8. **Run the full GO/NO-GO checklist** (`docs/production-launch-runbook.md`) before announcing
    real shipping rates are live.
 
@@ -144,8 +179,9 @@ executed; this is the plan, not a log of completed work.**
   Production branch back to `FreeShippingProvider` — a one-line code revert + redeploy, no data
   migration involved. Orders already placed under the real policy are unaffected (the rate was
   already charged and recorded; reverting only changes behavior for *future* orders).
-- **Rolling back label purchasing** (step 7, if ever activated): remove the call site that invokes
-  `purchasePostageForOrder`/`purchasePostageForQuote`, or revert to the throwing stub — any
+- **Rolling back label purchasing** (step 7, if ever activated): set
+  `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED` back to unset/false (a config change, not a code revert —
+  the gate was deliberately designed this way so a rollback never requires a redeploy) — any
   already-purchased postage is unaffected (Chit Chats' own dashboard is the source of truth for
   real purchased shipments, not this codebase).
 - **No Production migration is required for anything in this document** — the Chit Chats-related

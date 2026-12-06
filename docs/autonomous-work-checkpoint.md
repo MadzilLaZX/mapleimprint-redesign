@@ -659,17 +659,96 @@ functionality — see below for what that inventory found.
     characterized in round 10 as non-reproducible, 1 known pre-existing local-only gap, 4 skips) —
     zero new regressions from any of this round's shipping work.
 
+## Fourteenth round (new session): shipping completion & final release certification
+
+**Vercel/Supabase MCP connectors remain disconnected — confirmed again at the start of this round
+(6th consecutive round)**, one bounded `ToolSearch` attempt each, no repeated retries, per this
+round's own directive. Primary mission: determine whether the real Chit Chats postage-purchase
+adapter could be built safely without ever activating it, and close any genuinely new
+duplicate-financial-action and notification-integrity gaps.
+
+70. **Real `PATCH /shipments/{id}/buy` adapter implemented, gated OFF by default**
+    (`chitChatsPostagePurchase.ts`) — auth-failure, validation-failure, timeout, network-failure,
+    and unparseable-2xx-response handling all distinct, mirroring `fetchChitChatsRates`'s
+    established pattern. A new, explicit `ChitChatsPostageAmbiguousOutcomeError` covers the
+    timeout/network-failure/unparseable-2xx cases specifically — never read as a confirmed
+    failure (which would look safe to retry) or a confirmed success. Gated by
+    `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED` (`chitChatsPostagePurchaseGate.ts`, defaults to and
+    remains disabled everywhere this engagement can reach) — **never called against the real
+    endpoint this round**, tested only against mocked HTTP (22 new unit tests).
+71. **Durable, migration-free duplicate-purchase protection** — `purchasePostageForOrder` now
+    calls the real, read-only `GET /shipments/{id}` and inspects Chit Chats' own `status` field
+    before ever attempting a buy: `ready` (or a non-null `purchase_amount`) → reports
+    `already_purchased`, never buys again; `postage_requested` (a purchase actively processing) →
+    reports `reconciliation_required`, never buys again. This uses Chit Chats' own durable record
+    as the source of truth (confirmed via WebFetch against the live API docs this round — not
+    assumed), closing the gap identified while reviewing `chitChatsOrderQuoteAssociation.ts`:
+    `MapleOrderShippingQuote` has no purchased-tracking column of its own, and rebuilding a
+    checkout-time fingerprint from historical order data to reuse the OTHER, fingerprint-keyed
+    quote store was examined and rejected (same reason `chitChatsStoredQuoteLookup.ts` already
+    documents — `MapleOrderLine` doesn't store enough to rebuild the key reliably). A same-process
+    `(shipmentId)` lock closes the realistic remaining double-click/retry race; true
+    cross-instance durability would need a migration, deliberately not added this round (no
+    staging access to test one against).
+72. **Admin postage workflow UI rebuilt** (`PostagePurchaseControl.tsx`) — now shows order
+    reference, destination, carrier/service, quoted cost, and the draft shipment id, derives the
+    real `postage_type` from the stored quote's `serviceCode` (never guesses/defaults to
+    `"unknown"`), and requires an explicit two-step confirm before calling the purchase route at
+    all. The route (`/api/admin/orders/[reference]/purchase-postage`) separately rejects any
+    request missing `confirm: true` server-side, so a client bypassing the UI can't skip
+    confirmation either.
+73. **Found and fixed a real duplicate-notification race** (not previously identified): the
+    fulfillment route's "genuine transition vs. idempotent repeat" check read
+    `fulfillmentStatus` in a separate, UNLOCKED select BEFORE calling
+    `transition_order_fulfillment_status()`, outside that RPC's own row lock — two
+    near-simultaneous requests for the same order and target status (a double-click, or a retry
+    after a dropped connection) could both read the same "before" value and both send the
+    customer a duplicate shipment/delivery email, even though the database only transitioned
+    once. Fixed with a same-process `(orderId, toStatus)` lock
+    (`fulfillmentNotificationGuard.ts`, 4 new unit tests proving both the fix and that genuinely
+    different concurrent transitions are never merged). The fully durable, migration-based fix
+    (an atomic `transitioned` flag returned by the RPC itself) is prepared but NOT applied —
+    `supabase/migrations/017_fulfillment_transition_flag.sql` — since no staging access existed
+    this round to verify it.
+74. **Investigated and resolved the standing Playwright flakiness** (3 intermittent axe failures +
+    1 deterministic local-only failure, both named in this round's own directive):
+    - The deterministic failure (`checkoutOrderSummaryQuoteFailed.spec.ts`, which could never
+      reach its target state locally without a real `SUPABASE_SERVICE_ROLE_KEY`) is fixed by
+      mocking the `/api/checkout/quote` network response directly — the test is now a more
+      precise, fully local, deterministic regression check for exactly what it claims to cover
+      (the frontend's reaction to a resolved-but-failed quote), and incidentally also fixed a
+      latent locator ambiguity (`getByText` matching both a link and unrelated body copy) that had
+      never been exercised before because the test never got that far locally.
+    - The axe flakiness had TWO distinct real causes, found via `--repeat-each` stress runs and
+      direct `getComputedStyle` ancestor-chain inspection (not assumed): (a) a genuine WCAG AA
+      contrast defect on `/account`'s three disabled "coming soon" panels (`text-muted` at
+      `opacity-60` blends to ~2.7:1 against white, failing the 4.5:1 minimum) — fixed to
+      `opacity-90` (~5.3:1, verified); (b) axe-core pixel-sampling noise on small anti-aliased text
+      on other pages, confirmed as noise (not a timing/animation artifact — that was tried first
+      and made the pattern MORE consistent, not less, which was itself evidence against the
+      animation theory). Fixed by requiring a violation to be confirmed on two independent scans
+      300ms apart before failing — same rule set, same severity threshold, no coverage removed.
+      0/60 failures across 6 full-suite repeats after both fixes (was intermittent, 0-6 failures
+      per run, before).
+75. **Full regression**: 464/464 unit tests (+21 new this round), clean `tsc`, clean lint (0
+    errors), clean build, 71/76 local Playwright passed with 5 expected skips (mobile-only specs
+    on the Desktop Chrome project) and zero flakes across a full-suite run plus a 6x stress-repeat
+    of the previously-flaky accessibility suite — zero new regressions from any of this round's
+    shipping/notification work.
+
 ## Next recommended action
 
-Independent, owner-independent work is now genuinely thin across release-hardening, launch
-tooling, admin/quote features, accessibility, and now the shipping system — each has had a real
-pass with real evidence. The remaining shipping gaps are **all genuinely owner-dependent**, not
-engineering tasks: packaging measurements, the origin-address discrepancy, and the explicit
-go-ahead to eventually implement real postage purchasing (see `docs/shipping-configuration.md`
-section 11). The two standing environment gaps are unchanged: real screen-reader testing
-(confirmed blocked, not just unperformed) and the Vercel/Supabase MCP disconnection (now 5
-consecutive rounds). If a future session finds Vercel/Supabase access restored, the single
-highest-value action is still to re-verify every row in `docs/technical-release-certificate.md`
-marked "not re-verified this round" against the then-current HEAD. Otherwise: start at
-`docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase access remains the one step that
-unblocks everything downstream.
+The two standing environment gaps are unchanged: real screen-reader testing (confirmed blocked,
+not just unperformed) and the Vercel/Supabase MCP disconnection (now 6 consecutive rounds — real
+HTTP against the deployed Preview and staging Supabase continues to work fine via the app's own
+service-role key, per this round's live UAT results; only the MCP tool connectors themselves are
+unavailable). The remaining shipping gap is **genuinely owner-dependent, not an engineering
+task**: explicit approval to set `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` for a real first
+purchase, which needs a real end-to-end test against Chit Chats' live account (no sandbox exists)
+watched manually by a human who can stop it. If a future session finds Vercel/Supabase MCP access
+restored, the single highest-value action is to apply and verify
+`supabase/migrations/017_fulfillment_transition_flag.sql` in staging, then wire
+`transition_order_fulfillment_status`'s new `transitioned` column into the fulfillment route in
+place of the same-process lock's interim mitigation (see that migration's own header for the exact
+follow-up change). Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production
+Supabase access remains the one step that unblocks everything downstream.

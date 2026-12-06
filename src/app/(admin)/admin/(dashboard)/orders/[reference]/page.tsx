@@ -6,6 +6,7 @@ import { LineFileCard } from "@/components/admin/LineFileCard";
 import { OrderFulfillmentControl } from "@/components/admin/OrderFulfillmentControl";
 import type { FulfillmentStatus } from "@/lib/checkout/orderFulfillment";
 import { findStoredShippingQuoteForOrder, chitChatsTrackingUrl } from "@/lib/checkout/chitChatsStoredQuoteLookup";
+import { postageTypeFromServiceCode } from "@/lib/checkout/chitChatsPostagePurchase";
 import { PostagePurchaseControl } from "@/components/admin/PostagePurchaseControl";
 
 export default async function AdminOrderDetailPage({ params }: { params: Promise<{ reference: string }> }) {
@@ -118,7 +119,17 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
               )}
               <p className="text-xs text-muted">Quoted {new Date(storedQuote.quotedAt).toLocaleString()}</p>
               {order.status === "PAID" && storedQuote.chitChatsShipmentId && (
-                <PostagePurchaseControl reference={order.reference} />
+                <PostagePurchaseControl
+                  reference={order.reference}
+                  carrier={storedQuote.carrier}
+                  service={storedQuote.service}
+                  postageType={postageTypeFromServiceCode(storedQuote.serviceCode)}
+                  originalQuotedCents={storedQuote.originalQuotedCents}
+                  chitChatsShipmentId={storedQuote.chitChatsShipmentId}
+                  destinationSummary={`${address?.addressLine1 ? `${address.addressLine1}, ` : ""}${address?.city ?? ""}${
+                    address?.province ? `, ${address.province}` : ""
+                  } ${address?.postalCode ?? ""}`.trim()}
+                />
               )}
             </div>
           ) : (
