@@ -6,7 +6,7 @@ is backed by a specific check performed in this engagement, not an inference fro
 correct." Statuses: **PASS**, **FAIL**, **BLOCKED** (requires access/authorization this session
 doesn't have), **NOT VERIFIED** (no sufficient evidence either way), **NOT APPLICABLE**.
 
-**Current certified commit: `08f2c43`** (will be superseded by whatever commit this round ends
+**Current certified commit: `eee3335`** (will be superseded by whatever commit a future round ends
 on — check `docs/autonomous-work-checkpoint.md`'s latest round header for the exact SHA this
 certificate was last updated against).
 
