@@ -736,19 +736,98 @@ duplicate-financial-action and notification-integrity gaps.
     of the previously-flaky accessibility suite — zero new regressions from any of this round's
     shipping/notification work.
 
+## Fifteenth round (new session): final shipping reliability & release certification
+
+**Vercel/Supabase MCP connectors remain disconnected — confirmed again at the start of this round
+(7th consecutive round)**, one bounded `ToolSearch` attempt each, no repeated retries. Also
+checked directly (not assumed) whether a local disposable Postgres was available as this round's
+directive explicitly permitted as a fallback: no `docker`, `psql`, or `pg_ctl` on PATH. Primary
+mission: critically re-examine the prepared-but-unapplied migration 017 rather than trusting it
+existed because it existed, and determine whether a durable notification outbox / postage-purchase
+claim state machine is actually needed.
+
+76. **Migration 017 critically re-examined and found insufficient on its own** — it correctly
+    gives the fulfillment RPC an atomic way to report "did THIS call cause the real transition"
+    (closing the double-send-under-concurrency race from round 11), but it is a one-shot, in-memory
+    signal: if the one legitimate send attempt crashes, times out, or the Resend call itself fails
+    after a genuine transition, there was no durable record that a notification was still owed, and
+    nothing would ever retry it. Revised 017 in place (safe — still unapplied, nothing had consumed
+    it) to also return the new event's stable `event_id`, and designed
+    `018_fulfillment_notification_outbox.sql` + `fulfillmentNotificationOutbox.ts` — a real,
+    claimable, retryable outbox built on `MapleOrderFulfillmentEvent`'s existing
+    one-row-per-genuine-transition guarantee, not a new table. 12 unit tests against an in-memory
+    fake enforcing the identical compare-and-swap contract the real SQL encodes. **Not wired into
+    the live route** (017/018 are unapplied) **and not verified against a real database** (none
+    available this round) — both facts stated plainly, not glossed over.
+77. **Found and fixed two real, previously-undetected bugs** while reviewing the actual
+    `sendEmail`/`fulfillOrder.ts` code (not assumed correct because no one had flagged it before):
+    (a) `sendEmail` had no try/catch around the Resend SDK call, so a genuine network
+    failure/timeout would throw, uncaught, turning an *already-successful* payment or fulfillment
+    transition into what looked like a failed request to the caller — fixed by making `sendEmail`
+    never throw (returns `boolean`), with dependency-injected tests (5 tests,
+    `resend.test.ts`) after an SDK-prototype-mocking attempt was caught making real (if
+    401-rejected) live calls to Resend's API and discarded; (b) `fulfillOrder.ts` marked
+    `emailSentAt` unconditionally, even on a failed send — since this code path only ever runs
+    ONCE per order (payment can't un-PAID), a failed first attempt meant the customer's order
+    confirmation email was silently lost forever with zero retry path. Fixed to only mark
+    `emailSentAt` on a confirmed-successful send.
+78. **Designed and implemented a durable postage-purchase claim state machine**
+    (`019_postage_purchase_claim.sql` + `chitChatsPostagePurchaseClaim.ts`) after concluding the
+    existing GET-status preflight (round 11), while real and durable for "was this already
+    purchased," cannot close the narrow window where two requests on two DIFFERENT Vercel instances
+    both observe a safe-to-buy status before either calls buy — Chit Chats' own docs are silent on
+    whether concurrent buy calls are safe, and this can't be tested without risking a real double
+    purchase. States adapted to the actual domain model (`MapleOrderShippingQuote`, not a new
+    table): PURCHASE_IN_PROGRESS / PURCHASED / RECONCILIATION_REQUIRED, with
+    claim/markPurchased/markReconciliationRequired/release/resolveReconciliation, all CAS-based. 13
+    unit tests. **Not wired into `purchasePostageForOrder`** (migration unapplied; moot in practice
+    today regardless since the purchase gate stays disabled) **and not verified against a real
+    database**.
+79. **8 composite multi-instance scenario tests** (`fulfillmentMultiInstance.test.ts`) directly
+    covering this round's named scenarios — two simultaneous notification dispatches, a process
+    crash after claiming (stale-claim recovery), a timeout after the external API call, a retry
+    after an uncertain outcome, duplicate purchase requests, a stale purchase claim, an ambiguous
+    outcome that's never auto-retried, and a completed action repeated. Explicitly documented as
+    LOCAL-MOCKED application-contract evidence, not real-database verification — the two are never
+    conflated anywhere in this round's docs or test comments.
+80. **Postage-purchase adapter re-verified against the live documented API contract** (fresh
+    WebFetch): `postage_type` confirmed as the only required field; only 200/400/401/404 confirmed
+    documented; retry-safety after a failure confirmed explicitly undocumented. No gaps found —
+    the existing conservative "treat any uncertainty as ambiguous" design was already correct.
+81. **Notification semantics re-audit found and fixed a real overclaiming issue**: the delivery
+    email's SUBJECT LINE ("Your order has arrived") asserted something stronger than the body text
+    or the system can actually confirm (no carrier webhook exists) — fixed to "Your order is
+    complete," matching the body's already-honest "has been marked delivered" framing. Confirmed
+    no literal "PROCESSING" status exists in this domain model (the directive's suggested term
+    doesn't map onto this codebase's actual states).
+82. **Full migration chain safety review**: confirmed the one real RPC call site
+    (`fulfillment/route.ts`) destructures named fields, not positional ones, so migration 017's two
+    added return columns are backward-compatible with the currently-deployed (unmodified) route;
+    confirmed `if not exists`/`drop function if exists` idempotency throughout 017/018/019; added
+    explicit rollback procedures to all three migration files.
+83. **Full regression**: 502/502 unit tests (+38 this round), clean `tsc`, clean lint (0 errors),
+    clean build, 71/76 local Playwright passed with 5 expected skips and the SAME single
+    pre-existing parallel-worker-contention flake as prior rounds (confirmed by re-running in
+    isolation — passes cleanly, not a regression) — zero new regressions from any of this round's
+    work.
+
 ## Next recommended action
 
-The two standing environment gaps are unchanged: real screen-reader testing (confirmed blocked,
-not just unperformed) and the Vercel/Supabase MCP disconnection (now 6 consecutive rounds — real
-HTTP against the deployed Preview and staging Supabase continues to work fine via the app's own
-service-role key, per this round's live UAT results; only the MCP tool connectors themselves are
-unavailable). The remaining shipping gap is **genuinely owner-dependent, not an engineering
-task**: explicit approval to set `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` for a real first
-purchase, which needs a real end-to-end test against Chit Chats' live account (no sandbox exists)
-watched manually by a human who can stop it. If a future session finds Vercel/Supabase MCP access
-restored, the single highest-value action is to apply and verify
-`supabase/migrations/017_fulfillment_transition_flag.sql` in staging, then wire
-`transition_order_fulfillment_status`'s new `transitioned` column into the fulfillment route in
-place of the same-process lock's interim mitigation (see that migration's own header for the exact
-follow-up change). Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production
-Supabase access remains the one step that unblocks everything downstream.
+The two standing environment gaps are unchanged and now confirmed more thoroughly: real
+screen-reader testing (still blocked) and the Vercel/Supabase MCP disconnection (now 7 consecutive
+rounds — real HTTP against the deployed Preview and staging Supabase continues to work fine via
+the app's own service-role key; only the MCP tool connectors themselves are unavailable). A THIRD
+gap is now confirmed rather than assumed: no local disposable Postgres exists in this environment
+either, so migrations 017/018/019 remain entirely unverified against any real database. **The
+single highest-value action for a future session with ANY real Postgres access (staging or a
+local disposable instance)** is to apply migrations 017→018→019 in order, run this round's
+multi-instance test scenarios' real-world equivalents against it (concurrent RPC calls, concurrent
+outbox claims, concurrent purchase claims), then wire `fulfillmentNotificationOutbox.ts` and
+`chitChatsPostagePurchaseClaim.ts` into their respective live call sites (each file's own header
+comment states exactly what that wiring change looks like). The remaining shipping gap is still
+**genuinely owner-dependent, not an engineering task**: explicit approval to set
+`CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` for a real first purchase, which needs a real
+end-to-end test against Chit Chats' live account (no sandbox exists) watched manually by a human
+who can stop it — and should wait until the durable claim above is actually wired in and verified.
+Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase access remains
+the one step that unblocks everything downstream.

@@ -136,8 +136,19 @@ export async function markOrderPaidAndNotify(
     amountBreakdown,
   });
 
-  await sendEmail({ to: transitioned.contactEmail, subject, html, text });
-  await supabaseAdmin.from("MapleOrder").update({ emailSentAt: new Date().toISOString() }).eq("id", orderId);
+  // emailSentAt is only set on a CONFIRMED send (sendEmail returning true), not unconditionally --
+  // this is the one and only time this function ever runs for this order (newly_paid gates it, and
+  // status never reverts away from PAID once set), so a Resend failure here used to permanently
+  // record "sent" for an email that was never actually delivered, with no way to ever notice or
+  // retry. Leaving emailSentAt null on a failed send doesn't yet give this codebase an automatic
+  // retry mechanism, but it stops a real failure from being recorded as a false success -- a
+  // necessary precondition for any future retry/outbox mechanism to be trustworthy at all.
+  const sent = await sendEmail({ to: transitioned.contactEmail, subject, html, text });
+  if (sent) {
+    await supabaseAdmin.from("MapleOrder").update({ emailSentAt: new Date().toISOString() }).eq("id", orderId);
+  } else {
+    console.error(`[checkout] order confirmation email failed to send for order ${orderId} (${transitioned.reference}) -- emailSentAt left null`);
+  }
 
   // Staff-facing counterpart — until now a paid order notified *only* the customer. Own try/catch,
   // same isolation style as the n8n-webhook block below: a Resend outage or missing

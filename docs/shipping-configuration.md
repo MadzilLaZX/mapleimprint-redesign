@@ -97,7 +97,21 @@ consulted fresh every time, not a local cache that could be stale or never writt
 considered and deferred (would need a migration, and Supabase staging access was unavailable this
 round to test one against). A same-process, (orderId, shipment) — scoped in-memory lock closes the
 realistic remaining gap (a double-click/retry landing on the same warm instance); it is not a
-claim of cross-instance durability, which would need that deferred migration. The admin UI
+claim of cross-instance durability.
+
+**Round 12 update**: the GET-status preflight above is real, durable, cross-instance protection
+for "was this already purchased" (Chit Chats' own record), but reviewed critically this round, it
+does NOT close the narrow window where two requests on two DIFFERENT Vercel instances both observe
+a safe-to-buy status before either has called buy — Chit Chats' own docs are silent on whether a
+second concurrent buy call for the same shipment is itself safe, and that can't be tested without
+risking a real double purchase. `supabase/migrations/019_postage_purchase_claim.sql` +
+`chitChatsPostagePurchaseClaim.ts` design and implement a durable, Postgres-level claim
+(PURCHASE_IN_PROGRESS / PURCHASED / RECONCILIATION_REQUIRED, with CAS claim/release/resolve
+operations) that closes this specific gap — fully unit-tested against an in-memory fake (13 tests)
+plus 8 composite multi-instance scenario tests, but **NOT wired into `purchasePostageForOrder`**
+(the migration is unapplied — no staging access, no local disposable Postgres available this
+round either) **and NOT verified against any real database**. Moot in practice today regardless:
+the gate above remains disabled. The admin UI
 (`PostagePurchaseControl.tsx`) requires an explicit confirm step before calling this route at all,
 and the route itself (`/api/admin/orders/[reference]/purchase-postage`) separately rejects any
 request missing `confirm: true` — a client bypassing the UI entirely still can't skip
@@ -130,11 +144,28 @@ confirmation.
 
 ## 9. Notification setup
 
-- `shipmentConfirmationEmail()` and `deliveryConfirmationEmail()` (new this round,
-  `templates.ts`) fire automatically when staff mark a delivery order `SHIPPED`/`COMPLETED`,
-  using the existing Resend infrastructure (`sendEmail()`) — fails silently (logs, doesn't throw)
-  if `RESEND_API_KEY`/`RESEND_FROM_EMAIL` aren't configured, same posture as every other email in
-  this codebase. Duplicate-send protected: only fires on a genuine new transition, not a repeat.
+- `shipmentConfirmationEmail()` and `deliveryConfirmationEmail()` (`templates.ts`) fire
+  automatically when staff mark a delivery order `SHIPPED`/`COMPLETED`, using the existing Resend
+  infrastructure (`sendEmail()`) — never throws (confirmed/fixed round 12: it used to be possible
+  for a genuine Resend network failure to propagate as an uncaught exception, turning a
+  *successful* fulfillment transition into what looked like a failed staff request); fails
+  gracefully (logs, returns `false`) if `RESEND_API_KEY`/`RESEND_FROM_EMAIL` aren't configured or
+  the send genuinely fails, same posture as every other email in this codebase. Duplicate-send
+  protected: only fires on a genuine new transition, not a repeat.
+- **Round 12 finding, fixed**: the order-confirmation email (`fulfillOrder.ts`, a separate flow
+  from the two above — fires once, right after payment) used to mark `emailSentAt` even when the
+  send had actually failed, which permanently blocked the one-and-only retry opportunity
+  (`already_emailed`) for that customer's confirmation email — a real "lost notification, never
+  retried" bug. `emailSentAt` is now only set on a confirmed-successful send.
+- **Round 12 design, not yet wired in**: the above fixes stop a failure from being recorded as a
+  false success, but this codebase still has no actual RETRY mechanism for a genuinely failed
+  send — nothing currently re-attempts it. `018_fulfillment_notification_outbox.sql` +
+  `fulfillmentNotificationOutbox.ts` design and implement a durable, claimable, retryable outbox
+  for the SHIPPED/COMPLETED emails specifically (built on `MapleOrderFulfillmentEvent`'s existing
+  one-row-per-genuine-transition guarantee), fully unit-tested (12 tests) against an in-memory
+  fake plus composite multi-instance scenarios, but deliberately not wired into the live
+  fulfillment route — migrations 017/018 are unapplied, and no real database was available this
+  round to verify them against.
 - `OWNER_NOTIFICATION_EMAIL` remains unset in both Preview and Production — not a shipping-specific
   gap, tracked separately in `docs/OWNER-GO-LIVE-ACTIONS.md`.
 

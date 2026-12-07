@@ -281,10 +281,16 @@ interface DeliveryNotificationInput {
  *  be redundant), so the caller only invokes this for delivery orders, same convention as
  *  shipmentConfirmationEmail above. No real "delivered" event exists to confirm this against
  *  (Chit Chats has no webhook support, confirmed against the live API docs) -- this reflects the
- *  staff's own manual confirmation, not an automated carrier event, and says so honestly. */
+ *  staff's own manual confirmation, not an automated carrier event, and says so honestly.
+ *
+ *  Subject line deliberately does NOT say "has arrived" (found and fixed this round): that reads
+ *  as a factual claim about the package's physical location, which nothing in this system can
+ *  actually confirm (no carrier webhook, no proof of delivery) -- it would have overclaimed
+ *  certainty the body text itself correctly hedges ("has been marked delivered"). The subject now
+ *  matches the body's honesty: a staff action, not a carrier event. */
 export function deliveryConfirmationEmail(order: DeliveryNotificationInput): { subject: string; html: string; text: string } {
   const firstName = order.contactName.split(" ")[0] || order.contactName;
-  const subject = `Your order has arrived — ${order.reference}`;
+  const subject = `Your order is complete — ${order.reference}`;
 
   const text = [
     `Hi ${firstName},`,
