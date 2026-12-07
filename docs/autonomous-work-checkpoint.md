@@ -1,6 +1,6 @@
 # Autonomous work checkpoint
 
-**RELEASE CANDIDATE FROZEN** at `checkout-square-payments` HEAD `7b95cd0`+ (see git log for the
+**RELEASE CANDIDATE FROZEN** at `checkout-square-payments` HEAD `c676191`+ (see git log for the
 exact commit this version shipped with) — see "Release candidate freeze" near the bottom of this
 file. Purpose: let a future session resume without repeating what's already verified. If you're
 picking this up, read this file first — then `docs/final-production-launch-package.md` for the
