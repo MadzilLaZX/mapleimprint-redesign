@@ -7,6 +7,7 @@ import {
   ChitChatsPostageAuthError,
   ChitChatsPostageAmbiguousOutcomeError,
   ChitChatsPostagePurchaseDisabledError,
+  ChitChatsPostagePurchaseCoordinationRequiredError,
   type ChitChatsPostagePurchaser,
   type ChitChatsShipmentSnapshot,
 } from "./chitChatsPostagePurchase.ts";
@@ -311,9 +312,23 @@ test("fetchChitChatsShipment: network failure throws a clear, non-ambiguous erro
 // ambiguous-response behavior is exercised through purchasePostageForOrder with the REAL default
 // purchaser by enabling the gate and mocking global.fetch, which is the only way to reach it from
 // outside this module, exactly mirroring how it would really be invoked.
+// Since the fail-closed invariant below requires durable claim coordination to be enabled AND
+// successfully acquired before ANY real purchase attempt, every test of the real adapter's own
+// behavior through purchasePostageForOrder (as opposed to testing orchestration directly) must
+// now also enable POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED and supply a working claim store -- this
+// is not incidental test plumbing, it's the realistic shape of the only way these code paths will
+// ever actually be reachable once real purchasing is activated.
+function withRealAdapterReachable<T>(fn: () => Promise<T>): Promise<T> {
+  return withFakeCredentials(() =>
+    withPostagePurchaseClaimGate(() => {
+      process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+      return fn();
+    }),
+  );
+}
+
 test("real adapter (gate enabled): a successful 200 buy response is parsed and the quote is NOT re-fetched afterward", () =>
-  withFakeCredentials(async () => {
-    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+  withRealAdapterReachable(async () => {
     let capturedMethod: string | undefined;
     let capturedBody: string | undefined;
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
@@ -327,8 +342,11 @@ test("real adapter (gate enabled): a successful 200 buy response is parsed and t
 
     const result = await purchasePostageForOrder(
       fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }),
-      "order-1",
+      "order-realadapter-1",
       "chit_chats_canada_tracked",
+      undefined,
+      undefined,
+      new InMemoryChitChatsPostagePurchaseClaimStore(),
     );
     assert.equal(result.kind, "purchased");
     assert.equal(result.shipment.purchaseAmount, "9.99");
@@ -337,54 +355,82 @@ test("real adapter (gate enabled): a successful 200 buy response is parsed and t
   }));
 
 test("real adapter (gate enabled): 401 on the buy call throws ChitChatsPostageAuthError, postage not purchased", () =>
-  withFakeCredentials(async () => {
-    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+  withRealAdapterReachable(async () => {
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       if (init?.method === "PATCH") return new Response(JSON.stringify({ error: { message: "Unauthorized" } }), { status: 401 });
       return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
     }) as typeof fetch;
     await assert.rejects(
-      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "chit_chats_canada_tracked"),
+      () =>
+        purchasePostageForOrder(
+          fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }),
+          "order-realadapter-2",
+          "chit_chats_canada_tracked",
+          undefined,
+          undefined,
+          new InMemoryChitChatsPostagePurchaseClaimStore(),
+        ),
       ChitChatsPostageAuthError,
     );
   }));
 
 test("real adapter (gate enabled): 400 on the buy call throws ChitChatsPostageValidationError with the real detail message", () =>
-  withFakeCredentials(async () => {
-    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+  withRealAdapterReachable(async () => {
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       if (init?.method === "PATCH")
         return new Response(JSON.stringify({ error: { message: "postage_type is not valid for this shipment" } }), { status: 400 });
       return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
     }) as typeof fetch;
     await assert.rejects(
-      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "bad_postage_type"),
+      () =>
+        purchasePostageForOrder(
+          fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }),
+          "order-realadapter-3",
+          "bad_postage_type",
+          undefined,
+          undefined,
+          new InMemoryChitChatsPostagePurchaseClaimStore(),
+        ),
       /postage_type is not valid for this shipment/,
     );
   }));
 
 test("real adapter (gate enabled): a timeout/network failure on the buy call is ambiguous, not a confirmed failure", () =>
-  withFakeCredentials(async () => {
-    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+  withRealAdapterReachable(async () => {
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       if (init?.method === "PATCH") throw new Error("timed out");
       return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
     }) as typeof fetch;
     await assert.rejects(
-      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "chit_chats_canada_tracked"),
+      () =>
+        purchasePostageForOrder(
+          fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }),
+          "order-realadapter-4",
+          "chit_chats_canada_tracked",
+          undefined,
+          undefined,
+          new InMemoryChitChatsPostagePurchaseClaimStore(),
+        ),
       ChitChatsPostageAmbiguousOutcomeError,
     );
   }));
 
 test("real adapter (gate enabled): an unparseable 2xx response on the buy call is ambiguous, not a confirmed success", () =>
-  withFakeCredentials(async () => {
-    process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+  withRealAdapterReachable(async () => {
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       if (init?.method === "PATCH") return new Response("not json", { status: 200 });
       return new Response(JSON.stringify({ shipment: { id: "ship_real", status: "pending", purchase_amount: null } }), { status: 200 });
     }) as typeof fetch;
     await assert.rejects(
-      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }), "order-1", "chit_chats_canada_tracked"),
+      () =>
+        purchasePostageForOrder(
+          fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_real" }),
+          "order-realadapter-5",
+          "chit_chats_canada_tracked",
+          undefined,
+          undefined,
+          new InMemoryChitChatsPostagePurchaseClaimStore(),
+        ),
       ChitChatsPostageAmbiguousOutcomeError,
     );
   }));
@@ -513,3 +559,170 @@ test("durable claim gate OFF (default): purchasePostageForOrder never consults t
   await purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_x" }), "order-claim-5", "chit_chats_select", purchaser, statusFetcher, claimStore);
   assert.equal(claimCalled, false, "the claim store must be completely unreachable while the gate is off, by default, everywhere");
 });
+
+// Fail-closed invariant: "If CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true, durable claim coordination
+// must be enabled, operational, and successfully acquired before any real Chit Chats buy request
+// can occur." These tests exercise that invariant directly -- CHIT_CHATS_POSTAGE_PURCHASE_ENABLED
+// is set to "true" in several of them, but every purchaser used is a counting fake, NEVER the
+// real adapter with real credentials, and no test in this block ever reaches global.fetch. The
+// one test that uses the REAL default purchaser keeps it OFF specifically to prove the two
+// independent layers of defense stack correctly.
+
+function withRealPurchaseGate<T>(fn: () => Promise<T>): Promise<T> {
+  const ORIGINAL = process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED;
+  process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+  return fn().finally(() => {
+    if (ORIGINAL === undefined) delete process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED;
+    else process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = ORIGINAL;
+  });
+}
+
+test("FAIL-CLOSED: real purchasing enabled + durable claim gate DISABLED -- refuses to purchase, never calls the purchaser", () =>
+  withRealPurchaseGate(async () => {
+    delete process.env.POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED;
+    let purchaseCalls = 0;
+    const purchaser: ChitChatsPostagePurchaser = async (id) => {
+      purchaseCalls++;
+      return { id, status: "ready", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: "9.99" };
+    };
+    const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+    await assert.rejects(
+      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }), "order-failclosed-1", "chit_chats_select", purchaser, statusFetcher),
+      ChitChatsPostagePurchaseCoordinationRequiredError,
+    );
+    assert.equal(purchaseCalls, 0, "a billable purchase must NEVER be attempted without durable claim coordination enabled");
+  }));
+
+test("FAIL-CLOSED: real purchasing enabled + durable claim gate ON + claim store hits a schema error (migration 019 missing) -- refuses to purchase, never falls back", () =>
+  withRealPurchaseGate(() =>
+    withPostagePurchaseClaimGate(async () => {
+      const brokenClaimStore = {
+        claim: async () => {
+          throw new ChitChatsPostagePurchaseClaimSchemaError('column "postagePurchaseState" does not exist');
+        },
+        markPurchased: async () => true,
+        markReconciliationRequired: async () => true,
+        release: async () => true,
+        resolveReconciliation: async () => true,
+      };
+      let purchaseCalls = 0;
+      const purchaser: ChitChatsPostagePurchaser = async (id) => {
+        purchaseCalls++;
+        return { id, status: "ready", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: "9.99" };
+      };
+      const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+      await assert.rejects(
+        () =>
+          purchasePostageForOrder(
+            fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }),
+            "order-failclosed-2",
+            "chit_chats_select",
+            purchaser,
+            statusFetcher,
+            brokenClaimStore,
+          ),
+        ChitChatsPostagePurchaseCoordinationRequiredError,
+      );
+      assert.equal(purchaseCalls, 0, "a broken claim store must block a billable purchase outright when real purchasing is enabled -- never degrade to the non-durable path");
+    }),
+  ));
+
+test("FAIL-CLOSED: real purchasing enabled + durable claim gate ON + another request already holds the claim -- refuses to purchase", () =>
+  withRealPurchaseGate(() =>
+    withPostagePurchaseClaimGate(async () => {
+      const claimStore = new InMemoryChitChatsPostagePurchaseClaimStore();
+      await claimStore.claim("order-failclosed-3", new Date()); // simulate another in-flight request already holding the claim
+      let purchaseCalls = 0;
+      const purchaser: ChitChatsPostagePurchaser = async (id) => {
+        purchaseCalls++;
+        return { id, status: "ready", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: "9.99" };
+      };
+      const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+      await assert.rejects(
+        () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }), "order-failclosed-3", "chit_chats_select", purchaser, statusFetcher, claimStore),
+        /already purchasing postage/,
+      );
+      assert.equal(purchaseCalls, 0, "concurrent requests must never bypass the claim, even with real purchasing enabled");
+    }),
+  ));
+
+test("FAIL-CLOSED: real purchasing enabled + durable claim gate ON + claim successfully acquired -- the purchase proceeds exactly once", () =>
+  withRealPurchaseGate(() =>
+    withPostagePurchaseClaimGate(async () => {
+      const claimStore = new InMemoryChitChatsPostagePurchaseClaimStore();
+      let purchaseCalls = 0;
+      const purchaser: ChitChatsPostagePurchaser = async (id) => {
+        purchaseCalls++;
+        return { id, status: "ready", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: "9.99" };
+      };
+      const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+      const result = await purchasePostageForOrder(
+        fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }),
+        "order-failclosed-4",
+        "chit_chats_select",
+        purchaser,
+        statusFetcher,
+        claimStore,
+      );
+      assert.equal(result.kind, "purchased");
+      assert.equal(purchaseCalls, 1, "a successfully acquired durable claim must allow exactly one real purchase attempt");
+      assert.equal(claimStore.peek("order-failclosed-4")?.state, "PURCHASED");
+    }),
+  ));
+
+test("FAIL-CLOSED: an ambiguous outcome still requires explicit reconciliation even with real purchasing enabled -- never auto-retried", () =>
+  withRealPurchaseGate(() =>
+    withPostagePurchaseClaimGate(async () => {
+      const claimStore = new InMemoryChitChatsPostagePurchaseClaimStore();
+      let purchaseCalls = 0;
+      const throwingPurchaser: ChitChatsPostagePurchaser = async (id) => {
+        purchaseCalls++;
+        throw new ChitChatsPostageAmbiguousOutcomeError(id, "timed out");
+      };
+      const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+      await assert.rejects(
+        () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }), "order-failclosed-5", "chit_chats_select", throwingPurchaser, statusFetcher, claimStore),
+        ChitChatsPostageAmbiguousOutcomeError,
+      );
+      assert.equal(claimStore.peek("order-failclosed-5")?.state, "RECONCILIATION_REQUIRED");
+
+      const retry = await purchasePostageForOrder(
+        fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }),
+        "order-failclosed-5",
+        "chit_chats_select",
+        throwingPurchaser,
+        statusFetcher,
+        claimStore,
+      );
+      assert.equal(retry.kind, "reconciliation_required");
+      assert.equal(purchaseCalls, 1, "an ambiguous outcome must never be automatically retried against the real endpoint, even once");
+    }),
+  ));
+
+test("FAIL-CLOSED: real purchasing DISABLED + durable claim gate ON + schema error -- degrades to the non-durable path safely, since the real adapter's own gate still blocks the network call", () =>
+  withPostagePurchaseClaimGate(async () => {
+    delete process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED;
+    const brokenClaimStore = {
+      claim: async () => {
+        throw new ChitChatsPostagePurchaseClaimSchemaError('column "postagePurchaseState" does not exist');
+      },
+      markPurchased: async () => true,
+      markReconciliationRequired: async () => true,
+      release: async () => true,
+      resolveReconciliation: async () => true,
+    };
+    // Fake statusFetcher only (so the preflight succeeds without real credentials) -- the
+    // purchaser is left as the REAL default (purchasePostageViaChitChats), not a fake, to prove
+    // the stacked defense: even though this falls back to the non-durable path, the real
+    // adapter's own independent gate check still makes a real network call impossible.
+    const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+    await assert.rejects(
+      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }), "order-failclosed-6", "chit_chats_select", undefined, statusFetcher, brokenClaimStore),
+      ChitChatsPostagePurchaseDisabledError,
+    );
+  }));

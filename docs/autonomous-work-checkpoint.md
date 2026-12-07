@@ -936,21 +936,65 @@ work remained at all, not "find something to build."
 94. **One bounded Vercel/Supabase access check** — confirmed still disconnected, not repeatedly
     searched.
 
+## Eighteenth round (new session): final safety patch & engineering closeout
+
+**Narrowly scoped, explicitly a closeout round, not another audit.** Two specific, named gaps
+reviewed and closed:
+
+95. **Found and fixed a real fail-open gap in the round-14 postage-purchase claim wiring.** The
+    "graceful fallback" that round added (degrade to the same-process-only lock if the durable
+    claim store hit a schema error) was only ever safe because real purchasing
+    (`CHIT_CHATS_POSTAGE_PURCHASE_ENABLED`) has always been off in every reachable environment --
+    if that gate were ever ALSO turned on, the fallback would still reach the real purchaser with
+    nothing but the same-process lock protecting it, exactly the cross-instance duplicate-
+    purchase risk this engagement spent round 14 designing a fix for. Closed: real purchasing now
+    REQUIRES durable claim coordination to be enabled, operational, and successfully acquired --
+    a missing migration, a disabled claim gate, any database error, or a lost claim race all now
+    throw a clear, distinct `ChitChatsPostagePurchaseCoordinationRequiredError` (or the existing
+    "wait and retry" error) instead of ever reaching the real endpoint through the weaker path.
+    6 new tests, all against mocked/fake providers -- the real endpoint was never called. Updated
+    5 existing tests that exercised the real adapter through `purchasePostageForOrder` with real
+    purchasing "enabled" but no claim coordination -- that combination is no longer reachable by
+    design, so those tests now set up the claim coordination they always should have needed.
+96. **Confirmed, directly, that a failed notification dispatch has no automatic retry today** --
+    the fulfillment route only ever calls the outbox once, at the moment of a genuine transition;
+    a repeat request is correctly idempotent and never re-attempts. Built
+    `fulfillmentNotificationRetrySweep.ts` (bounded retries, `MAX_NOTIFICATION_RETRY_ATTEMPTS=5`,
+    attempt count incremented before each send so a crash mid-send still counts against the
+    bound, a per-send delay respecting provider rate limits) and
+    `/api/admin/orders/notifications/retry-sweep` -- deliberately mirroring the EXISTING
+    `/api/admin/chit-chats-quotes/cleanup` route's own established "implemented, not scheduled"
+    pattern rather than inventing a new one. **Not an operational automatic retry**: no Vercel
+    Cron entry exists; the route is reachable today only by a staff member manually triggering it
+    while authenticated (same as every other `/api/admin/*` route) -- stated explicitly in the
+    certificate, not implied.
+97. **Full regression**: 550/550 unit tests (+14 this round), clean `tsc`, clean lint (0 errors),
+    clean build (confirmed the new retry-sweep route appears in the build output), Playwright
+    baseline reconfirmed -- three separate full-suite runs each surfaced exactly one different,
+    already-previously-documented flaky test (a parallel-contention click timeout, a live-network
+    UAT blip, and `studioToCartToQuote.spec.ts`'s own long-standing contention issue), each
+    confirmed passing cleanly in isolation. Zero new regressions.
+
+**INDEPENDENT ENGINEERING COMPLETE. OWNER/STAGING ACTIVATION REQUIRED.** Both of this round's
+named gaps are now closed; nothing else was built, audited, or extended beyond the two scoped
+tasks, per this round's own explicit "do not create additional tasks merely to extend
+development" instruction.
+
 ## Next recommended action
 
 The two standing environment gaps are unchanged: real screen-reader testing (still blocked) and
-the Vercel/Supabase MCP disconnection (now 9 consecutive rounds). Independent engineering work is
-now genuinely close to exhausted for this phase — what remains is almost entirely either
-owner/access-dependent or requires a real database environment this engagement cannot reach. **For
-a future session with real Supabase staging access**, the path is now fully prepared and
-low-risk: follow `docs/staging-migration-runbook-017-020.md` to apply 017→018→020 in order, run
+the Vercel/Supabase MCP disconnection (now 10 consecutive rounds). **For a future session with
+real Supabase staging access**, the path is fully prepared and low-risk: follow
+`docs/staging-migration-runbook-017-020.md` to apply 017→018→020 in order, run
 `docs/staging-acceptance-checklist.md`'s automated items, then flip
 `FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED`/`POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED` to `true` in
-Preview specifically and run the checklist's two manual items (14 and the regression group) —
-both gates are already wired, tested, and self-protecting; this is now an activation sequence, not
-an engineering task. The remaining shipping gap is still **genuinely owner-dependent**: explicit
-approval to set `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` for a real first purchase, needing a
-real end-to-end test against Chit Chats' live account (no sandbox exists) watched manually by a
-human who can stop it — and should wait until the durable claim gate above is verified against
-staging first. Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase
-access remains the one step that unblocks everything downstream.
+Preview specifically and run the checklist's manual items -- all gates are wired, tested, and
+(as of this round) genuinely fail-closed. A Vercel Cron entry for the retry-sweep route, plus its
+`CRON_SECRET`-based auth (Cron requests don't carry a staff cookie), is a separate, later,
+explicit activation step once the outbox itself is live. The remaining shipping gap is still
+**genuinely owner-dependent**: explicit approval to set `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true`
+for a real first purchase, needing a real end-to-end test against Chit Chats' live account (no
+sandbox exists) watched manually by a human who can stop it -- and should wait until the durable
+claim gate is verified against staging first. Otherwise: start at
+`docs/OWNER-GO-LIVE-ACTIONS.md` -- granting Production Supabase access remains the one step that
+unblocks everything downstream.

@@ -87,6 +87,21 @@ export class ChitChatsPostageValidationError extends Error {
   }
 }
 
+/** Thrown whenever real postage purchasing is enabled (CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true)
+ *  but durable, cross-instance purchase-claim coordination is not -- either because the claim
+ *  gate itself is off, or because the claim store hit a real database error (most likely:
+ *  migration 019 isn't applied). This is a hard fail-closed boundary, not a graceful degradation:
+ *  once real purchasing can spend real money, this codebase never falls back to the weaker
+ *  same-process-only lock (postagePurchaseInFlight) for the sake of "working anyway" -- a billable
+ *  operation either has real cross-instance duplicate-purchase protection or it does not run at
+ *  all. See purchasePostageForOrder below for the exact decision tree. */
+export class ChitChatsPostagePurchaseCoordinationRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChitChatsPostagePurchaseCoordinationRequiredError";
+  }
+}
+
 /** The outcome of a purchase attempt could not be confirmed either way (a network failure/timeout
  *  during the PATCH call itself, or a 2xx response this code couldn't parse) -- NEVER treated as a
  *  confirmed failure (which would make it look safe to retry) or a confirmed success (which would
@@ -366,15 +381,29 @@ export async function purchasePostageForOrder(
   }
   const chitChatsShipmentId: string = quote.chitChatsShipmentId;
 
+  // FAIL-CLOSED INVARIANT, not a graceful degradation: once real purchasing can spend real money
+  // (CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true), durable cross-instance claim coordination is
+  // MANDATORY, not optional -- this function must never fall back to the weaker
+  // same-process-only lock (postagePurchaseInFlight) for a billable operation, regardless of why
+  // the durable claim is unavailable (gate off, migration missing, any database error). While
+  // real purchasing is OFF (the only state this has ever run in), purchasePostageViaChitChats's
+  // own internal gate check is an independent, unconditional backstop that makes the non-durable
+  // path harmless either way -- so the fallback below is only ever reachable in a state where it
+  // cannot possibly reach a real network call.
+  const realPurchaseEnabled = isChitChatsPostagePurchaseEnabled();
+
   if (!isPostagePurchaseClaimEnabled()) {
+    if (realPurchaseEnabled) {
+      throw new ChitChatsPostagePurchaseCoordinationRequiredError(
+        "Real postage purchasing is enabled, but durable purchase-claim coordination (POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED) is not. Refusing to purchase without it -- this is a hard safety requirement, not a configuration suggestion.",
+      );
+    }
     return postagePurchaseInFlight(chitChatsShipmentId, () => attemptPurchase(chitChatsShipmentId, postageType, purchaser, statusFetcher));
   }
 
   // Durable, cross-instance claim path -- see chitChatsPostagePurchaseClaim.ts and migration
   // 019's header for why the GET-status preflight alone (attemptPurchase above) isn't sufficient
-  // across server instances. Falls back to the non-durable path if the claim store itself hits a
-  // schema error (migration 019 not actually applied yet, despite the gate being on) -- never
-  // crashes the request and never misreports a schema error as "already purchased."
+  // across server instances.
   const store = claimStore ?? new SupabaseChitChatsPostagePurchaseClaimStore(supabaseAdmin);
   const now = new Date();
   let claim: Awaited<ReturnType<ChitChatsPostagePurchaseClaimStore["claim"]>>;
@@ -382,7 +411,18 @@ export async function purchasePostageForOrder(
     claim = await store.claim(orderId, now);
   } catch (err) {
     if (err instanceof ChitChatsPostagePurchaseClaimSchemaError) {
-      console.error("[checkout] postage-purchase claim store unavailable, falling back to non-durable path:", err.message);
+      if (realPurchaseEnabled) {
+        // FAIL CLOSED -- never fall back to a weaker protection for a billable operation. A
+        // schema error here most likely means migration 019 isn't actually applied to this
+        // database yet, despite the claim gate being on.
+        throw new ChitChatsPostagePurchaseCoordinationRequiredError(
+          `Durable purchase-claim coordination is unavailable (${err.message}), and real postage purchasing is enabled -- refusing to purchase. Contact engineering before retrying.`,
+        );
+      }
+      // Real purchasing is OFF -- safe to degrade to the non-durable path for rehearsal/testing
+      // purposes only; purchasePostageViaChitChats's own gate check still makes a real network
+      // call unreachable regardless of this fallback.
+      console.error("[checkout] postage-purchase claim store unavailable, falling back to non-durable path (real purchasing is disabled, so this is safe):", err.message);
       return postagePurchaseInFlight(chitChatsShipmentId, () => attemptPurchase(chitChatsShipmentId, postageType, purchaser, statusFetcher));
     }
     throw err;

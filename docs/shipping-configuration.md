@@ -116,8 +116,13 @@ proving exactly one of two simultaneous requests wins. **Round 14**: NOW WIRED i
 (`POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED` — distinct from the real-purchase gate above, which
 stays off regardless). Safe to have wired in before migration 019 is applied anywhere real: the
 claim store throws a distinct `ChitChatsPostagePurchaseClaimSchemaError` on any database error
-(e.g. the columns don't exist yet), which `purchasePostageForOrder` catches and falls back to the
-non-durable path from, explicitly, rather than crashing or misreporting "already purchased." Still
+(e.g. the columns don't exist yet), which `purchasePostageForOrder` catches explicitly rather than
+crashing or misreporting "already purchased." **Round 15 fail-closed fix**: that catch only
+degrades to the non-durable path while the real-purchase gate is OFF (the only state this
+engagement has ever run it in) — if real purchasing is ever ALSO on, the same error instead throws
+a hard `ChitChatsPostagePurchaseCoordinationRequiredError` and refuses to purchase. The same
+applies to the claim gate being off at all, and to losing a concurrent claim race: once real
+purchasing is on, durable coordination is mandatory, not a best-effort nicety. Still
 **NOT applied to Supabase staging** (no staging access exists this round either) — see
 `docs/staging-migration-runbook-017-020.md` for the exact activation sequence, and
 `docs/staging-acceptance-checklist.md` items 15-17 for how to verify it once applied. Moot in
