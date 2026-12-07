@@ -19,8 +19,12 @@ instead of restarting from Journey A.
 
 - **REAL-STAGING**: ran against real staging Supabase (`mapleimprint-staging`) and/or real Square
   Sandbox, via the live deployed Vercel Preview.
-- **REAL-DB-DIRECT**: ran directly against real staging Postgres via the Supabase SQL/RPC
+- **REAL-DB-DIRECT**: ran directly against real STAGING Postgres via the Supabase SQL/RPC
   interface (not through the app's own HTTP layer).
+- **REAL-DB-DIRECT (local disposable instance)**, new round 13: ran against genuine PostgreSQL
+  (`@electric-sql/pglite`, real Postgres compiled to WASM, running fully in-process) with the
+  actual migration files applied from disk — real SQL, real MVCC, real row-locking, but
+  explicitly NOT staging or Production. Never abbreviated to plain REAL-DB-DIRECT.
 - **LOCAL-MOCKED**: Playwright against `npm run dev`, network-mocked where the e2e convention
   requires it (Supabase/Square intercepted at the browser layer).
 - **CODE-INSPECTION**: read/traced the real code; no runtime execution.
@@ -811,23 +815,83 @@ claim state machine is actually needed.
     isolation — passes cleanly, not a regression) — zero new regressions from any of this round's
     work.
 
+## Sixteenth round (new session): final database integration & release gate
+
+**Vercel/Supabase MCP connectors remain disconnected — confirmed again (8th consecutive round)**.
+Primary mission: before writing any more migrations or features, re-investigate whether a safe
+local PostgreSQL test environment actually exists — prior rounds' conclusion ("no local disposable
+Postgres available") had only checked for `docker`/`psql`/`pg_ctl` on PATH, which turned out to be
+checking for the wrong thing entirely.
+
+84. **Found a genuine local disposable PostgreSQL option prior rounds missed**:
+    `@electric-sql/pglite` — real PostgreSQL (confirmed via `select version()` ->
+    "PostgreSQL 19.0 (PGlite 0.6.1)...") compiled to WASM, runs fully in-process via a normal npm
+    install, no Docker/system install/network server required. Verified it isn't a shallow
+    approximation before relying on it: a direct test had one transaction hold a `SELECT ... FOR
+    UPDATE` lock while a second transaction attempted the same lock 50ms later — the second
+    genuinely blocked until the first committed 250ms after that, exactly real Postgres MVCC/lock
+    manager behavior, not a race-free illusion.
+85. **Built a real test harness** (`pgliteTestHarness.ts`) that applies the ACTUAL migration files
+    from `supabase/migrations/` (read from disk, not retyped/reconstructed SQL) to a fresh instance
+    each test, after creating the `anon`/`authenticated`/`service_role` roles those files' own
+    `grant`/`revoke` statements reference (a fresh Postgres instance doesn't have Supabase's
+    standard roles by default).
+86. **19 new tests providing REAL-DB-DIRECT (local disposable instance) evidence** — a genuinely
+    stronger tier than round 12's LOCAL-MOCKED in-memory-fake tests, introduced as its own
+    distinct, never-abbreviated evidence category specifically so it can never be misread as
+    staging evidence:
+    - `fulfillmentTransition.pglite.test.ts` (7 tests): migrations 002+014+017+018 apply cleanly
+      and re-apply idempotently; a genuine transition returns a real `event_id` matching an
+      actual inserted row; an idempotent repeat inserts no second row; **two genuinely concurrent
+      transition calls for the same order+status — exactly one reports `transitioned=true`,
+      enforced by Postgres's own row lock, not an application-level guess**; two different target
+      statuses for the same order are each independently evaluated against the real resulting
+      state; unpaid orders and missing tracking numbers are rejected by the real function.
+    - `fulfillmentNotificationOutbox.pglite.test.ts` (5 tests): the exact UPDATE...WHERE...
+      RETURNING SQL `SupabaseFulfillmentNotificationOutbox`'s methods are designed to issue,
+      hand-matched and run against a real event row created by the real transition function —
+      concurrent fresh claims (exactly one wins), token-mismatch rejection, permanent post-
+      `notifiedAt` lockout, release-then-reclaim, and stale-claim recovery with the original
+      (crashed) claimant's late call correctly failing against the new owner's token.
+    - `chitChatsPostagePurchaseClaim.pglite.test.ts` (7 tests): the same treatment for migration
+      019's columns — concurrent purchase claims (exactly one wins), permanent PURCHASED lockout,
+      RECONCILIATION_REQUIRED blocking both fresh AND stale-reclaim attempts indefinitely until an
+      explicit `resolveReconciliation` call, and CAS rejection of a resolve attempt against a row
+      that was never actually flagged.
+    - Separately verified by direct execution (not just read in the SQL comments): all three
+      migrations' documented rollback statements actually run without error; migration 018 applies
+      cleanly even BEFORE 017 (confirming the claimed order-independence for real).
+87. **Decided NOT to wire the outbox/claim into live routes despite this new evidence** — and
+    documented why explicitly, so a future session doesn't have to re-derive the reasoning:
+    verifying SQL against a local disposable instance proves the migrations are *correct*, but
+    doesn't change what's actually deployed to Supabase staging, which still lacks these columns.
+    Shipping code that depends on them before the migration is actually applied there would break
+    the currently-working fulfillment route the instant it deployed — unchanged from round 12's
+    reasoning, just now backed by much stronger confidence that the migrations themselves are
+    ready the moment staging access exists.
+88. **Full regression**: 521/521 unit tests (+19 this round), clean `tsc`, clean lint (0 errors),
+    clean build, 71/76 Playwright (5 expected skips, zero new failures) — the pglite-based tests
+    added to the permanent `npm test` suite (total runtime still under 10 seconds; no network, no
+    credentials, no external service required, so this is durable ongoing regression protection
+    for the migration SQL itself, not a one-off check).
+
 ## Next recommended action
 
-The two standing environment gaps are unchanged and now confirmed more thoroughly: real
-screen-reader testing (still blocked) and the Vercel/Supabase MCP disconnection (now 7 consecutive
-rounds — real HTTP against the deployed Preview and staging Supabase continues to work fine via
-the app's own service-role key; only the MCP tool connectors themselves are unavailable). A THIRD
-gap is now confirmed rather than assumed: no local disposable Postgres exists in this environment
-either, so migrations 017/018/019 remain entirely unverified against any real database. **The
-single highest-value action for a future session with ANY real Postgres access (staging or a
-local disposable instance)** is to apply migrations 017→018→019 in order, run this round's
-multi-instance test scenarios' real-world equivalents against it (concurrent RPC calls, concurrent
-outbox claims, concurrent purchase claims), then wire `fulfillmentNotificationOutbox.ts` and
-`chitChatsPostagePurchaseClaim.ts` into their respective live call sites (each file's own header
-comment states exactly what that wiring change looks like). The remaining shipping gap is still
-**genuinely owner-dependent, not an engineering task**: explicit approval to set
-`CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` for a real first purchase, which needs a real
-end-to-end test against Chit Chats' live account (no sandbox exists) watched manually by a human
-who can stop it — and should wait until the durable claim above is actually wired in and verified.
-Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase access remains
-the one step that unblocks everything downstream.
+The two standing environment gaps are unchanged: real screen-reader testing (still blocked) and
+the Vercel/Supabase MCP disconnection (now 8 consecutive rounds — real HTTP against the deployed
+Preview and staging Supabase continues to work fine via the app's own service-role key; only the
+MCP tool connectors themselves are unavailable). The "no real database" gap is now narrowed, not
+eliminated: migrations 017/018/019 are rigorously verified against real PostgreSQL locally, but
+have NEVER executed against the actual Supabase staging project. **The single highest-value
+action for a future session with real Supabase staging access** is now narrow and low-risk: apply
+017→018→019 to staging (confidence in the SQL itself is now high — round 13's pglite suite caught
+exactly the kind of bug this step would otherwise risk discovering live), confirm with a quick
+real query, then wire `fulfillmentNotificationOutbox.ts` and `chitChatsPostagePurchaseClaim.ts`
+into their respective live call sites (each file's own header comment states exactly what that
+change looks like). The remaining shipping gap is still **genuinely owner-dependent, not an
+engineering task**: explicit approval to set `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` for a real
+first purchase, needing a real end-to-end test against Chit Chats' live account (no sandbox
+exists) watched manually by a human who can stop it — and should wait until the durable claim
+above is wired in and verified against staging specifically. Otherwise: start at
+`docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase access remains the one step that
+unblocks everything downstream.
