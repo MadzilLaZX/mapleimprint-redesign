@@ -111,11 +111,17 @@ operations) that closes this specific gap — fully unit-tested against an in-me
 plus 8 composite multi-instance scenario tests. **Round 13**: the underlying SQL is now also
 verified against genuine PostgreSQL (`@electric-sql/pglite`, a real disposable local instance —
 see `docs/technical-release-certificate.md` row 37), including a real concurrent-claim test
-proving exactly one of two simultaneous requests wins. Still **NOT wired into
-`purchasePostageForOrder`** and still **NOT applied to Supabase staging** (no staging access
-exists this round either) — applying a migration to a disposable local instance doesn't change
-the real target database, so this remains a prepared-and-now-rigorously-verified migration, not a
-live one. Moot in practice today regardless: the gate above remains disabled. The admin UI
+proving exactly one of two simultaneous requests wins. **Round 14**: NOW WIRED into
+`purchasePostageForOrder`, behind a new, separate, default-OFF gate
+(`POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED` — distinct from the real-purchase gate above, which
+stays off regardless). Safe to have wired in before migration 019 is applied anywhere real: the
+claim store throws a distinct `ChitChatsPostagePurchaseClaimSchemaError` on any database error
+(e.g. the columns don't exist yet), which `purchasePostageForOrder` catches and falls back to the
+non-durable path from, explicitly, rather than crashing or misreporting "already purchased." Still
+**NOT applied to Supabase staging** (no staging access exists this round either) — see
+`docs/staging-migration-runbook-017-020.md` for the exact activation sequence, and
+`docs/staging-acceptance-checklist.md` items 15-17 for how to verify it once applied. Moot in
+practice today regardless: the real-purchase gate above remains disabled. The admin UI
 (`PostagePurchaseControl.tsx`) requires an explicit confirm step before calling this route at all,
 and the route itself (`/api/admin/orders/[reference]/purchase-postage`) separately rejects any
 request missing `confirm: true` — a client bypassing the UI entirely still can't skip
@@ -161,19 +167,20 @@ confirmation.
   send had actually failed, which permanently blocked the one-and-only retry opportunity
   (`already_emailed`) for that customer's confirmation email — a real "lost notification, never
   retried" bug. `emailSentAt` is now only set on a confirmed-successful send.
-- **Designed, not yet wired in**: the above fixes stop a failure from being recorded as a false
-  success, but this codebase still has no actual RETRY mechanism for a genuinely failed send —
-  nothing currently re-attempts it. `018_fulfillment_notification_outbox.sql` +
-  `fulfillmentNotificationOutbox.ts` design and implement a durable, claimable, retryable outbox
-  for the SHIPPED/COMPLETED emails specifically (built on `MapleOrderFulfillmentEvent`'s existing
-  one-row-per-genuine-transition guarantee), fully unit-tested (12 tests) against an in-memory
-  fake plus composite multi-instance scenarios. **Round 13**: the real SQL behind this (migration
-  017's `event_id` + 018's claim columns) is now also verified against genuine PostgreSQL —
-  `@electric-sql/pglite`, a real disposable local instance, applying the actual migration files
-  and proving the claim CAS logic under real concurrent execution. Still deliberately not wired
-  into the live fulfillment route — migrations 017/018 remain unapplied to Supabase staging
-  (no access exists this round), and a local disposable instance, however genuine, doesn't change
-  what's deployed there.
+- `018_fulfillment_notification_outbox.sql` + `fulfillmentNotificationOutbox.ts` design and
+  implement a durable, claimable, retryable outbox for the SHIPPED/COMPLETED emails specifically
+  (built on `MapleOrderFulfillmentEvent`'s existing one-row-per-genuine-transition guarantee),
+  fully unit-tested (12 tests) against an in-memory fake plus composite multi-instance scenarios.
+  **Round 13**: the real SQL behind this (migration 017's `event_id` + 018's claim columns) is
+  also verified against genuine PostgreSQL (`@electric-sql/pglite`, a real disposable local
+  instance), including real concurrent-claim behavior. **Round 14**: NOW WIRED into the
+  fulfillment route, behind a new, default-OFF gate (`FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED`),
+  with a structural self-check (`"transitioned" in result`, present only once migration 017 is
+  actually applied) before ever trusting the new path — so enabling the gate before the migration
+  lands safely falls back to the original, currently-deployed behavior instead of breaking it.
+  Still **NOT applied to Supabase staging** (no access exists this round either) — see
+  `docs/staging-migration-runbook-017-020.md` for the exact activation sequence and
+  `docs/staging-acceptance-checklist.md` item 14 for how to verify the gated path once applied.
 - `OWNER_NOTIFICATION_EMAIL` remains unset in both Preview and Production — not a shipping-specific
   gap, tracked separately in `docs/OWNER-GO-LIVE-ACTIONS.md`.
 

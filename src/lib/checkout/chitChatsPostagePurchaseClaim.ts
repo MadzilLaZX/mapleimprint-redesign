@@ -20,6 +20,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const DEFAULT_PURCHASE_CLAIM_LEASE_MS = 60_000;
 
+/** Thrown when a claim-store operation hits a real database error (most likely: migration 019's
+ *  columns don't exist on the target database yet). Callers must NOT treat this the same as a
+ *  normal claim outcome -- see purchasePostageForOrder (chitChatsPostagePurchase.ts), which
+ *  catches this specifically and falls back to the non-durable path rather than either crashing
+ *  or (worse) misreading a schema error as a legitimate "already purchased" result. */
+export class ChitChatsPostagePurchaseClaimSchemaError extends Error {
+  constructor(message: string) {
+    super(`Postage-purchase claim store database error (is migration 019 applied?): ${message}`);
+    this.name = "ChitChatsPostagePurchaseClaimSchemaError";
+  }
+}
+
 export type PostagePurchaseClaimOutcome =
   | { kind: "claimed"; claimToken: string }
   | { kind: "already_purchased" }
@@ -60,6 +72,12 @@ export class SupabaseChitChatsPostagePurchaseClaimStore implements ChitChatsPost
   async claim(orderId: string, now: Date, leaseMs: number = DEFAULT_PURCHASE_CLAIM_LEASE_MS): Promise<PostagePurchaseClaimOutcome> {
     const claimToken = randomUUID();
 
+    // Every step below checks `.error` explicitly and throws rather than falling through to the
+    // next fallback query on a database-level error (e.g. migration 019's columns don't exist on
+    // the target database yet) -- silently treating a column-does-not-exist error the same as
+    // "row didn't match the WHERE clause" would eventually reach the final `!row` branch below
+    // and incorrectly report `already_purchased` for an order that was never purchased at all.
+    // purchasePostageForOrder catches this specific error and falls back to the non-durable path.
     const freshClaim = await this.supabaseAdmin
       .from("MapleOrderShippingQuote")
       .update({ postagePurchaseState: "PURCHASE_IN_PROGRESS", postagePurchaseClaimedAt: now.toISOString(), postagePurchaseClaimToken: claimToken })
@@ -67,6 +85,7 @@ export class SupabaseChitChatsPostagePurchaseClaimStore implements ChitChatsPost
       .is("postagePurchaseState", null)
       .select("orderId")
       .maybeSingle();
+    if (freshClaim.error) throw new ChitChatsPostagePurchaseClaimSchemaError(freshClaim.error.message);
     if (freshClaim.data) return { kind: "claimed", claimToken };
 
     const staleClaim = await this.supabaseAdmin
@@ -77,13 +96,15 @@ export class SupabaseChitChatsPostagePurchaseClaimStore implements ChitChatsPost
       .lt("postagePurchaseClaimedAt", new Date(now.getTime() - leaseMs).toISOString())
       .select("orderId")
       .maybeSingle();
+    if (staleClaim.error) throw new ChitChatsPostagePurchaseClaimSchemaError(staleClaim.error.message);
     if (staleClaim.data) return { kind: "claimed", claimToken };
 
-    const { data: row } = await this.supabaseAdmin
+    const { data: row, error: readError } = await this.supabaseAdmin
       .from("MapleOrderShippingQuote")
       .select("postagePurchaseState, postagePurchaseClaimedAt")
       .eq("orderId", orderId)
       .maybeSingle();
+    if (readError) throw new ChitChatsPostagePurchaseClaimSchemaError(readError.message);
     if (!row || row.postagePurchaseState === "PURCHASED") return { kind: "already_purchased" };
     if (row.postagePurchaseState === "RECONCILIATION_REQUIRED") return { kind: "reconciliation_required" };
     const claimedAt = row.postagePurchaseClaimedAt ? new Date(row.postagePurchaseClaimedAt) : now;

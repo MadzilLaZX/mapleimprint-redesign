@@ -17,6 +17,7 @@ import {
   type ChitChatsPersistedQuoteKey,
 } from "./chitChatsQuoteStore.ts";
 import type { ShippingOption } from "./shippingProvider";
+import { InMemoryChitChatsPostagePurchaseClaimStore, ChitChatsPostagePurchaseClaimSchemaError } from "./chitChatsPostagePurchaseClaim.ts";
 
 const keyInput: ChitChatsPersistedQuoteKey = {
   address: { province: "ON", country: "CA", postalCode: "K1V 8B9", name: "Jamie", addressLine1: "123 Main St", city: "Ottawa" },
@@ -401,3 +402,114 @@ test("real adapter (gate disabled by default, even with real credentials present
     );
     assert.equal(called, false, "the real buy endpoint must never be reached while the gate is off");
   }));
+
+// Durable-claim wiring (POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED) -- exercised via an injected fake
+// ChitChatsPostagePurchaseClaimStore (same posture as the in-memory fakes used throughout this
+// codebase), not the real Supabase-backed store (that remains covered by
+// chitChatsPostagePurchaseClaim.test.ts and the .pglite.test.ts real-database suite).
+function withPostagePurchaseClaimGate<T>(fn: () => Promise<T>): Promise<T> {
+  const ORIGINAL = process.env.POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED;
+  process.env.POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED = "true";
+  return fn().finally(() => {
+    if (ORIGINAL === undefined) delete process.env.POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED;
+    else process.env.POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED = ORIGINAL;
+  });
+}
+
+test("durable claim (gate enabled): two concurrent purchase attempts for the same order -- only one reaches the real purchaser, the other is told to wait", () =>
+  withPostagePurchaseClaimGate(async () => {
+    const claimStore = new InMemoryChitChatsPostagePurchaseClaimStore();
+    let purchaseCalls = 0;
+    const purchaser: ChitChatsPostagePurchaser = async (id) => {
+      purchaseCalls++;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { id, status: "ready", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: "9.99" };
+    };
+    const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+    const admin = fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_claimed" });
+    const [a, b] = await Promise.allSettled([
+      purchasePostageForOrder(admin, "order-claim-1", "chit_chats_select", purchaser, statusFetcher, claimStore),
+      purchasePostageForOrder(admin, "order-claim-1", "chit_chats_select", purchaser, statusFetcher, claimStore),
+    ]);
+    assert.equal(purchaseCalls, 1, "only the claim-winning request may ever call the real purchaser");
+    const fulfilled = [a, b].filter((r) => r.status === "fulfilled");
+    const rejected = [a, b].filter((r) => r.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.match((rejected[0] as PromiseRejectedResult).reason.message, /already purchasing postage/);
+  }));
+
+test("durable claim (gate enabled): a successful purchase marks the claim store PURCHASED", () =>
+  withPostagePurchaseClaimGate(async () => {
+    const claimStore = new InMemoryChitChatsPostagePurchaseClaimStore();
+    const purchaser: ChitChatsPostagePurchaser = async (id) => ({ id, status: "ready", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: "9.99" });
+    const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+    const result = await purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }), "order-claim-2", "chit_chats_select", purchaser, statusFetcher, claimStore);
+    assert.equal(result.kind, "purchased");
+    assert.equal(claimStore.peek("order-claim-2")?.state, "PURCHASED");
+  }));
+
+test("durable claim (gate enabled): an ambiguous outcome marks the claim store RECONCILIATION_REQUIRED, never released for immediate retry", () =>
+  withPostagePurchaseClaimGate(async () => {
+    const claimStore = new InMemoryChitChatsPostagePurchaseClaimStore();
+    const throwingPurchaser: ChitChatsPostagePurchaser = async (id) => {
+      throw new ChitChatsPostageAmbiguousOutcomeError(id, "timed out");
+    };
+    const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+    await assert.rejects(
+      () => purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }), "order-claim-3", "chit_chats_select", throwingPurchaser, statusFetcher, claimStore),
+      ChitChatsPostageAmbiguousOutcomeError,
+    );
+    assert.equal(claimStore.peek("order-claim-3")?.state, "RECONCILIATION_REQUIRED");
+
+    const retry = await purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_a" }), "order-claim-3", "chit_chats_select", throwingPurchaser, statusFetcher, claimStore);
+    assert.equal(retry.kind, "reconciliation_required", "must never be automatically retried -- blocked until an explicit resolution");
+  }));
+
+test("durable claim (gate enabled): if the claim store hits a schema error (migration 019 not applied), falls back to the non-durable path instead of crashing or misreporting", () =>
+  withPostagePurchaseClaimGate(async () => {
+    const brokenClaimStore = {
+      claim: async () => {
+        throw new ChitChatsPostagePurchaseClaimSchemaError('column "postagePurchaseState" does not exist');
+      },
+      markPurchased: async () => true,
+      markReconciliationRequired: async () => true,
+      release: async () => true,
+      resolveReconciliation: async () => true,
+    };
+    const purchaser: ChitChatsPostagePurchaser = async (id) => ({ id, status: "ready", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: "9.99" });
+    const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+
+    const result = await purchasePostageForOrder(
+      fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_fallback" }),
+      "order-claim-4",
+      "chit_chats_select",
+      purchaser,
+      statusFetcher,
+      brokenClaimStore,
+    );
+    assert.equal(result.kind, "purchased", "a broken claim store must never block or crash a purchase -- it falls back to the proven-safe path");
+  }));
+
+test("durable claim gate OFF (default): purchasePostageForOrder never consults the claim store at all", async () => {
+  let claimCalled = false;
+  const claimStore = {
+    claim: async () => {
+      claimCalled = true;
+      return { kind: "claimed" as const, claimToken: "t" };
+    },
+    markPurchased: async () => true,
+    markReconciliationRequired: async () => true,
+    release: async () => true,
+    resolveReconciliation: async () => true,
+  };
+  const purchaser: ChitChatsPostagePurchaser = async (id) => ({ id, status: "ready", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: "9.99" });
+  const statusFetcher = async (id: string) => ({ id, status: "pending", trackingUrl: null, carrierTrackingCode: null, postageLabelPngUrl: null, postageLabelPdfUrl: null, postageLabelZplUrl: null, purchaseAmount: null });
+  delete process.env.POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED;
+
+  await purchasePostageForOrder(fakeAdminForOrderQuote({ chitChatsShipmentId: "ship_x" }), "order-claim-5", "chit_chats_select", purchaser, statusFetcher, claimStore);
+  assert.equal(claimCalled, false, "the claim store must be completely unreachable while the gate is off, by default, everywhere");
+});

@@ -4,6 +4,12 @@ import type { ChitChatsQuoteStore } from "./chitChatsQuoteStore.ts";
 import { chitChatsShipmentUrl, chitChatsShipmentBuyUrl, chitChatsRequestHeaders } from "../server/chitChatsClient.ts";
 import { CHIT_CHATS_REQUEST_TIMEOUT_MS } from "./chitChatsShippingProvider.ts";
 import { isChitChatsPostagePurchaseEnabled, ChitChatsPostagePurchaseDisabledError } from "./chitChatsPostagePurchaseGate.ts";
+import { isPostagePurchaseClaimEnabled } from "./postagePurchaseClaimGate.ts";
+import {
+  SupabaseChitChatsPostagePurchaseClaimStore,
+  ChitChatsPostagePurchaseClaimSchemaError,
+  type ChitChatsPostagePurchaseClaimStore,
+} from "./chitChatsPostagePurchaseClaim.ts";
 
 export { ChitChatsPostagePurchaseDisabledError } from "./chitChatsPostagePurchaseGate.ts";
 
@@ -313,6 +319,31 @@ export async function purchasePostageForQuote(
  * and docs/shipping-configuration.md for why a fully durable fix needs a migration this round can't
  * safely add.
  */
+async function attemptPurchase(
+  chitChatsShipmentId: string,
+  postageType: string,
+  purchaser: ChitChatsPostagePurchaser,
+  statusFetcher: (chitChatsShipmentId: string) => Promise<ChitChatsShipmentSnapshot>,
+): Promise<PostagePurchaseOutcome> {
+  let snapshot: ChitChatsShipmentSnapshot;
+  try {
+    snapshot = await statusFetcher(chitChatsShipmentId);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Couldn't verify this shipment's status.";
+    throw new Error(`${message} Not attempting a purchase without confirming current status first.`);
+  }
+
+  if (snapshot.status === "ready" || snapshot.purchaseAmount) {
+    return { kind: "already_purchased", shipment: snapshot };
+  }
+  if (snapshot.status === "postage_requested") {
+    return { kind: "reconciliation_required", shipment: snapshot };
+  }
+
+  const purchased = await purchaser(chitChatsShipmentId, postageType);
+  return { kind: "purchased", shipment: purchased };
+}
+
 export async function purchasePostageForOrder(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: SupabaseClient<any, any, any>,
@@ -320,6 +351,7 @@ export async function purchasePostageForOrder(
   postageType: string,
   purchaser: ChitChatsPostagePurchaser = purchasePostageViaChitChats,
   statusFetcher: (chitChatsShipmentId: string) => Promise<ChitChatsShipmentSnapshot> = fetchChitChatsShipment,
+  claimStore?: ChitChatsPostagePurchaseClaimStore,
 ): Promise<PostagePurchaseOutcome> {
   const { data: quote } = await supabaseAdmin
     .from("MapleOrderShippingQuote")
@@ -334,25 +366,58 @@ export async function purchasePostageForOrder(
   }
   const chitChatsShipmentId: string = quote.chitChatsShipmentId;
 
-  return postagePurchaseInFlight(chitChatsShipmentId, async () => {
-    let snapshot: ChitChatsShipmentSnapshot;
-    try {
-      snapshot = await statusFetcher(chitChatsShipmentId);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Couldn't verify this shipment's status.";
-      throw new Error(`${message} Not attempting a purchase without confirming current status first.`);
-    }
+  if (!isPostagePurchaseClaimEnabled()) {
+    return postagePurchaseInFlight(chitChatsShipmentId, () => attemptPurchase(chitChatsShipmentId, postageType, purchaser, statusFetcher));
+  }
 
-    if (snapshot.status === "ready" || snapshot.purchaseAmount) {
-      return { kind: "already_purchased", shipment: snapshot };
+  // Durable, cross-instance claim path -- see chitChatsPostagePurchaseClaim.ts and migration
+  // 019's header for why the GET-status preflight alone (attemptPurchase above) isn't sufficient
+  // across server instances. Falls back to the non-durable path if the claim store itself hits a
+  // schema error (migration 019 not actually applied yet, despite the gate being on) -- never
+  // crashes the request and never misreports a schema error as "already purchased."
+  const store = claimStore ?? new SupabaseChitChatsPostagePurchaseClaimStore(supabaseAdmin);
+  const now = new Date();
+  let claim: Awaited<ReturnType<ChitChatsPostagePurchaseClaimStore["claim"]>>;
+  try {
+    claim = await store.claim(orderId, now);
+  } catch (err) {
+    if (err instanceof ChitChatsPostagePurchaseClaimSchemaError) {
+      console.error("[checkout] postage-purchase claim store unavailable, falling back to non-durable path:", err.message);
+      return postagePurchaseInFlight(chitChatsShipmentId, () => attemptPurchase(chitChatsShipmentId, postageType, purchaser, statusFetcher));
     }
-    if (snapshot.status === "postage_requested") {
-      return { kind: "reconciliation_required", shipment: snapshot };
-    }
+    throw err;
+  }
 
-    const purchased = await purchaser(chitChatsShipmentId, postageType);
-    return { kind: "purchased", shipment: purchased };
-  });
+  if (claim.kind === "already_purchased" || claim.kind === "reconciliation_required") {
+    const snapshot = await statusFetcher(chitChatsShipmentId);
+    return { kind: claim.kind, shipment: snapshot };
+  }
+  if (claim.kind === "claimed_by_other") {
+    throw new Error("Another request is already purchasing postage for this order right now -- please wait a moment and try again.");
+  }
+
+  try {
+    const outcome = await attemptPurchase(chitChatsShipmentId, postageType, purchaser, statusFetcher);
+    if (outcome.kind === "purchased" || outcome.kind === "already_purchased") {
+      // Both cases mean the order IS genuinely purchased (either by this call, or discovered via
+      // the GET-status preflight's own independent check -- see attemptPurchase) -- mark the
+      // local claim state to match reality, so no future claim attempt is needed to rediscover it.
+      await store.markPurchased(orderId, claim.claimToken, now);
+    } else if (outcome.kind === "reconciliation_required") {
+      // Discovered via the preflight (Chit Chats itself reports `postage_requested`), not via a
+      // thrown ambiguous-outcome error -- still a real "don't retry yet" signal, so the local
+      // claim must reflect it too, not just release back to immediately-retryable.
+      await store.markReconciliationRequired(orderId, claim.claimToken, now);
+    }
+    return outcome;
+  } catch (err) {
+    if (err instanceof ChitChatsPostageAmbiguousOutcomeError) {
+      await store.markReconciliationRequired(orderId, claim.claimToken, now);
+    } else {
+      await store.release(orderId, claim.claimToken);
+    }
+    throw err;
+  }
 }
 
 // Best-effort, SAME-PROCESS mutual exclusion for the realistic "staff double-clicked the same

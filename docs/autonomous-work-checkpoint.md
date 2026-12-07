@@ -875,23 +875,82 @@ checking for the wrong thing entirely.
     credentials, no external service required, so this is durable ongoing regression protection
     for the migration SQL itself, not a one-off check).
 
+## Seventeenth round (new session): final staging activation preparation & engineering handoff
+
+**Vercel/Supabase MCP connectors remain disconnected — confirmed again (9th consecutive round)**,
+one bounded `ToolSearch` attempt each. This was explicitly framed as a FINAL CLOSEOUT round, not
+another open-ended cycle — the question asked was whether any meaningful independent engineering
+work remained at all, not "find something to build."
+
+89. **Found and fixed a real Supabase-compatibility gap via static review**: none of the three
+    live RPC functions (`mark_order_paid_and_sync_attempt`, `claim_square_order_creation`,
+    `transition_order_fulfillment_status`) pinned `search_path`, despite referencing unqualified
+    table names — the standard Postgres/Supabase "trojan-horse" defense-in-depth gap. Practical
+    risk was already low (all three are SECURITY INVOKER, EXECUTE already restricted to
+    service_role) but the fix costs nothing. New migration `020_pin_function_search_path.sql`
+    (`ALTER FUNCTION`, touches no existing migration file or table data, so it's safe regardless
+    of which prior migrations are already applied anywhere) — verified against the FULL real
+    migration chain (002→007→009→011→012→013→014→016→017), not just 017/018/019 in isolation, via
+    4 new `@electric-sql/pglite` tests (applies cleanly, idempotent, rollback works, and the
+    fulfillment transition still behaves identically afterward).
+90. **Wrote `docs/staging-migration-runbook-017-020.md`** — a 14-point operator runbook (project
+    identification, migration-history inspection, prerequisite verification, backup posture,
+    exact execution order, per-migration success queries, RPC signature/grant/RLS verification,
+    a concurrent-transaction test method that reuses `docs/payment-idempotency-design.md`'s own
+    already-proven staging precedent rather than inventing a new one, partial-failure recovery,
+    and explicit rollback-vs-forward-repair guidance) — grounded entirely in real repo evidence
+    (project ref `yqtkfogdcozqrvqblicn`, the exact `regprocedure`/`routine_privileges` query style
+    `production-migration-and-launch-plan.md` already established for Production's own batch).
+91. **Wrote `docs/staging-acceptance-checklist.md`** — 23 items covering every area this round's
+    directive named, each explicitly marked Automated (SQL/script, no human judgment) or Manual
+    (requires a person at a screen), synthetic data only, explicit "what this does NOT cover"
+    section (no real purchase, no real customer email, no Production, anywhere).
+92. **Decided the dormant modules were ready to actually wire in, behind default-OFF gates** —
+    the key design insight that resolved the standing tension ("prepare the integration" vs.
+    "don't break currently-working routes"): a flag that defaults off, COMBINED with a structural
+    self-check that the migration is actually applied, makes the unsafe path provably unreachable
+    by default, so the call site itself can exist and be reviewed now without any live risk.
+    - `FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED` (new gate, defaults off) wired into
+      `/api/admin/orders/[reference]/fulfillment/route.ts` — additionally self-checks
+      `"transitioned" in result` (present only once migration 017 is actually applied) before
+      ever trusting the new path, so enabling the gate alone, without the migration, safely falls
+      back to the original pre-fetch-diff behavior rather than breaking.
+    - `POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED` (new gate, defaults off, deliberately SEPARATE from
+      `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED` which stays off regardless) wired into
+      `purchasePostageForOrder` — found and fixed a real design gap while wiring this in: the
+      claim store's `claim()` method was silently treating a database schema error (column
+      doesn't exist) the same as "row didn't match," which would have made it incorrectly report
+      `already_purchased` for an order that was never purchased at all if the gate were ever
+      enabled before migration 019 landed. Fixed by adding a distinct
+      `ChitChatsPostagePurchaseClaimSchemaError`, thrown on any real database error and caught by
+      `purchasePostageForOrder` to fall back to the non-durable path explicitly, never silently
+      misreporting.
+    - 9 new unit tests for the gated wiring (concurrent-claim-wins, correct
+      markPurchased/markReconciliationRequired routing for each outcome kind, schema-error
+      fallback, and confirmation that the claim store is never even touched while the gate is
+      off) — all passing, alongside the full existing suite confirming zero behavior change at
+      the current (gate-off) default.
+93. **Full regression**: 530/530 unit tests (+9 this round), clean `tsc`, clean lint (0 errors),
+    clean build, 71/76 Playwright (5 expected skips, zero new failures — the exact baseline,
+    confirming the gated wiring changed nothing about the currently-deployed behavior).
+94. **One bounded Vercel/Supabase access check** — confirmed still disconnected, not repeatedly
+    searched.
+
 ## Next recommended action
 
 The two standing environment gaps are unchanged: real screen-reader testing (still blocked) and
-the Vercel/Supabase MCP disconnection (now 8 consecutive rounds — real HTTP against the deployed
-Preview and staging Supabase continues to work fine via the app's own service-role key; only the
-MCP tool connectors themselves are unavailable). The "no real database" gap is now narrowed, not
-eliminated: migrations 017/018/019 are rigorously verified against real PostgreSQL locally, but
-have NEVER executed against the actual Supabase staging project. **The single highest-value
-action for a future session with real Supabase staging access** is now narrow and low-risk: apply
-017→018→019 to staging (confidence in the SQL itself is now high — round 13's pglite suite caught
-exactly the kind of bug this step would otherwise risk discovering live), confirm with a quick
-real query, then wire `fulfillmentNotificationOutbox.ts` and `chitChatsPostagePurchaseClaim.ts`
-into their respective live call sites (each file's own header comment states exactly what that
-change looks like). The remaining shipping gap is still **genuinely owner-dependent, not an
-engineering task**: explicit approval to set `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` for a real
-first purchase, needing a real end-to-end test against Chit Chats' live account (no sandbox
-exists) watched manually by a human who can stop it — and should wait until the durable claim
-above is wired in and verified against staging specifically. Otherwise: start at
-`docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase access remains the one step that
-unblocks everything downstream.
+the Vercel/Supabase MCP disconnection (now 9 consecutive rounds). Independent engineering work is
+now genuinely close to exhausted for this phase — what remains is almost entirely either
+owner/access-dependent or requires a real database environment this engagement cannot reach. **For
+a future session with real Supabase staging access**, the path is now fully prepared and
+low-risk: follow `docs/staging-migration-runbook-017-020.md` to apply 017→018→020 in order, run
+`docs/staging-acceptance-checklist.md`'s automated items, then flip
+`FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED`/`POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED` to `true` in
+Preview specifically and run the checklist's two manual items (14 and the regression group) —
+both gates are already wired, tested, and self-protecting; this is now an activation sequence, not
+an engineering task. The remaining shipping gap is still **genuinely owner-dependent**: explicit
+approval to set `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED=true` for a real first purchase, needing a
+real end-to-end test against Chit Chats' live account (no sandbox exists) watched manually by a
+human who can stop it — and should wait until the durable claim gate above is verified against
+staging first. Otherwise: start at `docs/OWNER-GO-LIVE-ACTIONS.md` — granting Production Supabase
+access remains the one step that unblocks everything downstream.
