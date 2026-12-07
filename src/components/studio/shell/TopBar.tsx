@@ -101,12 +101,18 @@ export function TopBar({
         )}
         <button
           type="button"
+          aria-label="Preview"
           disabled={!canPreview}
           onClick={onPreview}
           className="flex items-center gap-1.5 rounded-full border border-ink-950/20 px-3.5 py-2 text-sm font-semibold text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Eye className="size-4" weight="bold" />
-          <span className="hidden sm:inline">Preview</span>
+          {/* aria-label on the button itself (above) carries the real accessible name on every
+              viewport -- found this round via a real, double-scan-confirmed axe violation: below
+              the sm breakpoint this text is hidden and the Eye icon has no name of its own, so
+              the button had NO accessible name at all on mobile (confirmed via the real
+              accessibility-tree snapshot: "button [disabled]", no label). */}
+          <span className="hidden sm:inline" aria-hidden="true">Preview</span>
         </button>
         <button
           type="button"

@@ -980,12 +980,104 @@ named gaps are now closed; nothing else was built, audited, or extended beyond t
 tasks, per this round's own explicit "do not create additional tasks merely to extend
 development" instruction.
 
+## Nineteenth round (new session): mobile regression sweep + staging access re-verification
+
+**Scope was a mega-directive covering 5 phases** (access discovery, staging migration activation,
+notification activation, postage-purchase safety, full E2E testing). No owner/staging access was
+available, so Phases 2-3's activation steps stayed exactly where round 18 left them (gates off,
+nothing newly enabled against anything live). The genuinely new work this round was in Phase 5:
+Mobile Chrome had never been run as a full, isolated regression pass before — doing so surfaced
+real defects nothing else had caught.
+
+98. **Access discovery, re-verified with more precision than prior rounds**: `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+    is present and valid (confirms `yqtkfogdcozqrvqblicn` / `mapleimprint-staging` is reachable and
+    correctly identified), but `SUPABASE_SERVICE_ROLE_KEY` is empty locally and no Supabase/Vercel
+    MCP tool was available in this session (checked once via tool search, not retried repeatedly
+    per standing instruction). **BLOCKED, same as every prior round**: direct migration application
+    against real staging still requires owner-provided service-role access or a working MCP
+    connection; neither existed this round. [CODE-INSPECTION / BLOCKED]
+99. **Migration dependency chain (002 → 017 → 018 → 019 → 020) re-confirmed** against genuine
+    PostgreSQL via `@electric-sql/pglite`, resolving the standing "verify 019 wasn't skipped"
+    question with real evidence rather than re-reading the runbook alone. [REAL-DB-DIRECT (local
+    disposable instance)]
+100. **Found and fixed a real mobile layout bug**: `CartView.tsx`'s line-item text column
+    (`min-w-0 flex-1`) could be squeezed to a genuine 0px computed width on narrow viewports once
+    the row's fixed-size siblings (image, quantity stepper, remove button) alone exceeded the
+    available width — the product name/colour/price became literally invisible, not just cramped.
+    Fixed with `flex-wrap` on the row plus a real `min-w-[9rem]` floor, letting the quantity/remove
+    controls wrap to their own line on narrow screens. Confirmed via direct `getBoundingClientRect()`
+    measurement before (0px) and after (153px) the fix.
+101. **Found and fixed a real mobile accessibility bug**: the Studio "Preview" button had NO
+    accessible name at all below the `sm` breakpoint (icon-only, with its text label hidden via
+    `hidden sm:inline` and no `aria-label` anywhere) — confirmed via a double-scan-confirmed axe
+    `button-name` violation and the real accessibility-tree snapshot. Fixed with an explicit
+    `aria-label="Preview"` on the button itself.
+102. **Found and fixed a real mobile overlap bug, not just a test artifact**: the Studio onboarding
+    hint pill (`showOnboarding`, full-width at `top-3`) and the mobile-only "`$price · Details`"
+    pill (`right-3 top-3`) occupied the same screen region whenever a product had pricing — on a
+    real phone this meant the hint's own "Dismiss" button could be physically unreachable, blocked
+    by the price pill sitting on top of it (confirmed directly: Playwright's own click-intercept log
+    named the price button as the element receiving the tap). Axe correctly flagged this as a
+    `target-size` "partiallyObscured" failure; two earlier same-round attempts to fix it by just
+    enlarging the dismiss button (26×26px, then an explicit 24×24px) both still failed the check,
+    which in hindsight makes sense once the real obscuring mechanism was found — size was never the
+    problem. Fixed by moving the hint below the price pill on mobile (`top-14 lg:top-3`) instead of
+    resizing an already-adequately-sized button.
+103. **Closed three real test gaps, each the same root cause recurring in a different file**: below
+    the `lg` breakpoint, `InspectorDock` (which contains the Studio "Layers" panel) stays hidden
+    until something is selected or the mobile price pill is tapped — `e2e/studio.spec.ts`'s own
+    existing first test already documented and handled this for its OWN reload step, but its
+    second test (`resize/rotation persist across reload`) and `e2e/uat/liveAcceptance.spec.ts`'s
+    UAT-03 (live Preview) both reloaded and clicked "Layers" directly, timing out on mobile. Fixed
+    both to tap the price pill first on narrow viewports, matching the already-established pattern.
+104. **Found and fixed a real timing gap in UAT-03 against live staging**: after adding a design
+    element, the test clicked straight into `page.reload()` with no wait for the debounced
+    (900ms) autosave PATCH to actually land — against real network latency to staging Supabase
+    (unlike the instant local/mocked equivalent in `studio.spec.ts`), this genuinely lost the
+    edit on reload at least once, reproducibly. The `visibilitychange`-triggered flush
+    (`StudioClient.tsx`) is fire-and-forget and can itself be cancelled mid-flight by the very
+    navigation it's racing against. Fixed by awaiting the real outgoing PATCH response before
+    reloading, mirroring `studio.spec.ts`'s own established pattern. Re-ran the full live-Preview
+    UAT suite against both Playwright projects afterward: 13/13 passed, 1 pre-existing documented
+    skip (UAT-14), on BOTH Desktop Chrome and Mobile Chrome. [REAL-STAGING]
+105. **Closed a real test bug (strict-mode ambiguity), not an app defect**: `OrderSummary.tsx`
+    correctly mounts two copies of its contents (a CSS-hidden-on-mobile desktop panel, and a
+    mobile accordion that only mounts once expanded) — `checkoutOrderSummaryQuoteFailed.spec.ts`
+    asserted on a plain text locator that matched both once the mobile accordion was expanded,
+    a genuine Playwright strict-mode violation. Fixed with `.filter({ visible: true })`.
+106. **Full regression, both Playwright projects run to completion for the first time this
+    engagement**: 550/550 unit tests (the one `searchPathHardening.pglite.test.ts` flake under
+    full-suite parallel load reconfirmed passing cleanly in isolation, same established pattern as
+    prior rounds), clean `tsc`, clean lint (0 errors, the same 32 pre-existing warnings), clean
+    production build. Mobile Chrome: 72/75 passed clean on the first full post-fix run, with the 3
+    apparent failures (`accessibilityAxeAudit.spec.ts` Homepage, `studioToCartToQuote.spec.ts`
+    drinkware, UAT-13) all reproduced ONLY when both Playwright projects were run simultaneously in
+    parallel against the same dev server + live Preview/Sandbox, and all three passed cleanly when
+    re-run in isolation — contention artifacts, not regressions (one, `studioToCartToQuote.spec.ts`,
+    is the SAME long-standing contention flake round 18 already documented). Desktop Chrome: same
+    pattern, same two of the three tests affected under simultaneous load, same clean pass in
+    isolation. Zero genuine new regressions found across either project.
+
+**INDEPENDENT ENGINEERING COMPLETE FOR THIS ROUND'S SCOPE. OWNER/STAGING ACTIVATION STILL
+REQUIRED FOR PHASES 2-3.** Five real defects found and fixed this round (one layout bug, one
+accessibility bug, one physical-overlap bug, and two test gaps masking nothing but themselves);
+Phases 2 and 3's actual activation remain exactly as blocked as every prior round for the same,
+already-documented reason (no service-role key, no MCP connection) — this round did not pretend
+otherwise.
+
 ## Next recommended action
 
 The two standing environment gaps are unchanged: real screen-reader testing (still blocked) and
-the Vercel/Supabase MCP disconnection (now 10 consecutive rounds). **For a future session with
-real Supabase staging access**, the path is fully prepared and low-risk: follow
-`docs/staging-migration-runbook-017-020.md` to apply 017→018→020 in order, run
+the Vercel/Supabase MCP disconnection (now 11 consecutive rounds, re-verified round 19 with no new
+tool availability). Also unchanged this round: the retry-sweep route itself has no `CRON_SECRET`
+check yet (only the standard staff-cookie gate every `/api/admin/*` route has) — wiring in
+Vercel's `Authorization: Bearer $CRON_SECRET` convention is real code, not just a `vercel.json`
+entry, and is part of the same future activation step described below, not done speculatively
+here. **For a future session with real Supabase staging access**, the path is fully prepared and
+low-risk: follow
+`docs/staging-migration-runbook-017-020.md` to apply 017→018→019→020 in order (round 16 found and
+fixed a typo here that had omitted 019 — the runbook's own §5 always stated the correct full
+sequence; this summary line just hadn't matched it), run
 `docs/staging-acceptance-checklist.md`'s automated items, then flip
 `FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED`/`POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED` to `true` in
 Preview specifically and run the checklist's manual items -- all gates are wired, tested, and

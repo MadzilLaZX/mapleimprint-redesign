@@ -71,11 +71,44 @@ test.describe("UAT journey — live Preview", () => {
     if (await closePanel.isVisible().catch(() => false)) await closePanel.click();
 
     await page.getByRole("button", { name: "Text" }).click();
+    // Registered before the click, not after -- the debounced (900ms, AUTOSAVE_DELAY_MS in
+    // StudioClient.tsx) autosave PATCH can otherwise fire before a waiter set up afterwards
+    // attaches, silently missing it.
+    const patchResponse = page.waitForResponse((r) => r.url().includes("/api/studio/") && r.request().method() === "PATCH");
     await page.getByRole("button", { name: /add heading/i }).click();
-    // Real autosave against real staging Supabase -- not a mock -- confirmed via the actual save
-    // status indicator reaching "Saved", not just assuming the PATCH succeeded.
-    await expect(page.getByText(/saved/i)).toBeVisible({ timeout: 10_000 });
+
+    // Real autosave against real staging Supabase -- not a mock -- confirmed by reloading and
+    // re-finding the object via the real Layers panel, not by the cosmetic "Saved ✓" status
+    // text (TopBar.tsx deliberately hides that specific indicator below the sm breakpoint --
+    // every phone viewport -- as a cosmetic-only choice; the error state stays universally
+    // visible for the actual data-loss risk, see that file's own comment). A post-reload read is
+    // strictly stronger evidence of real persistence than a transient UI label anyway, and it
+    // works on every viewport this suite runs under, including Mobile Chrome.
+    await page.getByRole("button", { name: "Layers" }).click();
+    await expect(page.getByRole("button", { name: "Heading" })).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: `${SHOT_DIR}/05-studio-text-saved.png` });
+
+    // Wait for the real outgoing PATCH to actually land before reloading -- a bare reload right
+    // after the click races the 900ms debounce against real Supabase network latency. The
+    // visibilitychange-triggered flush (StudioClient.tsx) is fire-and-forget and can itself be
+    // cancelled mid-flight by the navigation it's racing against, so this must be awaited
+    // explicitly rather than relied on implicitly, exactly as the local/mocked equivalent in
+    // e2e/studio.spec.ts already does before ITS reloads.
+    await patchResponse;
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+    // Below the lg breakpoint, InspectorDock (which contains Layers) is `hidden` until something
+    // is selected OR the mobile price pill is tapped -- nothing is selected right after a fresh
+    // reload, so the price pill is the real way in on this viewport (same gap found and fixed in
+    // e2e/studio.spec.ts's own reload-persistence tests).
+    if ((page.viewportSize()?.width ?? 0) < 1024) {
+      await page.getByRole("button", { name: /Details/ }).click();
+    }
+
+    await page.getByRole("button", { name: "Layers" }).click();
+    await expect(page.getByRole("button", { name: "Heading" })).toBeVisible({ timeout: 10_000 });
   });
 
   test("UAT-04 Drinkware customization: real product page and Studio entry point", async () => {

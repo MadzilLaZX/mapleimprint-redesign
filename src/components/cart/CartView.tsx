@@ -78,7 +78,7 @@ export function CartView() {
 
       <ul className="mt-6 divide-y divide-sand rounded-[28px] bg-white px-6">
         {items.map((item) => (
-          <li key={item.id} className="flex items-center gap-4 py-5">
+          <li key={item.id} className="flex flex-wrap items-center gap-4 py-5">
             <Link
               href={`/products/${item.categorySlug}`}
               aria-label={`Browse ${item.categoryName}`}
@@ -86,7 +86,17 @@ export function CartView() {
             >
               <ProductImage src={item.image} alt="" sizes="80px" className="object-cover" iconClassName="size-6" showLabel={false} />
             </Link>
-            <div className="min-w-0 flex-1">
+            {/* min-w-[9rem], not min-w-0 -- found this round via a real mobile-viewport test
+                failure: with min-w-0, this column's `flex: 1 1 0%` is explicitly allowed to
+                shrink all the way to ZERO width whenever the row's fixed-size siblings (image,
+                quantity control, remove button) alone exceed the container's width, which they
+                do on a narrow phone viewport. The product name/colour/price became genuinely
+                invisible (0px computed width, confirmed via direct layout inspection), not just
+                visually cramped. A real minimum width, combined with flex-wrap on the <li> above,
+                makes the quantity control and remove button wrap to their own row instead of
+                squeezing this column out of existence -- desktop/tablet widths are unaffected
+                since everything already fits on one line there. */}
+            <div className="min-w-[9rem] flex-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">
                 {item.categoryName}
               </p>

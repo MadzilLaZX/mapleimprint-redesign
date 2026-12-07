@@ -170,6 +170,14 @@ test.describe("Custom Product Studio", () => {
     await page.reload();
     await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
 
+    // Below the lg breakpoint, InspectorDock (which contains Layers) is `hidden` until something
+    // is selected OR the mobile price pill is tapped -- same gap already documented and handled
+    // by the reload step in the test above; nothing is selected right after a fresh reload here
+    // either, so the price pill is the real way in on this viewport.
+    if ((page.viewportSize()?.width ?? 0) < 1024) {
+      await page.getByRole("button", { name: /Details/ }).click();
+    }
+
     // Re-select the object (selection itself is UI-local state, not persisted) and confirm the
     // real, persisted values survived the reload.
     await page.getByRole("button", { name: "Layers" }).click();

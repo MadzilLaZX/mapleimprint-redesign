@@ -59,7 +59,17 @@ test("checkout sidebar shows a clear 'quote pending' message, not a stuck loadin
   // assertion this test should have made all along.
   await expect(page.getByRole("link", { name: "Request a Shipping Quote" })).toBeVisible();
 
+  // On narrow viewports, OrderSummary renders as a collapsed accordion (mobileOpen starts false)
+  // instead of the desktop always-expanded panel -- expand it before asserting on its contents, or
+  // every assertion below resolves to a real but genuinely hidden element.
+  const mobileToggle = page.getByRole("button", { name: /Order Summary/ });
+  if (await mobileToggle.isVisible().catch(() => false)) await mobileToggle.click();
+
   // Sidebar: must show the new clear "pending" message, never the loading skeleton frozen forever.
-  await expect(page.getByText(/Shipping & tax will be confirmed once we have a shipping quote/)).toBeVisible();
+  // filter({ visible: true }), not a plain getByText -- SummaryLines is mounted twice (the
+  // desktop panel, CSS-hidden on mobile; the mobile accordion, only mounted once expanded above),
+  // so on Mobile Chrome after expanding, two identical <p> elements exist and a plain text locator
+  // is a strict-mode violation. Only one of the two is ever actually visible at a time.
+  await expect(page.getByText(/Shipping & tax will be confirmed once we have a shipping quote/).filter({ visible: true })).toBeVisible();
   await expect(page.getByText("Calculating shipping and tax…")).not.toBeVisible();
 });

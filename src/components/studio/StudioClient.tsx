@@ -1788,14 +1788,27 @@ export function StudioClient({ projectId }: { projectId: string }) {
                   above), so this is just a one-line pointer rather than a gate the customer must
                   clear before touching anything. */}
               {showOnboarding && viewMode === "2d" && (
-                <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
+                <div
+                  className={cn(
+                    "pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4",
+                    // The mobile-only "$price · Details" pill below sits at right-3 top-3 whenever
+                    // priceBreakdown exists -- found this round via a real axe target-size
+                    // "partiallyObscured" failure (confirmed by Playwright's own click-intercept
+                    // error log, not just axe's report): this hint, centered full-width at the same
+                    // top-3, physically overlapped that pill on narrow viewports, which is a real
+                    // tap-target problem for the customer too, not just a test artifact. Dropping
+                    // below it on mobile (lg:top-3, since the price pill is lg:hidden) removes the
+                    // overlap instead of just resizing the already-adequately-sized dismiss button.
+                    priceBreakdown ? "top-14 lg:top-3" : "top-3",
+                  )}
+                >
                   <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-ink-950/90 py-1.5 pl-3.5 pr-1.5 text-xs font-medium text-white shadow-lg">
                     <span>Pick a template to start, or upload/add your own.</span>
                     <button
                       type="button"
                       aria-label="Dismiss hint"
                       onClick={() => setShowOnboarding(false)}
-                      className="rounded-full p-1 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                      className="flex min-h-6 min-w-6 items-center justify-center rounded-full p-1 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
                     >
                       <X className="size-3.5" weight="bold" />
                     </button>

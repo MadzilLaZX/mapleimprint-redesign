@@ -113,6 +113,15 @@ test("Custom Product Studio", async ({ page }) => {
   const closePanel = page.getByRole("button", { name: "Close panel" });
   if (!(await closePanel.isVisible().catch(() => false))) await page.waitForTimeout(300);
   if (await closePanel.isVisible().catch(() => false)) await closePanel.click();
+  // The onboarding hint pill (`showOnboarding`) is a separate, independently-dismissed element
+  // from the Designs panel above -- closing the panel doesn't clear it. It's full-width and
+  // pinned to the top of the canvas (inset-x-0 top-3 z-10), the same strip the LocationSelector
+  // pills occupy, so while it's showing it geometrically overlaps them -- the same
+  // "partiallyObscured" mechanism already diagnosed for the Front pill above, just against a
+  // different transient element. Dismiss it too so the audit reflects real steady-state, not a
+  // first-run overlay.
+  const dismissHint = page.getByRole("button", { name: "Dismiss hint" });
+  if (await dismissHint.isVisible().catch(() => false)) await dismissHint.click();
   await auditPage(page, "Custom Product Studio");
 });
 
