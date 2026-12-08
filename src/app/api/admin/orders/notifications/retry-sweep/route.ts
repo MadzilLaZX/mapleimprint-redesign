@@ -7,33 +7,25 @@ import {
   findPendingFulfillmentNotifications,
   markFulfillmentNotificationAttempt,
 } from "@/lib/checkout/fulfillmentNotificationRetrySweep";
+import { isValidCronAuthHeader } from "@/lib/admin/cronAuth";
 
 /**
- * Answers this round's Task 2 directly: today, a failed shipment/delivery-email dispatch has NO
- * automatic retry -- the fulfillment route only ever calls dispatchFulfillmentNotification once,
- * at the moment of a genuine transition. This route is the retry mechanism, but it is
- * "implemented, disabled infrastructure," NOT an operational automatic retry:
- *
- *   - NOT a live scheduler -- nothing calls this route automatically. No Vercel Cron entry exists
- *     in vercel.json; adding one is a separate, explicit, future activation step (same posture as
- *     the existing /api/admin/chit-chats-quotes/cleanup/route.ts, which this route deliberately
- *     mirrors).
- *   - Gated behind FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED (default OFF) -- returns a clear,
- *     honest "not enabled" response rather than attempting a sweep that would reference
- *     migration 018's columns before they're confirmed active.
- *   - Protected the same way every other /api/admin/* route is today: src/proxy.ts's matcher
- *     requires a valid staff session cookie -- so a staff member CAN trigger a manual sweep right
- *     now, safely, once the gate above is on and the migration is applied; nothing here sends a
- *     real email while the gate is off; see fulfillmentNotificationOutboxGate.ts.
- *
- * CAVEAT for whoever adds the Vercel Cron entry later (identical to the cleanup route's own
- * caveat): Cron invocations don't carry a staff session cookie, so this route as written would
- * reject them too. Wiring that in -- Vercel's own documented `Authorization: Bearer $CRON_SECRET`
- * convention -- is part of that same future activation step, not added speculatively here before
- * a schedule exists. See docs/staging-migration-runbook-017-020.md and
- * docs/shipping-configuration.md for the exact sequencing this depends on.
+ * Retry sweep for failed fulfillment notification dispatches. Called either by a staff member
+ * (session cookie, via proxy.ts) or by Vercel Cron (Authorization: Bearer $CRON_SECRET, also
+ * via proxy.ts's CRON_PATHS bypass). The check below is defense-in-depth only -- proxy.ts is
+ * the primary gate. Requires FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED=true and migration 018.
+ * Schedule: vercel.json cron at "0 * * * *" (hourly).
  */
-export async function POST() {
+export async function POST(request: Request) {
+  // Defense-in-depth: if an Authorization header is present but doesn't match CRON_SECRET,
+  // reject immediately. Requests without an Authorization header arrived via the session-cookie
+  // path in proxy.ts (already validated there). isValidCronAuthHeader returns false when
+  // CRON_SECRET is undefined, so a misconfigured deployment with no secret is fail-closed.
+  const authHeader = request.headers.get("authorization");
+  if (authHeader !== null && !isValidCronAuthHeader(authHeader, process.env.CRON_SECRET)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   if (!isFulfillmentNotificationOutboxEnabled()) {
     return NextResponse.json(
       { error: "The notification outbox is not enabled (FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED). Nothing to sweep." },
