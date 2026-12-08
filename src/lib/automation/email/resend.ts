@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { isRecipientApprovedForEnvironment } from "./emailRecipientGuard";
 
 let client: Resend | null = null;
 
@@ -52,6 +53,13 @@ export async function sendEmail(
   const from = process.env.RESEND_FROM_EMAIL;
   if (!resend || !from) {
     console.warn("[automation] Resend not configured; skipping email:", opts.subject);
+    return false;
+  }
+
+  if (!isRecipientApprovedForEnvironment(process.env.VERCEL_ENV, opts.to, process.env.RESEND_TEST_RECIPIENT_ALLOWLIST)) {
+    console.warn(
+      `[automation] Blocked email to ${opts.to}: not on RESEND_TEST_RECIPIENT_ALLOWLIST outside Production (VERCEL_ENV=${process.env.VERCEL_ENV}).`,
+    );
     return false;
   }
 

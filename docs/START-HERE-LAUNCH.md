@@ -10,37 +10,38 @@ wins — this page is a map, not a replacement.
 
 ---
 
-## 1. Verified status (re-checked just now, not assumed)
+## 1. Verified status (re-checked 2026-12-09, not assumed)
 
-**Migrations 017, 018, 019, 020 — each individually confirmed NOT applied to any real database.**
+**Migrations 017, 018, 019, 020 — CONFIRMED APPLIED and verified against real staging.**
+Superseding every earlier version of this section: the Supabase MCP connector became reachable
+this round (first time in 11+ sessions) and was used to independently re-verify the schema
+directly, not just trust `list_migrations`' history table.
 
 | Migration | File exists | Verified against | Applied to staging? | Applied to Production? |
 |---|---|---|---|---|
-| 017 — fulfillment transition flag | ✅ `supabase/migrations/017_fulfillment_transition_flag.sql` | Real PostgreSQL, local disposable instance (`@electric-sql/pglite`) | **No** | **No** |
-| 018 — notification outbox | ✅ `018_fulfillment_notification_outbox.sql` | Same | **No** | **No** |
-| 019 — postage purchase claim | ✅ `019_postage_purchase_claim.sql` | Same | **No** | **No** |
-| 020 — pin function search_path | ✅ `020_pin_function_search_path.sql` | Same | **No** | **No** |
+| 017 — fulfillment transition flag | ✅ `supabase/migrations/017_fulfillment_transition_flag.sql` | Real `mapleimprint-staging` Postgres — function body pulled directly, matches the designed contract | **Yes** | **No** |
+| 018 — notification outbox | ✅ `018_fulfillment_notification_outbox.sql` | Real staging — outbox columns confirmed present on `MapleOrderFulfillmentEvent`; claim/notify/lockout SQL contract exercised directly against a real synthetic event row | **Yes** | **No** |
+| 019 — postage purchase claim | ✅ `019_postage_purchase_claim.sql` | Real staging — claim columns confirmed present on `MapleOrderShippingQuote` | **Yes** | **No** |
+| 020 — pin function search_path | ✅ `020_pin_function_search_path.sql` | Real staging — `pg_proc.proconfig` confirmed `search_path=public, pg_temp` pinned on all three RPCs | **Yes** | **No** |
 
-The live staging UAT suite passing (`e2e/uat/liveAcceptance.spec.ts`, 13/13 against real staging
-Supabase + Square Sandbox) is evidence that the **already-applied** schema (migrations 001–016)
-works correctly end-to-end. It is **not** evidence that 017–020 were applied — those four add new
-tables/columns/functions that nothing in the live UAT suite touches, by design (the features they
-support — notification outbox, durable postage claims — stay behind default-OFF flags and were
-never exercised against real staging this engagement). The only environment where 017–020 have
-ever executed is a disposable, in-process, local-only Postgres instance spun up purely for testing
-— confirmed in `docs/technical-release-certificate.md` rows 36–41 and
-`docs/autonomous-work-checkpoint.md`'s evidence-category legend (`REAL-DB-DIRECT (local disposable
-instance)`, explicitly never abbreviated to plain `REAL-DB-DIRECT`, which this engagement reserves
-for an actual Supabase project).
+Also confirmed this round: EXECUTE on all three RPCs is `postgres`+`service_role` only (no PUBLIC/
+anon/authenticated); RLS enabled on every payment-adjacent table; `get_advisors`(health) returned
+zero lints; the project's status is `ACTIVE_HEALTHY`, not the "Unhealthy" dashboard state a
+different conversation had referenced — not reproduced. Who applied 017–020 and exactly when
+isn't recoverable from this engagement's own history (no round between 14 and 19 claimed to have
+done it) — plausibly direct owner action. See `docs/autonomous-work-checkpoint.md` round 20 and
+`docs/technical-release-certificate.md` rows 49–50 for full detail.
 
-**Why they haven't been applied**: every session so far has had `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-(present, confirms staging is reachable) but no `SUPABASE_SERVICE_ROLE_KEY` locally, and no
-working Supabase or Vercel MCP connector — checked again this round, 11 consecutive sessions now.
-Applying DDL requires one of those two paths. Neither exists today.
-
-**Engineering readiness of 017–020 themselves**: all four are written, reviewed, idempotency- and
-rollback-tested, and proven against genuine PostgreSQL. The risk sitting in front of you is
-**access**, not **code quality**.
+**What's genuinely still open** (owner action, not engineering):
+- `FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED`/`POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED` are already
+  `true` in Preview — confirmed, not assumed, for the outbox specifically this round.
+- The retry-sweep Cron schedule is written (`vercel.json` + `CRON_SECRET`-checking code) but
+  **not yet authenticating** — `CRON_SECRET` itself doesn't exist in the Vercel project yet. Owner
+  must create it (Preview, type Sensitive, any random value) directly in the dashboard.
+- Real Resend email sending on Preview is still fail-closed by design — `RESEND_TEST_RECIPIENT_ALLOWLIST`
+  has no approved address yet, and no session may invent one. Separately, Preview's
+  `RESEND_API_KEY` needs reclassifying to Sensitive (or rotating) directly in the dashboard — a
+  tool-call-based fix was attempted and correctly blocked (would expose the live key value).
 
 ---
 

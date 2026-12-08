@@ -63,6 +63,7 @@ Production ahead of that change would do nothing and only risks confusion.
 | `RESEND_FROM_EMAIL` | Must be a Resend-verified sending domain | optional | set | present | Confirm domain verification in the Resend dashboard, separately for Production use |
 | `OWNER_NOTIFICATION_EMAIL` | New-order/lead staff alerts | unset | unset | unset | Not launch-blocking — app functions without it, simply no alert email until set |
 | `N8N_ORDER_CONFIRMATION_WEBHOOK_URL` | Paid-order → Drive/Sheets handoff | optional | set | **not confirmed present** | Decide with the n8n workflow owner whether Production orders need this before launch |
+| `RESEND_TEST_RECIPIENT_ALLOWLIST` | Comma-separated approved-recipient gate for non-Production sends (`emailRecipientGuard.ts`) | n/a (no `VERCEL_ENV`, gate doesn't apply) | **must be set before any real send** — unset blocks every recipient | not read (gate only applies outside Production) | `emailRecipientGuard.test.ts`; never defaulted/invented, same convention as `CHIT_CHATS_TEST_*` |
 
 ## Incident response
 
@@ -93,6 +94,15 @@ instead of silently serving the wrong environment:
    until either a real customer's payment silently did nothing, or test traffic charged a real
    card. Both directions are now covered, with focused unit tests
    (`squareEnvironmentGuard.test.ts`).
+
+3. **Email**: `src/lib/automation/email/emailRecipientGuard.ts`'s `isRecipientApprovedForEnvironment()`
+   is called from `sendEmail()` before every real Resend API call — outside Production, any
+   recipient not on `RESEND_TEST_RECIPIENT_ALLOWLIST` is blocked (logged, not thrown — consistent
+   with `sendEmail()` never throwing). This was a real, previously-unguarded gap: every call site
+   (`notify.ts`, `fulfillOrder.ts`, `fulfillmentNotificationRetrySweep.ts`, the admin fulfillment
+   route) sends to a customer- or staff-entered address with no environment check, and Preview now
+   has real Resend credentials configured — without this gate, submitting the live quote/contact
+   form on the Preview deployment with any email address would send that address a real email.
 
 Nothing analogous was found missing for Chit Chats or admin auth — both already fail closed
 (missing token → script refuses; missing password → login always rejects) with no fallback value
