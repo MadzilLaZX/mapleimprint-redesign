@@ -6,7 +6,7 @@ genuinely missing: a single, ordered, owner-facing action list with exact naviga
 estimates. If a section below conflicts with a more detailed doc it links to, the detailed doc
 wins — this page is a map, not a replacement.
 
-**Latest verified commit: `fe943e1`**, branch `checkout-square-payments`.
+**Latest verified commit: `ddaafc2`**, branch `checkout-square-payments`.
 
 ---
 
