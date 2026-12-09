@@ -1,5 +1,13 @@
 # Staging acceptance checklist — migrations 017–020 + dormant module activation
 
+**Status update, 2026-12-09**: items 1–13, 15, 16 below are now CONFIRMED PASS against real
+`mapleimprint-staging` (not pglite/local) — re-verified directly via `mcp__supabase__execute_sql`
+this round using synthetic `MO-TEST-%` orders, deleted after (0 rows left, confirmed). Item 17
+is last-confirmed unset via a prior round's Vercel API check, not re-verified this round (Vercel
+MCP disconnected). Items 14, 18–23 remain Manual and unverified — they need a person watching the
+real `/admin` UI and Resend's own dashboard, which this session cannot substitute for. See
+`docs/autonomous-work-checkpoint.md`'s latest round for the exact queries run.
+
 Companion to `docs/staging-migration-runbook-017-020.md` (which covers *how* to apply the
 migrations safely) — this document is the acceptance test plan for confirming the result is
 correct once applied. Written at `checkout-square-payments` HEAD `2027468`. Uses synthetic

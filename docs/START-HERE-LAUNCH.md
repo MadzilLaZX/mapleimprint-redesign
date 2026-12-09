@@ -34,14 +34,27 @@ done it) — plausibly direct owner action. See `docs/autonomous-work-checkpoint
 
 **What's genuinely still open** (owner action, not engineering):
 - `FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED`/`POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED` are already
-  `true` in Preview — confirmed, not assumed, for the outbox specifically this round.
-- The retry-sweep Cron schedule is written (`vercel.json` + `CRON_SECRET`-checking code) but
-  **not yet authenticating** — `CRON_SECRET` itself doesn't exist in the Vercel project yet. Owner
-  must create it (Preview, type Sensitive, any random value) directly in the dashboard.
+  `true` in Preview — confirmed, not assumed, for the outbox specifically.
+- **Important correction, 2026-12-09 (second round today)**: a prior round's plan to make the
+  retry-sweep Cron "work on Preview" once `CRON_SECRET` exists was based on a wrong assumption.
+  Checked directly against Vercel's own documentation this round: **Vercel's native Cron Jobs
+  (the `vercel.json` `crons` array this route uses) only ever trigger a project's Production
+  deployment — never Preview, regardless of any environment variable.** Separately, a real bug was
+  found and fixed: Vercel's actual cron invocation uses `GET`, but the route only exported `POST`
+  — even once promoted to Production, the real cron call would have gotten a 405. Both are fixed
+  in code (the route now answers both methods; `CRON_SECRET` still gates it correctly). A
+  Preview-only substitute now exists: `.github/workflows/preview-notification-retry-sweep.yml`,
+  inactive until two GitHub repo secrets are set — see the checklist below.
 - Real Resend email sending on Preview is still fail-closed by design — `RESEND_TEST_RECIPIENT_ALLOWLIST`
   has no approved address yet, and no session may invent one. Separately, Preview's
   `RESEND_API_KEY` needs reclassifying to Sensitive (or rotating) directly in the dashboard — a
-  tool-call-based fix was attempted and correctly blocked (would expose the live key value).
+  tool-call-based fix was attempted and correctly blocked both times it was tried (would expose the
+  live key value in the attempt itself).
+- The Vercel MCP connector was disconnected for this entire second round — nothing above about
+  Vercel's live configuration was re-checked today; it reflects the prior round's last confirmed
+  state. The Supabase connector this round is project-scoped to staging only (no `list_projects`
+  tool exists in it) — Production Supabase is structurally unreachable from here, not merely
+  unauthorized.
 
 ---
 
@@ -50,80 +63,99 @@ done it) — plausibly direct owner action. See `docs/autonomous-work-checkpoint
 Buckets: **(A)** Claude does automatically once access exists — no owner time beyond granting
 access. **(B)** Owner must connect an account or provide a configuration fact — Claude cannot do
 this step for you. **(C)** Requires your explicit financial or Production approval in the moment
-— never a standing "go ahead."
+— never a standing "go ahead." Nothing below asks you to paste a secret into chat.
 
-Nothing below asks you to paste a password, API key, or secret into chat. Every credential either
-goes directly into Vercel's/Supabase's/Square's/Chit Chats' own dashboard, or Claude reads its
-presence (not its value) via a connector.
+### Priority 1 — Preview email + notification retries (safe, no real customer impact)
 
-### Priority 1 — unblocks everything else
+**(B) 1. Approve a test-recipient email for Preview.**
+- Dashboard: **Vercel**. Navigation: your project → **Settings → Environment Variables → Add New**.
+- Value/decision: key `RESEND_TEST_RECIPIENT_ALLOWLIST`, value = one or more email addresses
+  *you* control, comma-separated. Environment: **Preview** only.
+- Affects: **Preview** only (Production is never gated by this).
+- Verify: submit the live Preview site's quote/contact form using exactly that address, confirm
+  you receive the email; try a different address and confirm you don't.
 
-**(B) Grant Supabase staging access to Claude's connector.** ~10 minutes.
-Exact steps (already fully written — follow these, not a re-explanation here):
-`docs/production-migration-and-launch-plan.md` §9 "Supabase access recovery." The same mechanism
-works for either project — staging (`mapleimprint-staging`, ref `yqtkfogdcozqrvqblicn`) or
-Production (`maple-imprint-catalogue`, ref `ovqkwedpwmuusnijbxro`). **Grant staging first** —
-everything in section 3 below only needs staging, and it's the lower-risk project to practice the
-access-grant flow on.
-- Navigation: Supabase dashboard → your organization → **Organization Settings → Team → Invite
-  member**. Minimum info needed: the connector's email (ask Claude, in a fresh conversation,
-  "which email is your Supabase connector using?"). Minimum role: "Developer" or equivalent — not
-  "Owner"/"Admin."
+**(B) 2. Reclassify (ideally rotate) `RESEND_API_KEY` in Preview.**
+- Dashboard: **Resend**, then **Vercel**. Resend first: **API Keys → Create API Key** (new key),
+  then **revoke the old one** once step below is done.
+- Vercel: **Settings → Environment Variables** → edit/re-add `RESEND_API_KEY` (Preview row) with
+  the new value, type **Sensitive** (not the default "Standard"/encrypted type it has today).
+- Affects: **Preview** only.
+- Verify: the Vercel env-var list shows a lock/"Sensitive" badge on `RESEND_API_KEY` with no
+  "readable secret" warning icon; Resend's dashboard shows the old key as revoked.
 
-### Priority 2 — staging activation (safe; no real customer impact, no real money)
+**(B) 3. Enable the Preview notification-retry schedule (GitHub Actions substitute).**
+Vercel's own Cron Jobs feature only ever triggers a project's **Production** deployment — never
+Preview, confirmed against Vercel's documentation, so there is no Vercel-side setting that makes
+this run automatically on Preview. `.github/workflows/preview-notification-retry-sweep.yml`
+(already committed) is a safe substitute — it changes nothing on Vercel/Production, just calls
+the Preview URL on a schedule.
+- Dashboard: **GitHub**. Navigation: this repo → **Settings → Secrets and variables → Actions →
+  New repository secret**.
+- Value/decision: add two secrets —
+  `PREVIEW_RETRY_SWEEP_URL` = the live Preview deployment's URL + `/api/admin/orders/notifications/retry-sweep`
+  (find the Preview URL in Vercel's **Deployments** tab), and
+  `CRON_SECRET` = a random string you choose (letters/numbers only, 16+ characters).
+- Then **also** add `CRON_SECRET` with that exact same value as a real Vercel environment variable
+  (Settings → Environment Variables → Add New, key `CRON_SECRET`, type Sensitive, **Preview** only)
+  so the route's own check accepts the call, then redeploy Preview once so it picks up the new var.
+- Affects: **Preview** only.
+- Verify: GitHub repo → **Actions** tab → "Preview notification retry sweep" → **Run workflow**
+  (manual trigger) → confirm a green checkmark and a 2xx logged status.
 
-**(A) Everything in section 3 below**, once Priority 1 is done. Zero owner hands-on time beyond
-watching/approving if you want to.
+### Priority 2 — remaining staging verification (safe; mostly already done)
+
+**(A) Done this round, no owner time needed**: migrations 017–020 applied and schema-verified;
+fulfillment-transition concurrency, notification-outbox claim/stale-recovery, and postage-claim
+concurrency/reconciliation all independently re-verified against real staging (see
+`docs/autonomous-work-checkpoint.md`'s latest round). **Still open, Manual, needs a person at a
+screen once Priority 1 items 1–2 above are done**: `docs/staging-acceptance-checklist.md` items
+14/18–23 (watching the real `/admin` UI + Resend's own dashboard for one real end-to-end send, and
+a regression walk-through of existing order/quote/shipping functionality).
 
 ### Priority 3 — Production prerequisites (can happen in parallel with Priority 1–2)
 
+**(B) Grant Supabase Production access.** Dashboard: **Supabase** → your organization →
+**Organization Settings → Team → Invite member**. Value: the connector's email (ask Claude, in a
+fresh conversation, "which email is your Supabase connector using?"), role **Developer**, not
+Owner/Admin. Affects: **Production**. Verify: ask Claude (new conversation) to list Supabase
+projects — should show both `mapleimprint-staging` and `maple-imprint-catalogue`. **This session's
+connector cannot do this itself** — it's scoped to staging only, structurally, not just missing a
+permission.
+
 **(B) Confirm GST/HST (and provincial PST/QST, if applicable) registration with your accountant.**
-~15 minutes (a phone call or email to your accountant, not a technical task). Needed before real
-tax can turn on; the site currently charges $0 tax on purpose until this is answered. Not a
-blocker for launching — see `docs/OWNER-GO-LIVE-ACTIONS.md` §2.
+Not a blocker — you can launch with $0 tax as a deliberate choice. Full detail:
+`docs/OWNER-GO-LIVE-ACTIONS.md` §2.
 
-**(B) Measure one real shipping box.** ~15–20 minutes with a tape measure and a kitchen scale.
-Worksheet: `docs/packaging-measurement-worksheet.md`. Not a blocker for launching — you can launch
-with free shipping as a deliberate, temporary choice.
+**(B) Measure one real shipping box.** Worksheet: `docs/packaging-measurement-worksheet.md`. Not a
+blocker — you can launch with free shipping as a deliberate choice.
 
-**(B) Confirm your Chit Chats return address matches your real shipping location.** ~5 minutes.
-Navigation: Chit Chats dashboard → **Settings → Returns**. Compare against the address Claude will
-tell you is currently hardcoded in the app (`BUSINESS.addressLine1`, etc.). If they differ, tell
-Claude which one is correct — full detail in `docs/shipping-configuration.md` §2.
+**(B) Confirm your Chit Chats return address matches your real shipping location.** Dashboard:
+**Chit Chats → Settings → Returns**. Full detail: `docs/shipping-configuration.md` §2.
 
-**(B) Confirm Square is pointed at production, not sandbox, and the webhook is live.**
-~10 minutes. Navigation: Square **Developer Dashboard → your application → Credentials** (confirm
-you're looking at the Production tab, not Sandbox) → **Webhooks** (confirm a subscription exists,
-is enabled, and its URL exactly matches `https://mapleimprint.ca/api/webhooks/square`). *(Square's
-own dashboard labels occasionally shift — if a menu name here doesn't match what you see, the
-Credentials/Webhooks sections are still both under the application's own settings area; ask
-Claude to double check the current `SQUARE_WEBHOOK_NOTIFICATION_URL` value it can see the name of,
-without the value, to cross-reference.)* Claude cannot read Square's dashboard itself — this one
-needs your confirmation either way. Full detail: `docs/production-launch-runbook.md` §1.
+**(B) Confirm Square is pointed at production, not sandbox, and the webhook is live.** Dashboard:
+**Square Developer Dashboard → your application → Credentials** (Production tab, not Sandbox) →
+**Webhooks** (subscription enabled, URL matches `https://mapleimprint.ca/api/webhooks/square`).
+Claude cannot read Square's dashboard — needs your confirmation either way. Full detail:
+`docs/production-launch-runbook.md` §1.
 
-**(B) Grant Supabase Production access**, same mechanism as Priority 1, same doc, but for
-`maple-imprint-catalogue` this time. ~10 minutes. Do this only when you're actually ready to move
-toward Production — it has no staging benefit.
+**(B) Confirm `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` exist for Production** in
+Vercel. Last confirmed missing in a prior round — **not re-checked this round** (Vercel MCP
+disconnected); treat as "requires re-verification," not a stale-but-settled fact.
 
 ### Priority 4 — Production execution (requires your real-time approval, not a standing one)
 
 **(A) Everything up through the real-payment test** in
-`docs/final-production-launch-package.md` §11 Stages 1–5, once Priority 3's prerequisites are in —
-Claude does this as a sequence of individually-approved steps, each one stoppable.
+`docs/final-production-launch-package.md` §11 Stages 1–5, once Priority 3's prerequisites are in.
 
-**(C) Approve and personally place one real, refundable test payment.** ~10 minutes of your direct
-attention at the moment Claude says everything else is ready. You place the order with a real
-card, check the charge/email/order are correct, then refund yourself via Square's dashboard. This
-is the only point before launch where real money moves — see `docs/final-production-launch-package.md`
-§11 Stage 6 and `docs/OWNER-GO-LIVE-ACTIONS.md` §6.
+**(C) Approve and personally place one real, refundable test payment.** The only point before
+launch where real money moves. `docs/final-production-launch-package.md` §11 Stage 6.
 
-**(C) Final sign-off to deploy live.** ~2 minutes — literally saying "launch it" once Stage 6
-passes. `docs/final-production-launch-package.md` §11 Stage 7.
+**(C) Final sign-off to deploy live.** Literally saying "launch it" once Stage 6 passes.
 
-**(C) If/when you want real postage purchasing** (separate from and later than the above — launch
-does not require this; you can run with manual/quote-based shipping indefinitely): explicit
-approval for a real, owner-watched first purchase against Chit Chats' live account (no sandbox
-exists to rehearse this safely). `docs/shipping-configuration.md` §11 step 7.
+**(C) If/when you want real postage purchasing** (separate, later, not required to launch):
+explicit approval for a real, owner-watched first purchase against Chit Chats' live account (no
+sandbox exists to rehearse this safely). `docs/shipping-configuration.md` §11 step 7.
 
 ---
 
@@ -146,12 +178,12 @@ across two docs. Once Priority 1 above is done, hand this exact order to Claude:
    Preview's Vercel environment (not Production). This alone makes failed-send retries possible;
    it does not yet schedule them automatically (next step).
 6. **Configure and validate notification retry scheduling.** The retry-sweep route
-   (`/api/admin/orders/notifications/retry-sweep`) exists and is tested but has **no automatic
-   trigger today** — no Vercel Cron entry, and the route itself has no `CRON_SECRET` check yet
-   (only the standard staff-cookie gate). Two real pieces of work, not config: add a `vercel.json`
-   Cron entry, and add `Authorization: Bearer $CRON_SECRET` handling to the route so Cron's
-   non-cookie requests are accepted. Validate with one manual trigger first before relying on the
-   schedule.
+   (`/api/admin/orders/notifications/retry-sweep`) is implemented, `CRON_SECRET`-gated, and
+   answers both `GET`/`POST` (code-verified this round against a real local server). **Vercel's
+   own Cron Jobs only ever trigger Production, never Preview** — confirmed against Vercel's
+   documentation — so a `vercel.json` entry alone cannot schedule this on Preview. Use the
+   `.github/workflows/preview-notification-retry-sweep.yml` substitute instead (section 2,
+   Priority 1, item 3 above) until this branch is promoted to Production.
 7. **Verify durable postage claims.** Flip `POSTAGE_PURCHASE_DURABLE_CLAIM_ENABLED=true` in Preview
    and confirm claim acquisition/release against the real migration 019 table — `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED`
    stays `false` throughout this step and beyond; this verifies the *coordination* mechanism only.
@@ -205,24 +237,20 @@ Full checklist (consolidated, one line per area, each already detailed in the do
 
 ## 5. Final deliverables
 
-1. **Exact latest commit**: `fe943e1`, branch `checkout-square-payments`.
-2. **Completed engineering work**: see `docs/autonomous-work-checkpoint.md`'s Nineteenth round
-   (most recent) for this session's specific findings; the full round-by-round history above it
-   for everything prior. Headline: 550/550 unit tests, clean `tsc`/lint/build, both Desktop Chrome
-   and Mobile Chrome Playwright projects passing, real mobile layout/accessibility bugs found and
-   fixed this round, live staging UAT suite passing end-to-end.
-3. **Remaining staging blockers**: exactly one — Supabase staging access (Priority 1 above).
-   Everything in section 3's 8-step sequence is ready to execute the moment that's granted.
-4. **Remaining Production blockers**: Supabase Production access; missing
-   `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` for Production; Square
-   production-mode/webhook confirmation; GST/HST registration answer; at least one measured
-   packaging profile (or a deliberate free-shipping decision); Chit Chats return-address
-   discrepancy resolved; DNS/domain confirmed on Production; the one real, refunded payment test;
-   your final sign-off.
+1. **Exact latest commit**: see `docs/autonomous-work-checkpoint.md`'s most recent round header —
+   this file isn't duplicated here to avoid the two going out of sync.
+2. **Completed engineering work**: see `docs/autonomous-work-checkpoint.md`'s most recent round for
+   this session's specific findings; the full round-by-round history above it for everything prior.
+3. **Remaining staging items**: Priority 1 above (test recipient, key reclassification, Preview
+   retry-sweep schedule) — all owner actions, not engineering gaps. Migrations/concurrency/outbox
+   mechanics are independently re-verified against real staging as of the latest round.
+4. **Remaining Production blockers**: Supabase Production access (structurally unreachable from
+   this session's connector); `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` for
+   Production (last confirmed missing, not re-checked this round); Square production-mode/webhook
+   confirmation; GST/HST registration answer; a measured packaging profile (or a deliberate
+   free-shipping decision); Chit Chats return-address discrepancy resolved; DNS/domain confirmed
+   on Production; the one real, refunded payment test; your final sign-off.
 5. **Owner action checklist in priority order**: section 2 above.
-6. **Estimated hands-on time per owner action**: given inline in section 2 — nothing above ~20
-   minutes individually; the full Priority 1–3 list is roughly **1–1.5 hours of your actual time**
-   spread across a few dashboards and one phone call to your accountant, not one sitting.
-7. **Exact next action to unblock the project**: grant Claude's Supabase connector access to the
-   `mapleimprint-staging` project (section 2, Priority 1). Nothing else below that can start until
-   this one step happens.
+6. **Exact next action**: Priority 1, item 1 (approve a Preview test-recipient email) — it's the
+   cheapest of the three and unblocks real end-to-end verification of the already-implemented
+   notification system.

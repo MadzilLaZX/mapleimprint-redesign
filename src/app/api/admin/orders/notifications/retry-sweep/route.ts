@@ -14,9 +14,15 @@ import { isValidCronAuthHeader } from "@/lib/admin/cronAuth";
  * (session cookie, via proxy.ts) or by Vercel Cron (Authorization: Bearer $CRON_SECRET, also
  * via proxy.ts's CRON_PATHS bypass). The check below is defense-in-depth only -- proxy.ts is
  * the primary gate. Requires FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED=true and migration 018.
- * Schedule: vercel.json cron at "0 * * * *" (hourly).
+ * Schedule: vercel.json cron at "0 * * * *" (hourly) -- GET only, confirmed against Vercel's own
+ * docs (vercel.com/docs/schedules/cron-jobs/manage-cron-jobs: every secured-cron example handler
+ * is `export function GET`). CORRECTED 2026-12-09: this route previously only exported POST --
+ * Vercel's real cron invocation would have 405'd against it even once deployed to Production.
+ * POST is kept as a second export for manual/scripted staff triggers (session cookie), which this
+ * route has always also supported and which nothing currently calling it would break by also
+ * accepting GET.
  */
-export async function POST(request: Request) {
+async function handleRetrySweep(request: Request) {
   // Defense-in-depth: if an Authorization header is present but doesn't match CRON_SECRET,
   // reject immediately. Requests without an Authorization header arrived via the session-cookie
   // path in proxy.ts (already validated there). isValidCronAuthHeader returns false when
@@ -51,3 +57,6 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ ok: true, ...result });
 }
+
+export const GET = handleRetrySweep;
+export const POST = handleRetrySweep;

@@ -1154,6 +1154,68 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Twenty-first round (same session, new mission): Cron reality check, remaining staging checklist items, one self-caught near-miss
+
+**Vercel MCP disconnected this round** (386 tools gone); a NEW, project-scoped Supabase connector
+(`mcp__supabase__*`, no `project_id` param — confirmed it has no `list_projects` tool at all) was
+available instead, scoped to staging only.
+
+114. **Corrected a real, previously-unverified assumption**: every prior round that built the
+    retry-sweep Cron (`vercel.json` + `CRON_SECRET` checks) assumed, without checking, that it
+    would eventually work once the secret existed. Checked Vercel's own documentation directly
+    (`WebFetch`) this round: Cron Jobs trigger ONLY a project's Production deployment, never
+    Preview — "Troubleshooting cron jobs" states this in exactly those words. No config fixes
+    this; it's a platform limitation. Separately found and fixed a real, compounding bug: every
+    Vercel-documented secured-cron handler uses `GET`, but this route only ever exported `POST` —
+    the real Cron invocation would have 405'd even once promoted to Production. Fixed both the
+    route (now exports `GET` and `POST`) and `proxy.ts`'s cron-path bypass (now accepts either
+    method). Verified end-to-end against a real local `next dev` server: no-auth/wrong-bearer
+    → 401; correct bearer on GET and POST → passes the gate; an unrelated admin route and the
+    `/admin` page are unaffected. [LOCAL, real HTTP]
+115. **Built the Preview-only substitute this finding makes necessary**:
+    `.github/workflows/preview-notification-retry-sweep.yml` — an external scheduler calling the
+    live Preview URL with the same `CRON_SECRET` bearer convention the route already checks.
+    Fails closed with a clear error if either required repo secret (`PREVIEW_RETRY_SWEEP_URL`,
+    `CRON_SECRET`) is unset; never guesses the Preview URL or invents a secret value. Inactive
+    until the owner adds both secrets in GitHub.
+116. **Six staging-acceptance-checklist items upgraded from pglite-only to REAL-DB-DIRECT against
+    actual `mapleimprint-staging`**: genuinely concurrent (parallel tool calls) fulfillment
+    transitions (exactly one `transitioned=true`); notification-outbox stale-claim recovery
+    (claim → back-dated past the 60s lease → successful reclaim → original claimant's late
+    markSent correctly rejected by token mismatch → new claimant's markSent succeeds);
+    postage-claim concurrency (exactly one of two parallel claims wins) and
+    `RECONCILIATION_REQUIRED` correctly blocking both plain and stale-reclaim attempts until
+    `resolveReconciliation` clears it. Synthetic order + shipping quote deleted after, confirmed
+    0 rows left via a dedicated count query.
+117. **New Supabase lint findings surfaced** (`get_issues`, run with broader severity/type than
+    any prior round's `health`-only check): `public.rls_auto_enable()`, a Supabase-platform
+    event-trigger function NOT in this project's own migrations, has `EXECUTE` granted to
+    `anon`/`authenticated`. Investigated before deciding not to touch it: zero arguments, and its
+    body's call to `pg_event_trigger_ddl_commands()` hard-errors outside a real trigger-firing
+    context, so direct invocation cannot be made to do anything beyond erroring. Disclosed, not
+    fixed — it's Supabase's own object, not this engagement's code. Also surfaced 12
+    RLS-performance warnings and 8 "multiple permissive policies" warnings on Studio tables
+    (pre-existing, non-blocking, out of this round's scope to chase) and confirmed
+    `rls_enabled_no_policy` on 9 payment-adjacent tables is the correct, documented deny-all
+    design, not a gap.
+118. **Self-caught and disclosed a near-miss**: a local verification step appended a throwaway
+    test value to `.env.local` with `>>`, which merged onto the real `SUPABASE_SERVICE_ROLE_KEY`
+    value because the file had no trailing newline — corrupting it. Caught immediately from the
+    next command's own output (not assumed fine), fixed by inserting a newline before the exact
+    known-literal suffix via `sed` (never printing the real key to do the fix), confirmed via a
+    redacted `tail` check and a clean local dev-server boot afterward. `.env.local` is gitignored
+    and local-only — no commit, no remote exposure. Recorded here rather than omitted.
+119. **Rewrote `docs/START-HERE-LAUNCH.md`'s owner checklist** into one concise, current,
+    prioritized list with exact dashboard/navigation/value/Preview-or-Production/verification per
+    item, replacing several rounds' worth of accumulated, partly-stale text in that section.
+120. **Full regression**: see this round's own commit for the exact test/tsc/lint/build numbers —
+    kept current with the retry-sweep route/proxy.ts changes.
+
+**Resend security (mission section 2), reported honestly**: no Resend or Vercel API access
+existed this round to rotate or reclassify `RESEND_API_KEY`, or to re-check `RESEND_FROM_EMAIL`'s
+live value — both remain exactly as the prior round left them (fixed from-email; readable-secret
+classification still open, owner action). DNS re-confirmed the sending domain is still valid.
+
 ## Next recommended action (revised, round 20)
 
 Staging activation (section 3 of `docs/START-HERE-LAUNCH.md`) is now substantively DONE, not

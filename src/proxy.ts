@@ -10,15 +10,17 @@ import { isValidCronAuthHeader } from "@/lib/admin/cronAuth";
 const PUBLIC_ADMIN_PATHS = new Set(["/admin/login", "/api/admin/login"]);
 
 // Paths that Vercel Cron may call directly (no session cookie). Cron requests carry
-// `Authorization: Bearer $CRON_SECRET` instead. Only POST routes listed here accept that header;
-// staff-cookie auth remains available on the same paths for manual triggers.
+// `Authorization: Bearer $CRON_SECRET` instead. Both GET (what Vercel's real cron invocation
+// sends -- confirmed against Vercel's own docs, CORRECTED 2026-12-09 from a GET-less check that
+// would have rejected every real cron call) and POST (manual/scripted staff triggers) are
+// accepted on these paths; staff-cookie auth remains available too for manual triggers.
 const CRON_PATHS = new Set(["/api/admin/orders/notifications/retry-sweep"]);
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (PUBLIC_ADMIN_PATHS.has(pathname)) return NextResponse.next();
 
-  if (request.method === "POST" && CRON_PATHS.has(pathname)) {
+  if ((request.method === "GET" || request.method === "POST") && CRON_PATHS.has(pathname)) {
     if (isValidCronAuthHeader(request.headers.get("authorization"), process.env.CRON_SECRET)) {
       return NextResponse.next();
     }
