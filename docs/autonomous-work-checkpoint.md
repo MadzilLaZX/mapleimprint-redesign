@@ -1154,6 +1154,30 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Twenty-fourth round (same session): one-page owner guide added; GitHub secret access re-checked once, still unavailable
+
+Directive asked to re-check GitHub CLI/MCP access once (not repeatedly), investigate any new safe
+Preview checks, and produce a single consolidated owner activation guide. Did not restart any
+engineering cycle or re-audit — explicitly out of scope per the directive itself.
+
+129. **Re-checked GitHub access exactly once**: `gh auth status` still shows no authenticated
+    host; no `GITHUB_TOKEN`/`GH_TOKEN`; `ToolSearch` for a GitHub secret-management MCP tool
+    returned no match. Confirmed genuinely unavailable, not retried further.
+130. **One new, safe, no-owner-involvement Preview check run**: structurally validated
+    `.github/workflows/preview-notification-retry-sweep.yml` (no tab characters, correct
+    `schedule`/`cron`, `workflow_dispatch`, and `jobs.sweep` keys present) — the one piece of that
+    file not previously checked (its auth logic was verified live last round; its YAML shape
+    hadn't been).
+131. **Supabase Production access re-confirmed not granted** (one check, as instructed, not a
+    retry loop) — `list_projects` still returns only `mapleimprint-staging`.
+132. **Added `docs/START-HERE-LAUNCH.md` §0** — a single consolidated table (9 rows: GitHub
+    secret, Preview test email, Resend key rotation, Supabase Production access, GST/HST,
+    shipping/packaging, Square Production, DNS, final payment+launch) with dashboard/setting/
+    scope/required-before-launch/verification per row, written for a non-technical reader. The
+    detailed prose sections below it are unchanged — this is a navigational front door, not a
+    replacement.
+133. No code changed this round. Documentation-only.
+
 ## Twenty-third round (same session, master mega-mission): confirmed zero drift, GitHub secret sync genuinely blocked by tooling
 
 A much larger mega-directive arrived (20 sections covering every area this engagement has already

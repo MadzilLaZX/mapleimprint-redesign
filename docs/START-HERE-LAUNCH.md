@@ -6,7 +6,27 @@ genuinely missing: a single, ordered, owner-facing action list with exact naviga
 estimates. If a section below conflicts with a more detailed doc it links to, the detailed doc
 wins — this page is a map, not a replacement.
 
-**Latest verified commit: `5e31388`**, branch `checkout-square-payments`.
+**Latest verified commit: `a4cfced`**, branch `checkout-square-payments`.
+
+---
+
+## 0. One-page owner activation guide
+
+Everything below in one table — no code, no technical knowledge needed. "Scope" says whether it
+touches the test site (Preview) or the real live site (Production). "Required before launch?"
+marks the items you cannot skip. Full detail/context for each is in the numbered sections below.
+
+| # | What to do | Dashboard | Exact setting | Scope | Required before launch? | How to verify it worked |
+|---|---|---|---|---|---|---|
+| 1 | Close the shared Cron secret gap | GitHub, then Vercel | GitHub: repo → **Settings → Secrets and variables → Actions** → add `CRON_SECRET` and `PREVIEW_RETRY_SWEEP_URL`. Vercel: **Settings → Environment Variables** → set `CRON_SECRET` (Preview, type Sensitive) to the *same* value as GitHub's. (Ask Claude to generate the shared value and tell you it once, or pick your own.) | Preview | No — launch doesn't need this, but real notification retries won't run automatically until it's done | GitHub repo → **Actions** tab → "Preview notification retry sweep" → **Run workflow** → green checkmark |
+| 2 | Approve a test email for Preview | Vercel | **Settings → Environment Variables → Add New** → key `RESEND_TEST_RECIPIENT_ALLOWLIST`, value = an email address you control | Preview | No | Submit the Preview site's quote form with that exact email; confirm you receive it |
+| 3 | Rotate the Preview Resend API key | Resend, then Vercel | Resend: **API Keys → Create API Key**. Vercel: **Settings → Environment Variables** → replace `RESEND_API_KEY` (Preview) with the new value, type **Sensitive**. Then revoke the old key in Resend. | Preview | No, but recommended soon (the old key was briefly stored insecurely) | Vercel shows a "Sensitive" lock icon with no warning on `RESEND_API_KEY` |
+| 4 | Grant Supabase Production access | Supabase | **Organization Settings → Team → Invite member** → the connector's email (ask Claude), role **Developer** | Production | **Yes** | Ask Claude (new conversation) to list Supabase projects — should show both staging and `maple-imprint-catalogue` |
+| 5 | Decide GST/HST registration | Your accountant | Ask: "Are we registered to collect GST/HST? QST if selling to Quebec?" Tell Claude the answer. | Production | No — can launch with $0 tax deliberately | N/A — informational |
+| 6 | Measure a shipping box + confirm Chit Chats return address | Tape measure/scale, then Chit Chats dashboard | Measure one real box (worksheet: `docs/packaging-measurement-worksheet.md`); Chit Chats → **Settings → Returns** | Production | No — can launch with free shipping | Tell Claude the measurements; confirm the return address matches your real location |
+| 7 | Confirm Square Production mode + webhook | Square Developer Dashboard | **Credentials** (Production tab, not Sandbox) → **Webhooks** (enabled, URL = `https://mapleimprint.ca/api/webhooks/square`) | Production | **Yes** | Tell Claude you've confirmed — it cannot read Square's dashboard itself |
+| 8 | Confirm DNS/domain | Your domain registrar + Vercel | Confirm `mapleimprint.ca` points at the Vercel project's Production target | Production | **Yes** | Vercel **Settings → Domains** shows it attached and verified |
+| 9 | Approve the one real test payment + final launch sign-off | In person, when Claude says everything else is ready | Place one small real order, verify it, refund via Square's dashboard; then say "launch it" | Production | **Yes** | The only point before launch where real money moves — see `docs/final-production-launch-package.md` §11 Stage 6–7 |
 
 ---
 
