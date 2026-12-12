@@ -1154,6 +1154,43 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Twenty-third round (same session, master mega-mission): confirmed zero drift, GitHub secret sync genuinely blocked by tooling
+
+A much larger mega-directive arrived (20 sections covering every area this engagement has already
+exhaustively audited across 22 prior rounds), with fresh explicit authorization to replace the
+Preview `CRON_SECRET` and sync it to a GitHub Actions secret. Per this file's own established
+convention and the directive's own explicit instructions ("do not rerun an expensive audit unless
+something has materially changed," "do not keep producing repetitive audits"), did NOT re-run the
+Storefront/Studio/Cart/Quotes/Fulfillment/Chit Chats/Square/Security/Accessibility/Vercel sections
+— confirmed first that HEAD (`4c1ea24`) exactly matches the directive's own "latest reported
+commit," meaning zero code has changed since those were last verified, so their prior PASS
+evidence remains valid without re-deriving it.
+
+124. **Priority 1 (shared CRON_SECRET) investigated, correctly NOT executed**: `gh auth status`
+    confirms no GitHub CLI authentication exists in this environment (no `GITHUB_TOKEN`/`GH_TOKEN`
+    either), and no GitHub MCP connector is available this session. There is no mechanism
+    available to set a GitHub Actions secret. Per the directive's own explicit fallback ("If both
+    secret stores cannot be updated securely, do not partially rotate the existing Vercel secret.
+    Instead, document the exact owner action and continue with other work"), left Vercel's
+    existing `CRON_SECRET` untouched rather than rotating one side and stranding the other.
+    `docs/START-HERE-LAUNCH.md`'s existing guidance (written round 22) already correctly covers
+    the two ways to close this gap and needed no changes.
+125. **Priorities 2–3 re-verified live, zero drift found**: Vercel's Preview env vars
+    (`RESEND_FROM_EMAIL`, `RESEND_API_KEY`, `RESEND_TEST_RECIPIENT_ALLOWLIST`,
+    `FULFILLMENT_NOTIFICATION_OUTBOX_ENABLED`) exactly match round 22's last-known state (checked
+    moments earlier in this same session, not re-fetched redundantly). `mapleimprint-staging` is
+    still `ACTIVE_HEALTHY` with zero health lints; `list_migrations` still shows 017–020 present;
+    `list_projects` still returns only the staging project (Production Supabase access remains
+    ungranted, confirmed again rather than assumed).
+126. **Two explicitly-named safety invariants spot-checked in code** (not re-tested, since nothing
+    changed): `FREE_SHIPPING_THRESHOLD_CENTS = 30000` (CAD $300.00, inclusive `>=`) in both
+    `canadaPostShippingProvider.ts` and `chitChatsShippingProvider.ts`; `isChitChatsPostagePurchaseEnabled()`
+    still strictly compares `=== "true"`, defaulting closed.
+127. **Full regression re-run for a dated, current result** (not relying on historical evidence,
+    per the directive's own instruction to distinguish the two): 564/564 unit tests, clean `tsc`,
+    clean lint (0 errors, 32 pre-existing warnings), clean production build.
+128. No code changed this round. Documentation-only update.
+
 ## Twenty-second round (same session, verbatim-repeated directive): generated and set `CRON_SECRET`
 
 The exact same mega-directive arrived again with Vercel MCP now reconnected. Per this file's own
