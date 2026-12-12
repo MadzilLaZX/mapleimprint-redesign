@@ -1154,6 +1154,27 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Twenty-second round (same session, verbatim-repeated directive): generated and set `CRON_SECRET`
+
+The exact same mega-directive arrived again with Vercel MCP now reconnected. Per this file's own
+repeated-directive convention, did not re-run the already-completed mission — asked the user how
+far to use the newly-restored Vercel access (since several round-21 items were "owner action"
+purely for lack of tool access, not because they needed owner judgment), given auto mode had been
+exited. User chose: generate and set `CRON_SECRET` now.
+
+121. **Confirmed via Vercel's live env-var listing** that round 21's fixes held (`RESEND_FROM_EMAIL`
+    still correct, `RESEND_API_KEY` still unchanged/readable as expected, `CRON_SECRET` still
+    absent) before changing anything.
+122. **Generated a fresh `CRON_SECRET`** (`crypto.randomBytes(32)`) and set it directly in Vercel's
+    Preview environment as a Sensitive (write-only) variable — the value was never displayed, not
+    even to this session after creation. **Found and disclosed a real limitation this surfaced**:
+    a self-generated-and-hidden secret satisfies Vercel's own native Cron requirement (relevant
+    once/if this branch promotes to Production) but cannot, by itself, activate round 21's GitHub
+    Actions Preview substitute — that mechanism needs ONE value known on both the Vercel side and
+    the GitHub side, and nobody (including Claude) now knows what was generated. Documented two
+    ways to finish that step in `docs/START-HERE-LAUNCH.md` rather than leaving the gap implicit.
+123. No code changed this round — documentation-only update plus one Vercel configuration change.
+
 ## Twenty-first round (same session, new mission): Cron reality check, remaining staging checklist items, one self-caught near-miss
 
 **Vercel MCP disconnected this round** (386 tools gone); a NEW, project-scoped Supabase connector

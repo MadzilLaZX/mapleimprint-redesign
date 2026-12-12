@@ -90,15 +90,29 @@ Preview, confirmed against Vercel's documentation, so there is no Vercel-side se
 this run automatically on Preview. `.github/workflows/preview-notification-retry-sweep.yml`
 (already committed) is a safe substitute — it changes nothing on Vercel/Production, just calls
 the Preview URL on a schedule.
+
+**Status, 2026-12-09**: a `CRON_SECRET` already exists in Vercel's Preview environment — Claude
+generated it with a cryptographic random generator and set it directly as a Sensitive variable,
+*without ever displaying the value* (not even to itself — Vercel stores Sensitive variables
+write-only). This satisfies Vercel's own requirement for whenever its native Cron eventually
+reaches Production, but **it does not, by itself, activate the GitHub Actions substitute** — that
+needs one value known on *both* the Vercel side and the GitHub side, and nobody currently knows
+what Claude generated. To finish this step, pick one:
+- **(a) Ask Claude to generate a value and tell you it this time** — reasonable, since this is a
+  fresh, purpose-built shared secret with no prior exposure, not an existing credential being
+  re-displayed. Claude will overwrite the current Vercel value with the new one and give it to you
+  once, then you paste that same value into GitHub (see below).
+- **(b) Choose your own value and set it in both places yourself** — a random string you pick
+  (letters/numbers only, 16+ characters), pasted into both Vercel (overwriting the current
+  Sensitive value) and GitHub (below).
+
+Either way, once a value is known on both sides:
 - Dashboard: **GitHub**. Navigation: this repo → **Settings → Secrets and variables → Actions →
   New repository secret**.
-- Value/decision: add two secrets —
-  `PREVIEW_RETRY_SWEEP_URL` = the live Preview deployment's URL + `/api/admin/orders/notifications/retry-sweep`
-  (find the Preview URL in Vercel's **Deployments** tab), and
-  `CRON_SECRET` = a random string you choose (letters/numbers only, 16+ characters).
-- Then **also** add `CRON_SECRET` with that exact same value as a real Vercel environment variable
-  (Settings → Environment Variables → Add New, key `CRON_SECRET`, type Sensitive, **Preview** only)
-  so the route's own check accepts the call, then redeploy Preview once so it picks up the new var.
+- Add two secrets — `PREVIEW_RETRY_SWEEP_URL` = the live Preview deployment's URL +
+  `/api/admin/orders/notifications/retry-sweep` (find the Preview URL in Vercel's **Deployments**
+  tab), and `CRON_SECRET` = the shared value from (a) or (b) above.
+- If you changed the Vercel-side value, redeploy Preview once so it picks up the new var.
 - Affects: **Preview** only.
 - Verify: GitHub repo → **Actions** tab → "Preview notification retry sweep" → **Run workflow**
   (manual trigger) → confirm a green checkmark and a 2xx logged status.
