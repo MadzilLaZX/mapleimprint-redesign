@@ -1154,6 +1154,37 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Twenty-sixth round (same session): closed the retry-budget bug; staged PR #2 for controlled activation
+
+140. **Fixed a real bug, not just disclosed it this time**: round 25 found that a Preview-blocked
+    recipient (no approved `RESEND_TEST_RECIPIENT_ALLOWLIST` entry) consumed the same
+    `MAX_NOTIFICATION_RETRY_ATTEMPTS` budget as a genuine Resend failure, so a legitimate
+    notification could permanently give up before an approved recipient ever got configured.
+    Fixed in `fulfillmentNotificationRetrySweep.ts`: the sweep now checks
+    `isRecipientApprovedForEnvironment()` (the same guard `sendEmail()` itself uses) BEFORE marking
+    an attempt, reporting a policy block as a new, separate `blockedByPolicy` count that never
+    touches the real retry budget. Zero behavior change in Production (the guard is a no-op
+    there). 5 new tests + 4 existing result assertions updated for the new field. 569/569 unit
+    tests, clean `tsc`/lint/build.
+141. **Staged PR #2 for a controlled activation sequence**, per this round's explicit request: the
+    `schedule:` trigger is now commented out, leaving only `workflow_dispatch` active, so merging
+    unlocks a supervised manual test run first (the Actions "Run workflow" button only appears
+    once the file is on the default branch, confirmed against GitHub's docs in round 25) rather
+    than committing to an unattended hourly run before the first real authenticated call has ever
+    been observed. Re-enabling the schedule is documented in the file itself as a deliberate,
+    separate one-line follow-up.
+142. **GitHub access re-checked once more, still unavailable** — no `gh` auth, no token, no
+    GitHub-secret-management MCP tool. Cannot check `PREVIEW_RETRY_SWEEP_URL`'s actual configured
+    value, cannot trigger `workflow_dispatch`, cannot merge the PR (also explicitly not authorized
+    to). Both branch pushes this round used plain `git push`, which has separate, working
+    credentials from `gh`.
+143. **Phase 3 (full launch-checklist review) deliberately NOT re-run**: no application code
+    changed this round outside the one retry-sweep fix above, which touches none of
+    Storefront/Studio/Cart/Quotes/Square/Chit-Chats/security/accessibility/SEO. Per this round's
+    own explicit "do not repeat previously verified tests without a meaningful reason" and this
+    file's established convention, their existing `technical-release-certificate.md` rows stand
+    unchanged, not re-asserted as freshly checked.
+
 ## Twenty-fifth round (same session): PR #2 prepared, pushed, and independently verified; one critical platform-sequencing finding
 
 Two linked turns: first prepared and pushed the workflow-only branch (owner then opened PR #2
