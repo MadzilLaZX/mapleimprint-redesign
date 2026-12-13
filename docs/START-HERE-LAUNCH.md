@@ -6,7 +6,8 @@ genuinely missing: a single, ordered, owner-facing action list with exact naviga
 estimates. If a section below conflicts with a more detailed doc it links to, the detailed doc
 wins — this page is a map, not a replacement.
 
-**Latest verified commit: `a4cfced`**, branch `checkout-square-payments`.
+**Latest verified commit: `b854e29`** (`checkout-square-payments`); default branch `master` is at
+`dc258fc` (the Preview retry-sweep GitHub Actions workflow, now with its hourly schedule active).
 
 ---
 
@@ -18,7 +19,7 @@ marks the items you cannot skip. Full detail/context for each is in the numbered
 
 | # | What to do | Dashboard | Exact setting | Scope | Required before launch? | How to verify it worked |
 |---|---|---|---|---|---|---|
-| 1 | Close the shared Cron secret gap | GitHub, then Vercel | GitHub: repo → **Settings → Secrets and variables → Actions** → add `CRON_SECRET` and `PREVIEW_RETRY_SWEEP_URL`. Vercel: **Settings → Environment Variables** → set `CRON_SECRET` (Preview, type Sensitive) to the *same* value as GitHub's. (Ask Claude to generate the shared value and tell you it once, or pick your own.) | Preview | No — launch doesn't need this, but real notification retries won't run automatically until it's done | GitHub repo → **Actions** tab → "Preview notification retry sweep" → **Run workflow** → green checkmark |
+| ~~1~~ | ~~Close the shared Cron secret gap~~ **DONE** | — | Both GitHub repo secrets configured; manual test run passed (green check, ~8s); hourly schedule enabled (PR #3, merged). Live on `master` as of `dc258fc`. | Preview | No | Already verified — Actions tab shows the schedule active |
 | 2 | Approve a test email for Preview | Vercel | **Settings → Environment Variables → Add New** → key `RESEND_TEST_RECIPIENT_ALLOWLIST`, value = an email address you control | Preview | No | Submit the Preview site's quote form with that exact email; confirm you receive it |
 | 3 | Rotate the Preview Resend API key | Resend, then Vercel | Resend: **API Keys → Create API Key**. Vercel: **Settings → Environment Variables** → replace `RESEND_API_KEY` (Preview) with the new value, type **Sensitive**. Then revoke the old key in Resend. | Preview | No, but recommended soon (the old key was briefly stored insecurely) | Vercel shows a "Sensitive" lock icon with no warning on `RESEND_API_KEY` |
 | 4 | Grant Supabase Production access | Supabase | **Organization Settings → Team → Invite member** → the connector's email (ask Claude), role **Developer** | Production | **Yes** | Ask Claude (new conversation) to list Supabase projects — should show both staging and `maple-imprint-catalogue` |

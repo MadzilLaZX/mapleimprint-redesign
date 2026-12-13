@@ -1154,6 +1154,27 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Twenty-eighth round (same session): hourly scheduler confirmed live; verified no regression
+
+PR #3 (enabling the hourly schedule) merged as `dc258fc`. Re-verified rather than assumed:
+
+144. **Confirmed the hourly `schedule:` is active on `master`** (direct `git show` of the merged
+    file, not trusted from the PR description alone).
+145. **Could not independently confirm the first scheduled run's HTTP status** — no GitHub API/CLI
+    access to read Actions logs, and Vercel's own runtime logs show nothing for the window, which
+    is architecturally expected (the route logs nothing on a clean success OR a plain auth
+    mismatch — only genuine exceptions reach `console.error`). Checked Vercel error/fatal logs
+    and Supabase health explicitly: zero errors, staging still healthy. Absence of evidence here
+    is consistent with success, not proof of it — stated plainly rather than claimed as confirmed.
+146. **Re-confirmed the stable Preview URL live-reachable** and the recipient guard still
+    fail-closed (`RESEND_TEST_RECIPIENT_ALLOWLIST` absent) and **zero pending notifications** in
+    staging — the schedule is currently a safe no-op regardless of its own correctness.
+147. **Full regression re-run, zero code changed**: 569/569 unit tests, same as last round —
+    confirms nothing regressed from the workflow-only merge.
+148. No new independently-actionable engineering work identified this round — every outstanding
+    item remains owner-gated (Resend key rotation, Supabase Production access, standard
+    Production prerequisites), unchanged from the last several rounds.
+
 ## Twenty-sixth round (same session): closed the retry-budget bug; staged PR #2 for controlled activation
 
 140. **Fixed a real bug, not just disclosed it this time**: round 25 found that a Preview-blocked
