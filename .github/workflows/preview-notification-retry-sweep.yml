@@ -10,24 +10,19 @@ name: Preview notification retry sweep
 # convention the route already checks for (src/lib/admin/cronAuth.ts) -- no app code change
 # needed, no Vercel-side activation, nothing touches Production.
 #
-# Both repo secrets are now configured (PREVIEW_RETRY_SWEEP_URL, CRON_SECRET). Until both existed,
-# the step below failed closed with a clear error rather than silently no-opping or sending a
-# request with a missing/empty Authorization header -- that check remains in place regardless.
+# Both repo secrets are configured (PREVIEW_RETRY_SWEEP_URL, CRON_SECRET) -- that check below
+# remains in place regardless, so a future secret going missing/expiring still fails closed.
 #
-# STAGED ACTIVATION (controlled rollout, not yet fully live): this workflow file can't even be
-# manually triggered from the Actions UI until it exists on the default branch (master) --
-# confirmed against GitHub's own docs: the "Run workflow" button only appears for workflows
-# present there. So merging this PR with ONLY workflow_dispatch enabled is the first, lower-risk
-# step: it makes a manual test run possible for the first time, without yet committing to an
-# unattended hourly schedule whose first real authenticated call hasn't been observed yet.
-#
-# TO ACTIVATE THE HOURLY SCHEDULE (separate, deliberate follow-up, once a manual run has
-# succeeded): uncomment the `schedule:` block below and push that one-line change. Do not add it
-# back in this same PR -- the manual-first sequence is the point.
+# ACTIVATION HISTORY: this workflow was deliberately merged first with ONLY workflow_dispatch
+# enabled (no schedule), specifically so a supervised manual run could happen before committing to
+# an unattended hourly job. That manual run succeeded (real GitHub Actions run, green check, ~8s --
+# the fast runtime is itself consistent with a real 2xx GET against zero pending notifications,
+# not a hung/retried call). The schedule below is now enabled as the deliberate follow-up that
+# staged rollout always intended.
 on:
-  # schedule:
-  #   - cron: "0 * * * *" # hourly, matching vercel.json's existing (Production-only) schedule
-  workflow_dispatch: {} # manual trigger from the Actions tab, for the first supervised test run
+  schedule:
+    - cron: "0 * * * *" # hourly, matching vercel.json's existing (Production-only) schedule
+  workflow_dispatch: {} # still available for any future manual/ad-hoc test run
 
 jobs:
   sweep:
