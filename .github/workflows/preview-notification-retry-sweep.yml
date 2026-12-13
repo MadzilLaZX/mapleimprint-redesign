@@ -1,0 +1,45 @@
+name: Preview notification retry sweep
+
+# Vercel's native Cron Jobs (vercel.json's `crons` array, used for this same route) run ONLY
+# against a project's Production deployment -- confirmed against Vercel's own docs
+# (vercel.com/docs/schedules/cron-jobs/manage-cron-jobs, "Troubleshooting cron jobs" table: "The
+# job doesn't run on a preview deployment | Cron jobs run only on production deployments"). This
+# project has not deployed to Production yet, so that mechanism cannot trigger anything today.
+# This workflow is a Preview-only substitute: an external scheduler that calls the retry-sweep
+# route on the live Preview deployment directly, using the exact same CRON_SECRET bearer-token
+# convention the route already checks for (src/lib/admin/cronAuth.ts) -- no app code change
+# needed, no Vercel-side activation, nothing touches Production.
+#
+# INACTIVE until both repo secrets below are set (Settings -> Secrets and variables -> Actions):
+#   PREVIEW_RETRY_SWEEP_URL  -- the full URL of the retry-sweep route on the live Preview
+#                               deployment, e.g. https://<preview-alias>.vercel.app/api/admin/orders/notifications/retry-sweep
+#   CRON_SECRET              -- must exactly match the CRON_SECRET value set for Preview in
+#                               Vercel's own project environment variables (Settings -> Environment
+#                               Variables), so the route's existing auth check accepts the call.
+# Until both exist, the step below fails closed with a clear error -- it never silently no-ops
+# and never sends a request with a missing/empty Authorization header.
+on:
+  schedule:
+    - cron: "0 * * * *" # hourly, matching vercel.json's existing (Production-only) schedule
+  workflow_dispatch: {} # allows a manual run from the Actions tab for testing
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the Preview retry-sweep endpoint
+        run: |
+          if [ -z "${PREVIEW_URL:-}" ] || [ -z "${SECRET:-}" ]; then
+            echo "::error::PREVIEW_RETRY_SWEEP_URL and/or CRON_SECRET repo secrets are not set -- see this file's own header comment. Refusing to call anything."
+            exit 1
+          fi
+          status=$(curl -s -o /tmp/body.json -w "%{http_code}" -X GET "$PREVIEW_URL" -H "Authorization: Bearer $SECRET")
+          echo "HTTP status: $status"
+          cat /tmp/body.json
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Retry sweep call failed with status $status"
+            exit 1
+          fi
+        env:
+          PREVIEW_URL: ${{ secrets.PREVIEW_RETRY_SWEEP_URL }}
+          SECRET: ${{ secrets.CRON_SECRET }}
