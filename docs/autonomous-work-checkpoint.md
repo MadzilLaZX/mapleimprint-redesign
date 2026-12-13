@@ -1154,6 +1154,56 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Twenty-fifth round (same session): PR #2 prepared, pushed, and independently verified; one critical platform-sequencing finding
+
+Two linked turns: first prepared and pushed the workflow-only branch (owner then opened PR #2
+from it on GitHub directly, since this session has no GitHub API/CLI access to open PRs itself);
+second turn independently verified PR #2 and audited the route it activates.
+
+134. **PR #2 content verified from two independent sources**: local `git diff origin/master
+    ci/preview-retry-sweep-workflow` (1 file, 45 insertions, 0 deletions) and GitHub's own public
+    PR "Files changed" page fetched directly (confirms the same: `.github/workflows/preview-notification-retry-sweep.yml`,
+    Added, nothing else).
+135. **Stable Preview alias live-tested from the real internet** (not just read from Vercel's API):
+    `curl` to `https://mapleimprint-redesign-git-che-6fee5a-zaberali855-2993s-projects.vercel.app/`
+    returns 200; the retry-sweep route on that same host correctly 401s with no `Authorization`
+    header and with a wrong bearer value — exactly what GitHub Actions' runner would see. Also
+    confirmed via `get_project` that Vercel Deployment Protection (password/SSO/trusted IPs) is
+    disabled project-wide, so no Vercel bypass token is needed for the workflow to reach it.
+136. **Critical finding: secret-matching cannot be tested before merging PR #2, as a direct
+    consequence of the same GitHub platform behavior found two rounds ago.** `workflow_dispatch`'s
+    "Run workflow" UI button only appears once the workflow file exists on the default branch —
+    confirmed earlier via GitHub's own docs, re-applied here to a new conclusion: there is no way,
+    via the UI, to manually trigger this workflow (and therefore no way to observe whether
+    `CRON_SECRET` matches between GitHub and Vercel) until AFTER this PR is merged. This reframes
+    the task's implicit assumption — testing the shared secret isn't something being skipped, it's
+    something the platform makes impossible pre-merge. First real test must happen post-merge, via
+    one manual `workflow_dispatch` run, checked by whoever has GitHub UI access (this session still
+    doesn't).
+137. **Audited the exact DB mutations a real sweep run would perform**, reading
+    `fulfillmentNotificationRetrySweep.ts`/`fulfillmentNotificationOutbox.ts` directly rather than
+    from memory: per eligible pending event, `notificationAttempts` increments permanently (even on
+    a failed/blocked send — this is the one effect that doesn't revert), a claim is acquired then
+    released back to null on a failed send (net no change), `notifiedAt` is only ever set on a
+    confirmed real send. **Flagged a real standing design risk, not touched this round**: since the
+    recipient guard currently blocks ALL sends in Preview, any genuinely-pending real event would
+    silently exhaust its 5-attempt budget (`MAX_NOTIFICATION_RETRY_ATTEMPTS`) across 5 scheduled
+    runs and be permanently abandoned (`gaveUp`) before an approved recipient ever gets configured.
+    Checked via a read-only `COUNT` query (no mutation) whether this is a live concern today:
+    **zero** `MapleOrderFulfillmentEvent` rows currently have `notifiedAt IS NULL` with
+    `toStatus IN ('SHIPPED','COMPLETED')` — so activating the schedule today would be a complete
+    no-op (scans 0, sends 0) until a real transition creates one. The exhaustion risk is real but
+    not currently live; worth the owner setting the recipient allowlist before (or very soon after)
+    any real order reaches SHIPPED/COMPLETED in Preview.
+138. **Confirmed the workflow cannot reach Production**: the one file added contains no Production
+    URL anywhere, reads only `secrets.PREVIEW_RETRY_SWEEP_URL`, and Production has never been
+    deployed in this engagement regardless.
+139. Full regression re-run (nothing else changed): 564/564 unit tests.
+
+**Still blocked, unchanged**: whether `PREVIEW_RETRY_SWEEP_URL` is actually configured in GitHub,
+and whether its value is the stable alias rather than an ephemeral one — no GitHub API/CLI/MCP
+access exists in this session to check or correct it.
+
 ## Twenty-fourth round (same session): one-page owner guide added; GitHub secret access re-checked once, still unavailable
 
 Directive asked to re-check GitHub CLI/MCP access once (not repeatedly), investigate any new safe
