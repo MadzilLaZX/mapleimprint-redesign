@@ -10,8 +10,17 @@ import { InMemoryFulfillmentNotificationOutbox } from "./fulfillmentNotification
 
 const now = new Date("2026-12-08T00:00:00Z");
 
-function makeEvent(eventId: string, notificationAttempts: number, send: () => Promise<boolean>): PendingFulfillmentNotification {
-  return { eventId, notificationAttempts, send };
+// recipientEmail defaults to an address that always passes the guard in these tests (VERCEL_ENV
+// is unset in this local test process, and isRecipientApprovedForEnvironment is permissive when
+// unset) -- existing tests exercise genuine send success/failure/crash paths, not the policy-block
+// path, which has its own dedicated tests below using an explicit VERCEL_ENV.
+function makeEvent(
+  eventId: string,
+  notificationAttempts: number,
+  send: () => Promise<boolean>,
+  recipientEmail = "customer@example.com",
+): PendingFulfillmentNotification {
+  return { eventId, notificationAttempts, recipientEmail, send };
 }
 
 test("sweep: a pending event is retried and, on success, recorded as sent", async () => {
@@ -29,7 +38,7 @@ test("sweep: a pending event is retried and, on success, recorded as sent", asyn
     0,
   );
 
-  assert.deepEqual(result, { scanned: 1, sent: 1, stillPending: 0, gaveUp: 0 });
+  assert.deepEqual(result, { scanned: 1, sent: 1, stillPending: 0, gaveUp: 0, blockedByPolicy: 0 });
   assert.deepEqual(attempts, [{ eventId: "event-1", attempts: 1 }]);
   assert.equal(outbox.peek("event-1")?.notifiedAt?.getTime(), now.getTime());
 });
@@ -43,7 +52,7 @@ test("sweep: a send that fails again is left pending, not given up on, as long a
     async () => {},
     0,
   );
-  assert.deepEqual(result, { scanned: 1, sent: 0, stillPending: 1, gaveUp: 0 });
+  assert.deepEqual(result, { scanned: 1, sent: 0, stillPending: 1, gaveUp: 0, blockedByPolicy: 0 });
 });
 
 test("sweep: bounded retries -- an event that has already exhausted MAX_NOTIFICATION_RETRY_ATTEMPTS is skipped (gaveUp), never dispatched again", async () => {
@@ -56,7 +65,7 @@ test("sweep: bounded retries -- an event that has already exhausted MAX_NOTIFICA
     async () => {},
     0,
   );
-  assert.deepEqual(result, { scanned: 1, sent: 0, stillPending: 0, gaveUp: 1 });
+  assert.deepEqual(result, { scanned: 1, sent: 0, stillPending: 0, gaveUp: 1, blockedByPolicy: 0 });
   assert.equal(sendCalls, 0, "an event that exhausted its retry budget must never be dispatched again");
 });
 
@@ -93,7 +102,7 @@ test("sweep: multiple events are each processed independently, in order, and a d
     0,
   );
 
-  assert.deepEqual(result, { scanned: 3, sent: 3, stillPending: 0, gaveUp: 0 });
+  assert.deepEqual(result, { scanned: 3, sent: 3, stillPending: 0, gaveUp: 0, blockedByPolicy: 0 });
   assert.equal(sendCallsByEvent.get("event-a"), 1);
   assert.equal(sendCallsByEvent.get("event-b"), 1);
   assert.equal(sendCallsByEvent.get("event-c"), 1);
@@ -118,6 +127,105 @@ test("sweep: an event already marked sent (e.g. by a concurrent dispatch elsewhe
   assert.equal(result.sent, 0);
   assert.equal(result.stillPending, 1, "already_sent is reported as stillPending=1 here since the sweep's own send was never attempted -- the event is not actually pending, this just reflects it wasn't THIS call's send");
 });
+
+// Fixed this round: a policy-blocked recipient (emailRecipientGuard.ts would reject it -- no
+// approved Preview test recipient configured) must never consume retry budget, since it isn't a
+// delivery failure, it's a configuration gap that resolves the moment an approved recipient
+// exists. These tests set VERCEL_ENV directly rather than relying on ambient state, and restore
+// it afterward -- this file runs in the same process as every other test in the suite.
+function withEnv(vars: Record<string, string | undefined>, fn: () => Promise<void>) {
+  const original: Record<string, string | undefined> = {};
+  for (const key of Object.keys(vars)) original[key] = process.env[key];
+  return (async () => {
+    try {
+      for (const [key, value] of Object.entries(vars)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await fn();
+    } finally {
+      for (const [key, value] of Object.entries(original)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  })();
+}
+
+test("sweep: a Preview-blocked recipient is reported separately and never consumes retry budget", () =>
+  withEnv({ VERCEL_ENV: "preview", RESEND_TEST_RECIPIENT_ALLOWLIST: undefined }, async () => {
+    const outbox = new InMemoryFulfillmentNotificationOutbox();
+    let sendCalls = 0;
+    let markAttemptCalls = 0;
+    const result = await sweepPendingFulfillmentNotifications(
+      outbox,
+      now,
+      [makeEvent("event-1", 2, async () => { sendCalls++; return true; }, "real-customer@example.com")],
+      async () => { markAttemptCalls++; },
+      0,
+    );
+    assert.deepEqual(result, { scanned: 1, sent: 0, stillPending: 0, gaveUp: 0, blockedByPolicy: 1 });
+    assert.equal(sendCalls, 0, "a policy-blocked event must never reach the real send closure");
+    assert.equal(markAttemptCalls, 0, "a policy-blocked event must never increment the retry-attempt counter");
+  }));
+
+test("sweep: a Preview-blocked event stays at its prior attempt count, so it keeps its full retry budget once a recipient is approved", () =>
+  withEnv({ VERCEL_ENV: "preview", RESEND_TEST_RECIPIENT_ALLOWLIST: undefined }, async () => {
+    const outbox = new InMemoryFulfillmentNotificationOutbox();
+    // Already at MAX_NOTIFICATION_RETRY_ATTEMPTS - 1 from genuine prior failures -- one more
+    // policy-blocked "attempt" must NOT push it over the edge into gaveUp.
+    const result = await sweepPendingFulfillmentNotifications(
+      outbox,
+      now,
+      [makeEvent("event-1", MAX_NOTIFICATION_RETRY_ATTEMPTS - 1, async () => true, "real-customer@example.com")],
+      async () => { throw new Error("must not be called -- this is a policy block, not a genuine attempt"); },
+      0,
+    );
+    assert.equal(result.blockedByPolicy, 1);
+    assert.equal(result.gaveUp, 0, "an event one short of the real limit must not be silently given up on due to a policy block");
+  }));
+
+test("sweep: an approved Preview recipient is genuinely attempted, not blocked", () =>
+  withEnv({ VERCEL_ENV: "preview", RESEND_TEST_RECIPIENT_ALLOWLIST: "tester@mapleimprint.ca" }, async () => {
+    const outbox = new InMemoryFulfillmentNotificationOutbox();
+    let sendCalls = 0;
+    const result = await sweepPendingFulfillmentNotifications(
+      outbox,
+      now,
+      [makeEvent("event-1", 0, async () => { sendCalls++; return true; }, "tester@mapleimprint.ca")],
+      async () => {},
+      0,
+    );
+    assert.deepEqual(result, { scanned: 1, sent: 1, stillPending: 0, gaveUp: 0, blockedByPolicy: 0 });
+    assert.equal(sendCalls, 1);
+  }));
+
+test("sweep: Production is never policy-blocked, regardless of the allowlist", () =>
+  withEnv({ VERCEL_ENV: "production", RESEND_TEST_RECIPIENT_ALLOWLIST: undefined }, async () => {
+    const outbox = new InMemoryFulfillmentNotificationOutbox();
+    const result = await sweepPendingFulfillmentNotifications(
+      outbox,
+      now,
+      [makeEvent("event-1", 0, async () => true, "real-customer@example.com")],
+      async () => {},
+      0,
+    );
+    assert.equal(result.blockedByPolicy, 0, "Production must never be gated by this check -- zero behavior change there");
+    assert.equal(result.sent, 1);
+  }));
+
+test("sweep: an event already at MAX_NOTIFICATION_RETRY_ATTEMPTS is reported as gaveUp, not blockedByPolicy, even if it would also be policy-blocked", () =>
+  withEnv({ VERCEL_ENV: "preview", RESEND_TEST_RECIPIENT_ALLOWLIST: undefined }, async () => {
+    const outbox = new InMemoryFulfillmentNotificationOutbox();
+    const result = await sweepPendingFulfillmentNotifications(
+      outbox,
+      now,
+      [makeEvent("event-1", MAX_NOTIFICATION_RETRY_ATTEMPTS, async () => true, "real-customer@example.com")],
+      async () => {},
+      0,
+    );
+    assert.deepEqual(result, { scanned: 1, sent: 0, stillPending: 0, gaveUp: 1, blockedByPolicy: 0 }, "the real-failure exhaustion check takes priority once genuinely exhausted -- there's no remaining budget for policy to matter either way");
+  }));
 
 // findPendingFulfillmentNotifications's own join-and-closure-building logic, against a fake
 // Supabase-shaped client (same posture as fakeAdminForOrderQuote elsewhere in this codebase) --
@@ -160,6 +268,7 @@ test("findPendingFulfillmentNotifications: joins event rows to their real order'
   assert.equal(pending.length, 1);
   assert.equal(pending[0].eventId, "event-1");
   assert.equal(pending[0].notificationAttempts, 2);
+  assert.equal(pending[0].recipientEmail, "jamie@example.com", "recipientEmail must come from the real order's contactEmail, for the sweep's pre-dispatch policy check");
   // sendEmail with no RESEND_API_KEY configured in this test process returns false, not throws --
   // proves the closure is wired correctly without needing a real provider key.
   const sent = await pending[0].send();

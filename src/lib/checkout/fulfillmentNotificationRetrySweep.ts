@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "../automation/email/resend.ts";
+import { isRecipientApprovedForEnvironment } from "../automation/email/emailRecipientGuard.ts";
 import { shipmentConfirmationEmail, deliveryConfirmationEmail } from "../automation/email/templates.ts";
 import { dispatchFulfillmentNotification, type FulfillmentNotificationOutbox } from "./fulfillmentNotificationOutbox.ts";
 
@@ -14,6 +15,19 @@ import { dispatchFulfillmentNotification, type FulfillmentNotificationOutbox } f
 // calls this automatically today either. "Implemented, disabled infrastructure," not "operational
 // automatic retries" -- that distinction is deliberate and stated explicitly in the docs this
 // round updates, not glossed over.
+//
+// Fixed this round: a genuine retry-budget-exhaustion bug, not yet live but real once the outbox
+// gate is on and a real order ships while RESEND_TEST_RECIPIENT_ALLOWLIST is empty. The sweep used
+// to count every policy-blocked send (emailRecipientGuard.ts rejecting the recipient, not a real
+// delivery failure) against MAX_NOTIFICATION_RETRY_ATTEMPTS exactly like a genuine Resend failure --
+// five scheduled runs later the event would permanently give up, EVEN THOUGH the owner might
+// configure an approved recipient on run six and it would have sent successfully. A configuration
+// gap and a delivery failure are different failure modes and must not share one budget. The fix:
+// check the SAME guard the real send would hit, BEFORE marking an attempt or touching the retry
+// budget at all -- a policy-blocked event is reported separately (`blockedByPolicy`) and stays
+// fully eligible for all 5 real attempts once an approved recipient exists. Zero behavior change in
+// Production: the guard is a no-op there (isRecipientApprovedForEnvironment always returns true),
+// so this pre-check can never trigger outside Preview/Development.
 
 export const MAX_NOTIFICATION_RETRY_ATTEMPTS = 5;
 export const NOTIFICATION_SWEEP_BATCH_LIMIT = 20;
@@ -22,6 +36,9 @@ export const NOTIFICATION_SWEEP_SEND_DELAY_MS = 250;
 export interface PendingFulfillmentNotification {
   eventId: string;
   notificationAttempts: number;
+  /** The real recipient this event would send to -- checked against the recipient guard BEFORE
+   *  any attempt is counted, so a Preview/Development policy block never consumes retry budget. */
+  recipientEmail: string;
   /** The real sendEmail closure for this one event -- built by the caller from real order/event
    *  data, injected here so this module's core sweep loop has no Supabase/template dependency of
    *  its own and is fully testable with plain fakes. */
@@ -33,6 +50,10 @@ export interface FulfillmentNotificationSweepResult {
   sent: number;
   stillPending: number;
   gaveUp: number;
+  /** Not attempted and NOT counted against the retry budget -- emailRecipientGuard.ts would
+   *  reject this recipient in the current environment (e.g. no approved Preview test recipient
+   *  yet). Stays fully eligible for all MAX_NOTIFICATION_RETRY_ATTEMPTS once that's configured. */
+  blockedByPolicy: number;
 }
 
 /**
@@ -41,7 +62,9 @@ export interface FulfillmentNotificationSweepResult {
  * and a small delay between sends (respects the email provider's own rate limits; the batch
  * limit already bounds worst-case burst size, this is defense-in-depth on top of that).
  * `markAttempt` is called BEFORE each dispatch, not after, so a crash mid-send still counts
- * against the bound.
+ * against the bound -- but only for a GENUINE attempt; a recipient the guard would reject outright
+ * is never attempted and never marked, so it can't exhaust the budget before it has a chance to
+ * actually succeed.
  */
 export async function sweepPendingFulfillmentNotifications(
   outbox: FulfillmentNotificationOutbox,
@@ -53,10 +76,15 @@ export async function sweepPendingFulfillmentNotifications(
   let sent = 0;
   let stillPending = 0;
   let gaveUp = 0;
+  let blockedByPolicy = 0;
 
   for (const event of pending) {
     if (event.notificationAttempts >= MAX_NOTIFICATION_RETRY_ATTEMPTS) {
       gaveUp++;
+      continue;
+    }
+    if (!isRecipientApprovedForEnvironment(process.env.VERCEL_ENV, event.recipientEmail, process.env.RESEND_TEST_RECIPIENT_ALLOWLIST)) {
+      blockedByPolicy++;
       continue;
     }
     await markAttempt(event.eventId, event.notificationAttempts + 1);
@@ -66,7 +94,7 @@ export async function sweepPendingFulfillmentNotifications(
     if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
 
-  return { scanned: pending.length, sent, stillPending, gaveUp };
+  return { scanned: pending.length, sent, stillPending, gaveUp, blockedByPolicy };
 }
 
 interface PendingEventRow {
@@ -136,6 +164,7 @@ export async function findPendingFulfillmentNotifications(
     pending.push({
       eventId: row.id,
       notificationAttempts: row.notificationAttempts,
+      recipientEmail: order.contactEmail,
       send: async () => {
         const { subject, html, text } =
           row.toStatus === "SHIPPED"
