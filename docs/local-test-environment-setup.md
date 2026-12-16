@@ -154,3 +154,43 @@ keys at all (confirmed this round; same state as the prior round's audit).
   Square, but the response is lost before reaching the browser — has no idempotency protection at
   the payment layer against a double charge on retry. Worth a deliberate decision once sandbox
   access exists to actually test a fix, not a speculative code change now.
+
+## 4. Square sandbox — refund testing (added after migrations 021-027 landed on staging)
+
+Not possible without the sandbox credentials in section 2 above, which still don't exist in this
+environment. Once they do, in this exact order:
+
+1. **Dashboard config first, or none of this fires at all**: in the Square Developer Dashboard's
+   Webhooks section, add `refund.created` and `refund.updated` to the subscribed event types (see
+   `src/app/api/webhooks/square/route.ts`'s own header comment). Without this, Square will simply
+   never call `/api/webhooks/square` for a refund -- a code-complete, database-verified feature
+   (migrations 021/023/026, all now live on staging) that would still look completely inert from
+   the outside.
+2. Run a full sandbox checkout to `PAID` (section 2's existing checklist), then issue a **partial**
+   refund against that payment from the Square Sandbox Dashboard (not via this app -- it has no
+   refund-issuing code anywhere, by design). Confirm: the owner-notification email fires (needs
+   `OWNER_NOTIFICATION_EMAIL` set and the recipient on `RESEND_TEST_RECIPIENT_ALLOWLIST` outside
+   Production), `MapleOrder.status` becomes `PARTIALLY_REFUNDED`, `refundedCents` matches exactly.
+3. Issue a **second** partial refund against the same payment, enough to cover the remainder.
+   Confirm `status` becomes `REFUNDED` and `refundedCents` equals the order total exactly -- this is
+   the one thing no amount of database-level testing could prove: whether Square's real webhook
+   delivery behavior (timing, whether both `refund.created` and `refund.updated` actually arrive as
+   separate deliveries for one refund, as documented in 023/026's own comments) matches what the
+   code assumes. Everything else about this flow is already proven at the database level, live,
+   against real Postgres on staging (see the checkpoint doc's "Thirty-fourth round" entry) -- this
+   step is specifically about confirming Square's own webhook behavior matches that assumption.
+4. Deliberately trigger the notification-retry path if possible (e.g. temporarily point
+   `OWNER_NOTIFICATION_EMAIL` at an address outside the allowlist for one delivery, then fix it
+   before the second) to confirm `outcome='retry_notification'` is reachable from a real Square
+   redelivery, not just the synthetic SQL calls already verified on staging.
+
+## 5. Google Sheets -- Orders tab (still blocked on credentials, not re-described here)
+
+`AUTOMATION.md` steps 1 and 5a already document the exact setup (service account, sheet ID, the
+`Orders` tab's header row) -- not duplicated here. Once `GOOGLE_SHEET_ID`/
+`GOOGLE_SERVICE_ACCOUNT_EMAIL`/`GOOGLE_PRIVATE_KEY` exist in an environment that can reach a real
+spreadsheet, the only NEW (post-refund-work) verification is: issue a sandbox refund per section 4
+above and confirm `appendRefundRow()` writes a second row for the same Order Reference with
+`Payment Status` = `PARTIALLY_REFUNDED`/`REFUNDED` and a negative `Total (CAD)` -- the row-building
+logic itself is already unit-tested (`sheets.test.ts`), this would be the first time it's checked
+against a real spreadsheet.
