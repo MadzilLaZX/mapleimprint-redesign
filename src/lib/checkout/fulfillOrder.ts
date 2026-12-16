@@ -256,8 +256,18 @@ export async function markOrderPaidAndNotify(
  * so the webhook route's existing ProcessedWebhookEvent dedup (keyed on event_id) does NOT prevent
  * processing the same real-world refund twice. record_order_refund() (023_refund_idempotency_by_
  * square_refund_id.sql) closes this with its own atomic claim on squareRefundId, checked BEFORE
- * ever touching MapleOrder -- a second call for the same refund id is a guaranteed no-op
- * (`already_processed: true`) regardless of which webhook event triggered it, or how many times.
+ * ever touching MapleOrder.
+ *
+ * The claim and the NOTIFICATION are deliberately decoupled (026_refund_notification_retry.sql),
+ * found this round by stress-testing the exact question the directive asked: "an atomic claim
+ * must not permanently suppress a refund event if processing fails afterward." Applying the
+ * refund amount is exactly-once and final (never re-applied, regardless of outcome below) -- but
+ * if the owner notification email fails (Resend outage, etc.), a LATER real Square event for the
+ * same refund (e.g. refund.updated after refund.created) now gets to retry just the notification,
+ * via outcome='retry_notification', instead of the whole thing being silently swallowed forever
+ * as a duplicate. mark_square_refund_notified() is only called after a CONFIRMED-successful send
+ * (or when no owner email is configured at all, which has nothing left to retry), the same
+ * "never record false success" rule MapleOrder.emailSentAt already follows.
  */
 export async function recordRefundAndNotify(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -286,25 +296,24 @@ export async function recordRefundAndNotify(
         contact_email: string | null;
         new_refunded_cents: number | null;
         new_status: string | null;
-        already_processed: boolean;
+        outcome: "applied" | "retry_notification" | "already_notified" | "order_not_eligible";
       }
     | undefined;
-  // already_processed means this exact Square refund id was already recorded by an earlier call
-  // (a different webhook event for the same refund, or a genuine retry) -- a guaranteed no-op, no
-  // email, no Sheets row, since nothing new happened. A null order_reference with
-  // already_processed=false means the function's own UPDATE matched nothing because the order was
-  // never PAID/PARTIALLY_REFUNDED -- see record_order_refund's WHERE clause. Either way, nothing
-  // further to do.
-  if (result?.already_processed || !result?.order_reference) return;
+  // already_notified: nothing new happened, and the owner was already successfully told -- a true
+  // no-op. order_not_eligible: the order was never PAID/PARTIALLY_REFUNDED -- nothing to notify.
+  // Only 'applied' (fresh) and 'retry_notification' (a real second chance after an earlier
+  // notification failure) reach the code below.
+  if (!result || result.outcome === "already_notified" || result.outcome === "order_not_eligible") return;
 
   const { data: order } = await supabaseAdmin.from("MapleOrder").select("totalCents").eq("id", orderId).maybeSingle();
   const totalCents = (order?.totalCents as number) ?? result.new_refunded_cents ?? 0;
 
   const ownerEmail = process.env.OWNER_NOTIFICATION_EMAIL;
+  let notified = !ownerEmail; // nothing configured to notify -- vacuously "done," nothing to retry later.
   if (ownerEmail) {
     try {
       const adminEmail = adminOrderRefundedEmail({
-        reference: result.order_reference,
+        reference: result.order_reference as string,
         contactName: result.contact_name ?? "",
         contactEmail: result.contact_email ?? "",
         refundedCents,
@@ -312,15 +321,28 @@ export async function recordRefundAndNotify(
         totalCents,
         isFullRefund,
       });
-      await sendEmail({ to: ownerEmail, ...adminEmail });
+      notified = await sendEmail({ to: ownerEmail, ...adminEmail });
     } catch (err) {
       console.error("[checkout] refund notification email failed:", err);
     }
   }
 
+  if (notified) {
+    const { error: markError } = await supabaseAdmin.rpc("mark_square_refund_notified", { p_square_refund_id: squareRefundId });
+    if (markError) console.error("[checkout] mark_square_refund_notified failed (notification still sent; a future duplicate event may re-send it):", markError);
+  } else {
+    console.error(`[checkout] refund notification for Square refund ${squareRefundId} failed -- left unmarked so a future Square event for this refund can retry it.`);
+  }
+
+  // Best-effort, same posture as appendOrderRow -- NOT gated on `notified`, since a retry_notification
+  // call means the email already failed once; re-attempting the Sheets row too is simple and safe
+  // (worst case: one extra log row for the same refund if Sheets succeeded on an earlier attempt
+  // whose email failed -- a cosmetic duplicate in a log, never a financial or correctness issue,
+  // and far preferable to never logging the refund to Sheets at all if this IS the only attempt
+  // that ever reaches this far).
   try {
     await appendRefundRow({
-      reference: result.order_reference,
+      reference: result.order_reference as string,
       contactName: result.contact_name ?? "",
       contactEmail: result.contact_email ?? "",
       refundedCents,

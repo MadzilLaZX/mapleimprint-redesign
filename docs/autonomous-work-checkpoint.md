@@ -1154,6 +1154,60 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirty-third round (new session): integration verification — found and fixed a real notification-suppression bug in last round's own refund fix
+
+Explicit directive to verify last round's own new work rather than add more features. Found one
+genuine, serious bug by actually stress-testing the exact question asked.
+
+184. **Found and fixed a real notification-suppression bug in 023's refund-idempotency fix**,
+    caught by literally doing what was asked ("an atomic claim must not permanently suppress a
+    refund event if processing fails afterward") instead of re-asserting 023 was already fine.
+    023's claim on `squareRefundId` correctly stopped the refund AMOUNT from ever being
+    double-applied -- but it had an unintended side effect: if the owner notification email
+    failed after the claim committed, there was no way to ever retry it, even though Square
+    genuinely delivers a second event (`refund.updated` after `refund.created`) for the same
+    refund that could have been used as a free retry. The second event was swallowed as a pure
+    duplicate, and the owner would simply never be told. Fixed with
+    `026_refund_notification_retry.sql`: `notifiedAt` is now tracked separately from the claim
+    itself, and `record_order_refund`'s return shape changed from a boolean `already_processed` to
+    a 4-state `outcome` (`applied` / `retry_notification` / `already_notified` /
+    `order_not_eligible`). **Caught a second bug in my own first draft of this same fix** before
+    it ever shipped, via the new test I wrote for it: the unique-violation branch needs its own
+    explicit `applied` flag, not an inference from MapleOrder's CURRENT state -- a refund id
+    claimed by a call whose order turned out ineligible (`order_not_eligible`) was incorrectly
+    reporting `retry_notification` with that order's unrelated, current data on a second delivery.
+    Added an explicit `applied` column to `ProcessedSquareRefund`, set only when the UPDATE
+    actually matches. `fulfillOrder.ts`'s `recordRefundAndNotify` now calls
+    `mark_square_refund_notified()` only after a CONFIRMED-successful send (never on failure, same
+    rule `MapleOrder.emailSentAt` already follows) and skips re-applying the Sheets row's
+    financial fields on a retry. 12 pglite tests (up from 10), including one testing the exact
+    suppression bug and one for the second bug caught mid-fix.
+185. **Reviewed rate-limiting failure-mode observability** (Priority 2) -- `checkRateLimit` already
+    failed open correctly (no change needed to that core decision), but logging didn't distinguish
+    a transient RPC hiccup from a PERSISTENT misconfiguration (migration 024 never applied to an
+    environment) -- the two look identical in logs otherwise, and the persistent case means rate
+    limiting has silently provided zero protection since deployment, not a one-off blip. Added
+    explicit detection of Postgres's `42P01`/`42883` (undefined_table/undefined_function) codes
+    with a loud, specific, actionable log line. 2 new tests.
+186. **Verified migration ordering and completeness** (Priority 3): ran the full self-contained
+    order/payment-lineage chain (002, 007, 009-026, excluding 001/003-006/008/010's own
+    out-of-band or catalogue-engine-owned table dependencies) against real embedded Postgres in
+    one pass -- applies cleanly end to end, no conflicts, confirmed numerically contiguous
+    (001-026, no gaps/duplicates). Found migration 025 (form submission idempotency) was the one
+    new migration without its own dedicated real-Postgres test file (only an application-layer
+    fake-client test existed) -- added `formSubmissionIdempotency.pglite.test.ts` (5 tests: unique
+    constraint, check constraint, concurrent-claim behavior, cross-key isolation) to close that
+    gap and bring it in line with 021/023/024/026's existing coverage.
+187. **Priority 4 (Google Sheets Orders tab / Square sandbox webhook config via browser tools):
+    confirmed blocked, not attempted further.** No browser-automation MCP tool is listed this
+    session (checked via tool search, not assumed from memory); `.env.local` has zero
+    SQUARE_ACCESS_TOKEN/GOOGLE_SHEET_ID/GOOGLE_SERVICE_ACCOUNT entries. Re-checked the
+    project-scoped Supabase MCP connector once (not repeatedly) -- same
+    `password authentication failed for user "postgres"` as every prior round. Nothing new to do
+    here without real credentials or a working browser tool.
+188. **Full regression**: 619/619 tests, clean `tsc`, clean lint (0 errors, same 32 pre-existing
+    warnings), clean `next build`.
+
 ## Thirty-second round (new session): autonomous hardening sprint — closed a real refund double-count bug, distributed rate limiting, form idempotency, Studio lock UI
 
 Triggered by an explicit "AUTONOMOUS HARDENING SPRINT" directive to stress-test last round's own

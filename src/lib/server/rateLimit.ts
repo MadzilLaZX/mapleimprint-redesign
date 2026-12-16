@@ -21,6 +21,15 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
+// Postgres error codes for "the function doesn't exist" / "the table doesn't exist" -- the one
+// realistic way this fails PERSISTENTLY (migration 024 never applied to this environment) rather
+// than TRANSIENTLY (a brief Supabase blip). Both fail open identically (see checkRateLimit's own
+// header for why), but logged differently: a transient error recovers on its own and doesn't need
+// action, while a persistent misconfiguration means rate limiting has been silently providing ZERO
+// protection since deployment -- worth a loud, specific, actionable log line rather than being
+// indistinguishable from routine noise.
+const MISSING_SCHEMA_ERROR_CODES = new Set(["42P01", "42883"]);
+
 /**
  * Checks and increments a distributed (cross-Vercel-instance) rate-limit bucket, backed by
  * check_rate_limit() (024_rate_limit_bucket.sql) -- the same Supabase Postgres connection every
@@ -49,7 +58,17 @@ export async function checkRateLimit(
     p_window_seconds: windowSeconds,
   });
   if (error) {
-    console.error("[rateLimit] check_rate_limit RPC failed -- failing open:", error);
+    if (MISSING_SCHEMA_ERROR_CODES.has(error.code)) {
+      console.error(
+        `[rateLimit] check_rate_limit() or RateLimitBucket is missing in this environment (code ${error.code}) -- ` +
+          "migration 024_rate_limit_bucket.sql has probably not been applied here. Failing open: " +
+          `this route (key="${key}") currently has ZERO rate-limit protection, not a one-off blip. ` +
+          "Apply the migration to restore it.",
+        error,
+      );
+    } else {
+      console.error("[rateLimit] check_rate_limit RPC failed -- failing open:", error);
+    }
     return { allowed: true, retryAfterSeconds: 0 };
   }
   const row = data?.[0] as { allowed: boolean; retry_after_seconds: number } | undefined;

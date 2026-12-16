@@ -45,6 +45,18 @@ test("checkRateLimit FAILS OPEN when the RPC returns no row at all", async () =>
   assert.equal(result.allowed, true);
 });
 
+test("checkRateLimit FAILS OPEN (never throws, never blocks admin login or uploads) when the migration hasn't been applied in this environment (undefined_function, 42883)", async () => {
+  const supabase = fakeSupabase(async () => ({ data: null, error: { code: "42883", message: "function check_rate_limit does not exist" } }));
+  const result = await checkRateLimit(supabase, "admin-login:1.2.3.4", RATE_LIMITS.ADMIN_LOGIN.maxCount, RATE_LIMITS.ADMIN_LOGIN.windowSeconds);
+  assert.deepEqual(result, { allowed: true, retryAfterSeconds: 0 });
+});
+
+test("checkRateLimit FAILS OPEN when the RateLimitBucket table itself is missing (undefined_table, 42P01)", async () => {
+  const supabase = fakeSupabase(async () => ({ data: null, error: { code: "42P01", message: 'relation "RateLimitBucket" does not exist' } }));
+  const result = await checkRateLimit(supabase, "upload:1.2.3.4", RATE_LIMITS.UPLOAD.maxCount, RATE_LIMITS.UPLOAD.windowSeconds);
+  assert.deepEqual(result, { allowed: true, retryAfterSeconds: 0 });
+});
+
 test("checkRateLimit reports allowed=false with the real retryAfterSeconds when the RPC says the limit was hit", async () => {
   const supabase = fakeSupabase(async () => ({ data: [{ allowed: false, retry_after_seconds: 613 }], error: null }));
   const result = await checkRateLimit(supabase, "any-key", 5, 900);
