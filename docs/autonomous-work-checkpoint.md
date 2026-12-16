@@ -1154,6 +1154,59 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirty-fourth round (new session): migrations 021-026 applied to staging and verified live
+
+Explicitly authorized: "apply migrations 021-026 to the staging Supabase project only
+(yqtkfogdcozqrvqblicn)." The project-scoped Supabase MCP connector, broken across many prior
+rounds, worked this round for the first time -- all actions below are real, against the live
+staging database, not pglite simulation.
+
+189. **Pre-flight checks, all passed**: confirmed connected project is
+    `yqtkfogdcozqrvqblicn.supabase.co` (staging, not Production -- no Production MCP access
+    exists). Confirmed migrations 001-020 already present in staging's migration history.
+    Scanned all six new migration files for destructive statements (DROP TABLE, TRUNCATE, DELETE,
+    DROP COLUMN outside rollback comments) -- none found; every operation is additive (CREATE
+    TABLE IF NOT EXISTS, ADD COLUMN, ADD CONSTRAINT, CREATE INDEX IF NOT EXISTS, CREATE FUNCTION
+    with an immediately-following DROP FUNCTION IF EXISTS for signature changes). Queried the live
+    schema directly: `MapleOrder`'s current columns and its `MapleOrder_status_check` constraint
+    name/definition matched my migrations' assumptions exactly; none of the three new tables
+    (ProcessedSquareRefund, RateLimitBucket, FormSubmissionIdempotency) existed yet (zero collision
+    risk); **`MapleOrder` currently has zero rows on staging** -- no existing data was ever at risk
+    either way. Rollback SQL already written into every migration file.
+190. **Applied migrations 021, 022, 023, 024, 025, 026 to staging sequentially** via
+    `mcp__supabase__apply_migration` -- all six succeeded. Confirmed via `list_migrations`: all six
+    now appear in staging's migration history, in order.
+191. **Verified the resulting schema directly** (not assumed from the migration files): all 3 new
+    tables exist with RLS enabled; `record_order_refund` exists as exactly one 4-argument function
+    (confirming the old 3-argument version was cleanly replaced, no leftover overload);
+    `check_rate_limit` (4 args) and `mark_square_refund_notified` (1 arg) exist; all 3 new indexes
+    exist; every new function's grants are exactly `anon=false, authenticated=false,
+    service_role=true` with `search_path` pinned, matching the source files precisely.
+192. **Verified all three new mechanisms live against staging** (not just pglite) using clearly-
+    marked synthetic data, then deleted every row created: (a) refund dedup+notification-retry --
+    a synthetic PAID order, a first `record_order_refund` call returning `outcome='applied'`
+    (400 cents), a second call for the SAME `squareRefundId` returning `outcome='retry_notification'`
+    (refundedCents still 400, never doubled), `mark_square_refund_notified`, then a third call
+    correctly returning `outcome='already_notified'`; (b) rate limiting -- 6 calls to
+    `check_rate_limit` with `maxCount=5` correctly allowed the first 5 and rejected the 6th;
+    (c) form idempotency -- a duplicate `idempotencyKey` insert correctly rejected by the real
+    unique constraint (`23505`). Confirmed post-cleanup: all four affected tables back to 0 rows.
+193. **Checked security/performance advisors post-migration**: the only new findings are the
+    expected `rls_enabled_no_policy` (INFO) on the 3 new tables -- the intended deny-all posture,
+    identical to every other payment-adjacent table, not a regression. No new WARN-level findings.
+194. **Investigated `rls_auto_enable`, confirmed non-exploitable, prepared (not applied) a
+    hardening fix.** This WARN-level finding (SECURITY DEFINER function executable by
+    anon/authenticated) predates this engagement's own migrations -- not introduced by 021-026.
+    Tested directly against staging: calling it produces Postgres's own `"trigger functions can
+    only be called as triggers"` error (0A000) -- it's an event-trigger function, inert when
+    called outside a real DDL event, and anon/authenticated have no CREATE privilege to ever
+    trigger one. Not a real privilege-escalation path. Wrote `027_revoke_public_rls_auto_enable.sql`
+    as a ready, zero-risk hardening fix (revokes the unused EXECUTE grant) -- **deliberately NOT
+    applied**, since it falls outside this round's explicit "apply 021-026 only" authorization and
+    deserves its own go-ahead even though the risk is effectively zero.
+195. **Local regression unaffected** (no application code changed this round): 619/619 tests still
+    pass.
+
 ## Thirty-third round (new session): integration verification — found and fixed a real notification-suppression bug in last round's own refund fix
 
 Explicit directive to verify last round's own new work rather than add more features. Found one
