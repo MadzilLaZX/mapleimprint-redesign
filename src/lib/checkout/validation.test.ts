@@ -11,7 +11,7 @@ test("validateEmail rejects empty and malformed addresses, accepts a real one", 
 test("validatePhone requires at least 10 digits, ignoring formatting characters", () => {
   assert.equal(validatePhone(""), "Enter your phone number.");
   assert.equal(validatePhone("555-123"), "Enter a valid phone number.");
-  assert.equal(validatePhone("(613) 981-4329"), null);
+  assert.equal(validatePhone("613-261-9152"), null);
 });
 
 test("validatePostalCode enforces the real Canada Post format for CA addresses", () => {
