@@ -11,6 +11,7 @@ import { freezeDesignProject } from "@/lib/studio/freeze";
 import { triggerDesignExport } from "@/lib/studio/exportDesign";
 import { isValidQuoteEmail, safeQuoteLineQuantity } from "@/lib/checkout/quoteValidation";
 import type { NormalizedInquiry } from "@/lib/automation/types";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 
 type UploadedFile = { fileId: string; fileName: string; webViewLink: string | null };
 
@@ -36,6 +37,16 @@ function str(body: Record<string, unknown>, key: string): string {
 }
 
 export async function POST(request: Request) {
+  const admin = createAdminClient();
+
+  const rateLimit = await checkRateLimit(admin, `quote:${getClientIp(request)}`, RATE_LIMITS.LEAD_FORM.maxCount, RATE_LIMITS.LEAD_FORM.windowSeconds);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many submissions. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = await request.json();
@@ -66,8 +77,6 @@ export async function POST(request: Request) {
         (f) => f && typeof f.fileId === "string" && typeof f.fileName === "string",
       )
     : [];
-
-  const admin = createAdminClient();
 
   // Idempotency check first, same pattern as /api/checkout/pay's PaymentAttempt lookup — a
   // double-click or a lost-response retry reuses the same key, so this recognizes the

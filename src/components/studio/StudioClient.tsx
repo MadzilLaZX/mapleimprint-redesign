@@ -436,7 +436,12 @@ export function StudioClient({ projectId }: { projectId: string }) {
   }, [saveStatus]);
 
   useEffect(() => {
-    if (!project || !dirtySinceLoad.current) return;
+    // A design that's already ordered is frozen server-side (PATCH .../studio/[id] rejects any
+    // write with 409 once status==="ordered") -- attempting the save here would only ever hit
+    // that 409 and surface the (now locked-aware) error indicator in TopBar for no benefit.
+    // Reopening an ordered design and making a stray edit (e.g. an accidental drag) must never
+    // even try.
+    if (!project || !dirtySinceLoad.current || project.status === "ordered") return;
     setSaveStatus("saving");
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     autosaveTimer.current = setTimeout(() => {
@@ -1632,6 +1637,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
             onUndo={undo}
             onRedo={redo}
             saveStatus={saveStatus}
+            isLocked={project.status === "ordered"}
             priceTotal={priceBreakdown?.total ?? null}
             canPreview={hasAnyDesign}
             onPreview={() => setMode("preview")}

@@ -28,7 +28,11 @@ export interface EmailSendRequest {
  *  site keeps calling `sendEmail({...})` with one argument; this parameter only exists for tests. */
 export type ResendSender = (req: EmailSendRequest) => Promise<{ error?: { message?: string } | null }>;
 
-const defaultSender: ResendSender = (req) => {
+/** Exported (not just a local const) so a caller that already has its OWN outer retry/backoff
+ *  loop -- fulfillmentNotificationRetrySweep.ts, specifically -- can pass the real sender through
+ *  to sendEmail while overriding retryDelaysMs to `[]`, instead of either duplicating retries at
+ *  two different timescales or reimplementing the real-send logic itself. */
+export const defaultSender: ResendSender = (req) => {
   const resend = getResend();
   if (!resend) throw new Error("[automation] sendEmail's defaultSender called with no Resend client configured -- this should never happen (callers check getResend()/RESEND_FROM_EMAIL first).");
   return resend.emails.send(req);

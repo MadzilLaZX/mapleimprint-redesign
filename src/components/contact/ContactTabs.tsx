@@ -113,9 +113,18 @@ function GeneralInquiryForm({ initialMessage = "" }: { initialMessage?: string }
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Generated once per form mount, unchanged across retries of the SAME attempt -- sent to
+  // /api/contact so a double-click or a client network retry is recognized as a resubmission of
+  // this one attempt, not a new submission (formIdempotency.ts). Same pattern QuoteWizard.tsx
+  // already uses for /api/quote.
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Client-side submission lock: `submitting` already disables the button below, but this
+    // guards the handler itself too -- a form's onSubmit can still fire again from a fast
+    // double-Enter before React has re-rendered the disabled button.
+    if (submitting || done) return;
     const nextErrors: Record<string, string> = {};
     if (!name.trim()) nextErrors.name = "Your name is required.";
     if (!/^\S+@\S+\.\S+$/.test(email)) nextErrors.email = "Enter a valid email address.";
@@ -131,7 +140,7 @@ function GeneralInquiryForm({ initialMessage = "" }: { initialMessage?: string }
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, message }),
+        body: JSON.stringify({ name, email, message, idempotencyKey }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Something went wrong.");
@@ -179,7 +188,7 @@ function GeneralInquiryForm({ initialMessage = "" }: { initialMessage?: string }
         </div>
       </div>
       {submitError && <FieldError>{submitError}</FieldError>}
-      <Button type="submit" className="mt-6" showArrow>
+      <Button type="submit" className="mt-6" showArrow disabled={submitting}>
         {submitting ? "Sending…" : "Send message"}
       </Button>
     </form>

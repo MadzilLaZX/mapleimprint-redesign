@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUUpLeft, ArrowUUpRight, Eye, SpinnerGap, WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowLeft, ArrowUUpLeft, ArrowUUpRight, Eye, Lock, SpinnerGap, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 
 /** Section 3. PREVIEW and REVIEW are deliberately two different buttons/destinations — Preview
  *  answers "what will this look like," Review is the order-approval step. Never combine them.
@@ -16,6 +16,7 @@ export function TopBar({
   onUndo,
   onRedo,
   saveStatus,
+  isLocked,
   priceTotal,
   canPreview,
   onPreview,
@@ -30,6 +31,12 @@ export function TopBar({
   onUndo: () => void;
   onRedo: () => void;
   saveStatus: "idle" | "saving" | "saved" | "error";
+  /** True once this design has been ordered (DesignProject.status === "ordered") -- takes over
+   *  the saveStatus indicator entirely. Before this, reopening an ordered design and making any
+   *  edit (even an accidental drag) hit the server's 409 and showed "Couldn't save — retrying,"
+   *  which is actively wrong: the save is never retried (see StudioClient.tsx's saveNow), and the
+   *  real reason isn't a transient failure at all, it's that the design is finalized. */
+  isLocked: boolean;
   priceTotal: number | null;
   canPreview: boolean;
   onPreview: () => void;
@@ -78,7 +85,12 @@ export function TopBar({
         >
           <ArrowUUpRight className="size-4" weight="bold" />
         </button>
-        {saveStatus === "error" ? (
+        {isLocked ? (
+          <span role="status" aria-live="polite" className="flex items-center gap-1 text-xs font-semibold text-ink-900/70">
+            <Lock className="size-3.5 shrink-0" weight="bold" />
+            <span className="hidden sm:inline">Ordered — design locked</span>
+          </span>
+        ) : saveStatus === "error" ? (
           <span role="status" aria-live="polite" className="flex items-center gap-1 text-xs font-semibold text-crimson">
             <WarningCircle className="size-3.5 shrink-0" weight="bold" />
             <span className="hidden sm:inline">Couldn&apos;t save — retrying</span>

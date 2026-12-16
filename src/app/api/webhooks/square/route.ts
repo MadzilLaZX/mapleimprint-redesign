@@ -89,9 +89,16 @@ export async function POST(request: Request) {
   // Passive bookkeeping only -- see recordRefundAndNotify's header. This app never calls Square's
   // refunds API; it only reflects a refund that already happened via Square's own dashboard/API, so
   // our own records (and the owner notification/Sheets log) don't silently keep showing PAID.
+  //
+  // Deliberately handles BOTH refund.created and refund.updated -- Square can report a refund
+  // reaching COMPLETED through either one depending on how fast it settles, and sends them as
+  // genuinely separate events (different event_id). That's exactly why recordRefundAndNotify keys
+  // its own idempotency on refund.id, not on this route's outer event_id dedup: the SAME refund.id
+  // reaching COMPLETED via both events is expected, not an anomaly, and must still only be
+  // recorded once.
   if (event.type === "refund.updated" || event.type === "refund.created") {
     const refund = event.data?.object?.refund;
-    if (refund?.status === "COMPLETED" && refund.payment_id && typeof refund.amount_money?.amount === "number") {
+    if (refund?.status === "COMPLETED" && refund.id && refund.payment_id && typeof refund.amount_money?.amount === "number") {
       const { data: order } = await supabaseAdmin
         .from("MapleOrder")
         .select("id, totalCents, refundedCents")
@@ -101,7 +108,7 @@ export async function POST(request: Request) {
         const refundedCents = refund.amount_money.amount;
         const priorRefunded = (order.refundedCents as number | null) ?? 0;
         const isFullRefund = priorRefunded + refundedCents >= (order.totalCents as number);
-        await recordRefundAndNotify(supabaseAdmin, { orderId: order.id, refundedCents, isFullRefund });
+        await recordRefundAndNotify(supabaseAdmin, { orderId: order.id, refundedCents, isFullRefund, squareRefundId: refund.id });
       }
     }
   }

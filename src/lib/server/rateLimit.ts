@@ -1,0 +1,78 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** Vercel sets x-forwarded-for on every request reaching a Function; the first entry is the
+ *  original client, later entries are intermediate proxies. Falls back to x-real-ip, then a
+ *  constant -- a missing/unparseable IP must never throw or block the request, just collapse
+ *  every such request into one shared bucket (strictly more restrictive than no limiting at all,
+ *  never less). */
+export function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = request.headers.get("x-real-ip");
+  if (realIp) return realIp.trim();
+  return "unknown";
+}
+
+export interface RateLimitResult {
+  allowed: boolean;
+  retryAfterSeconds: number;
+}
+
+/**
+ * Checks and increments a distributed (cross-Vercel-instance) rate-limit bucket, backed by
+ * check_rate_limit() (024_rate_limit_bucket.sql) -- the same Supabase Postgres connection every
+ * other durable pattern in this codebase already uses, not a new piece of infrastructure.
+ *
+ * FAILS OPEN on any infra error (RPC error, missing migration, Supabase outage): returns
+ * `allowed: true` rather than throwing or blocking the request. This matches this codebase's own
+ * established posture for every other optional/defense-in-depth dependency (Sheets, email,
+ * shipping quotes all degrade gracefully rather than taking down the core feature) -- rate
+ * limiting is a NEW layer of abuse mitigation on top of already-working routes, not a replacement
+ * for an existing protection, so a transient Supabase hiccup must not turn into "the owner can't
+ * log into their own admin panel" or "no customer can submit a quote." Logged loudly either way,
+ * so a persistent failure (migration never applied, credentials wrong) is still visible in
+ * practice, not silently inert forever.
+ */
+export async function checkRateLimit(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseAdmin: SupabaseClient<any, any, any>,
+  key: string,
+  maxCount: number,
+  windowSeconds: number,
+): Promise<RateLimitResult> {
+  const { data, error } = await supabaseAdmin.rpc("check_rate_limit", {
+    p_key: key,
+    p_max_count: maxCount,
+    p_window_seconds: windowSeconds,
+  });
+  if (error) {
+    console.error("[rateLimit] check_rate_limit RPC failed -- failing open:", error);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  const row = data?.[0] as { allowed: boolean; retry_after_seconds: number } | undefined;
+  if (!row) {
+    console.error("[rateLimit] check_rate_limit returned no row -- failing open");
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  return { allowed: row.allowed, retryAfterSeconds: row.retry_after_seconds };
+}
+
+/** Named limits for this codebase's abuse-sensitive routes -- generous enough for a genuine
+ *  customer/owner to never notice them, tight enough to make scripted abuse materially slower.
+ *  Keyed per-IP (see getClientIp above); a route combines this with its own name as the bucket
+ *  key (e.g. `admin-login:${ip}`) so different routes never share a bucket. */
+export const RATE_LIMITS = {
+  /** Brute-force friction for the one credential this app guards with a single shared password.
+   *  Tighter than the lead-gen forms since a successful guess has real consequences. */
+  ADMIN_LOGIN: { maxCount: 5, windowSeconds: 15 * 60 },
+  /** The three public lead-gen forms (contact, appointment, quote) share this limit -- a real
+   *  customer submits at most a handful of times per visit; a script submitting hundreds would
+   *  flood the owner's inbox/Sheet and burn Resend/Google API quota. */
+  LEAD_FORM: { maxCount: 5, windowSeconds: 10 * 60 },
+  /** Studio artwork uploads and the general-purpose /api/upload (quote/contact attachments) --
+   *  higher than the lead forms since one legitimate design session uploads several files. */
+  UPLOAD: { maxCount: 20, windowSeconds: 10 * 60 },
+} as const;

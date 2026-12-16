@@ -1154,6 +1154,88 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirty-second round (new session): autonomous hardening sprint — closed a real refund double-count bug, distributed rate limiting, form idempotency, Studio lock UI
+
+Triggered by an explicit "AUTONOMOUS HARDENING SPRINT" directive to stress-test last round's own
+new work (refund tracking, email retry) rather than take it on faith, plus build rate limiting,
+form idempotency, and Studio lock-state UX. All 8 priorities addressed; P6 (Google Sheets Orders
+tab) remains blocked on missing credentials, same as every prior round that touched Sheets setup.
+
+175. **Found and fixed a REAL double-count bug in last round's own refund tracking**, caught by
+    actually stress-testing the scenario the directive asked about rather than re-asserting it was
+    fine: Square sends `refund.created` and `refund.updated` as genuinely separate webhook events
+    (different `event_id` each) when a refund reaches status COMPLETED — the webhook route's outer
+    dedup (`ProcessedWebhookEvent`, keyed on `event_id`) does NOT catch this, so both events reached
+    `record_order_refund()` independently and would have recorded the SAME real-world refund twice
+    (a $20 refund becoming $40 in `refundedCents`). Fixed with migration
+    `023_refund_idempotency_by_square_refund_id.sql`: a new `ProcessedSquareRefund` table, keyed on
+    Square's own refund id (not the webhook event id), claimed atomically BEFORE `MapleOrder` is
+    ever touched. `record_order_refund`'s signature changed (4th param `p_square_refund_id`) —
+    handled per migration 013's own hard-learned lesson: the old 3-parameter overload is explicitly
+    dropped, the new one's grants explicitly set, not left to Postgres's default-PUBLIC-grant trap.
+    Rewrote `refundTracking.pglite.test.ts` to 10 tests, including one literally named after the bug
+    it guards against, plus out-of-order-event and triple-redelivery scenarios.
+176. **Found and fixed a real retry-budget stacking issue** between last round's new `sendEmail`
+    retry and the (unwired, gate-disabled) fulfillment notification retry-sweep: the sweep's own
+    `send` closure called `sendEmail`, which now ALSO retries internally — meaning a persistent
+    failure would cost the sweep ~2s extra per item in a batch, on top of its own 5-attempt budget
+    across separate cron runs. Exported `defaultSender` from `resend.ts` so the sweep can pass
+    `retryDelaysMs=[]` and rely on its own coarser-grained retry mechanism instead of stacking two.
+177. **Built real, distributed (cross-Vercel-instance) rate limiting** — checked first for existing
+    infra (no Redis/Upstash/KV package, env var, or vercel.json entry anywhere in this repo) and
+    concluded Supabase Postgres itself, already the backbone of every other durable pattern here,
+    is a legitimate durable backend to reuse rather than a missing-infrastructure dead end.
+    `024_rate_limit_bucket.sql` (atomic fixed-window UPSERT-and-count, validated under genuine
+    10-concurrent-request races) + `src/lib/server/rateLimit.ts` (fails OPEN on any infra error,
+    matching this codebase's own established degrade-gracefully posture) + wired into admin login,
+    contact, appointment, quote, and both upload routes. 18 new tests (13 for the RPC/wrapper, 5
+    via the existing form/admin suites exercising it indirectly).
+178. **Built real server + client form-submission idempotency for contact/appointment** — these two
+    forms had NO persisted database row at all before this round (only Sheets + email), unlike the
+    quote wizard's existing `QuoteRequest.idempotencyKey` unique constraint. Added
+    `025_form_submission_idempotency.sql` + `src/lib/automation/formIdempotency.ts`, generalizing
+    that exact proven pattern. Client-side: both forms now generate a `crypto.randomUUID()` key and
+    disable their submit button while in flight (`disabled={submitting}`, matching the pattern
+    `QuoteWizard.tsx`/`SquarePaymentSection.tsx` already used — re-confirmed both already had this,
+    not re-built). **Caught a real bug while verifying "legitimate later submissions still
+    work" (explicitly asked for by this round's directive)**: `AppointmentPanel.tsx`'s "Book
+    another appointment" button resets the form but stays mounted — if the idempotency key weren't
+    regenerated there too, a second genuinely-new booking would have been treated as a duplicate of
+    the first and silently returned the FIRST appointment's reference instead of creating the
+    second one. Fixed by regenerating the key in that same reset handler.
+179. **Studio: fixed the exact confusing-error gap found last round.** Reopening an ordered design
+    and making any edit (even an accidental drag) hit the server's 409 and showed "Couldn't save —
+    retrying" in `TopBar.tsx` — actively wrong on two counts: it's never actually retried (409s are
+    deliberately not retried, per `saveNow`'s own comment), and the real reason isn't a transient
+    failure, it's that the design is finalized. Added `isLocked` (derived from
+    `project.status === "ordered"`), which now shows "Ordered — design locked" instead, and gated
+    the autosave effect itself to never even attempt a save once `status === "ordered"` — the
+    futile network round-trip is now prevented, not just mis-explained after the fact.
+180. **Studio: designed (did NOT activate) abandoned-design retention.** Built a READ-ONLY report
+    (`findAbandonedDesignCandidates()`, `GET /api/admin/designs/abandoned?thresholdDays=90`,
+    4 unit tests) that identifies cleanup candidates (never ordered, stale, independently confirmed
+    unreferenced by any real `MapleOrderLine` as defense-in-depth against a stale status column) —
+    zero delete capability exists anywhere in this round's code. The actual policy decision
+    (retention period, row-vs-storage-only removal, manual-vs-automatic trigger) is written up in
+    `docs/abandoned-design-retention-policy.md` as the one open question for the owner, per the
+    explicit "design, not activate" instruction.
+181. **Google Sheets Orders tab (P6): confirmed still blocked, not reattempted beyond one check.**
+    `.env.local` has zero `GOOGLE_SHEET_ID`/`GOOGLE_SERVICE_ACCOUNT_EMAIL` entries — same
+    no-credentials-in-this-environment constraint as every prior round that touched Sheets setup.
+    The code itself (`appendOrderRow`/`appendRefundRow`) was already verified idempotent at the
+    caller layer last round and again this round (refund-id dedup now covers it too) — nothing
+    further to build without real credentials to test against.
+182. **Product images (P7): re-verified, not re-audited, via a genuinely new angle.** Checked
+    whether `products.json` carries any supplier SKU/style-number field that might allow a more
+    precise same-SKU image match than last round's name-based heuristic — it doesn't (only 14
+    fields, none of them an identifier beyond `slug`/`name`). Checked `public/images/products/`
+    for any locally-stored apparel asset that might have been missed — none exist (apparel photos
+    are served from an external CDN, not this repo). Both checks independently reconfirm last
+    round's conclusion (the 35 live, zero-image supplier products genuinely need real photography)
+    without repeating the identical audit.
+183. **Full regression after all of the above**: 610/610 tests, clean `tsc`, clean lint (0 errors,
+    same 32 pre-existing warnings), clean `next build`.
+
 ## Thirty-first round (new session): autonomous engineering sprint — refund tracking, SEO, stale-doc correction
 
 Triggered by an explicit "AUTONOMOUS ENGINEERING SPRINT" directive covering Square payments,

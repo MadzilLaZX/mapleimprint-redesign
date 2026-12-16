@@ -248,34 +248,54 @@ export async function markOrderPaidAndNotify(
  * Records a refund Square told us about (via webhook) -- PASSIVE bookkeeping only. Nothing here or
  * anywhere else in this codebase calls Square's refunds API or moves any money; this exists so an
  * order refunded through Square's own dashboard doesn't silently keep showing PAID forever in our
- * own records. Idempotency for a given Square refund event is handled one layer up, by the webhook
- * route's existing ProcessedWebhookEvent unique-constraint insert -- by the time this runs, we know
- * this specific Square event has never been processed before. record_order_refund()
- * (021_refund_tracking.sql) is itself a single atomic UPDATE, so two DIFFERENT refund events for
- * the same order (a valid case -- multiple partial refunds) can never race each other's
- * read-modify-write of refundedCents.
+ * own records.
+ *
+ * Idempotency is keyed on Square's own refund id (`squareRefundId`), NOT the webhook event id --
+ * found this round while stress-testing: Square sends refund.created AND refund.updated as
+ * SEPARATE events (different event_id each) for the very same refund reaching status COMPLETED,
+ * so the webhook route's existing ProcessedWebhookEvent dedup (keyed on event_id) does NOT prevent
+ * processing the same real-world refund twice. record_order_refund() (023_refund_idempotency_by_
+ * square_refund_id.sql) closes this with its own atomic claim on squareRefundId, checked BEFORE
+ * ever touching MapleOrder -- a second call for the same refund id is a guaranteed no-op
+ * (`already_processed: true`) regardless of which webhook event triggered it, or how many times.
  */
 export async function recordRefundAndNotify(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: SupabaseClient<any, any, any>,
-  { orderId, refundedCents, isFullRefund }: { orderId: string; refundedCents: number; isFullRefund: boolean },
+  {
+    orderId,
+    refundedCents,
+    isFullRefund,
+    squareRefundId,
+  }: { orderId: string; refundedCents: number; isFullRefund: boolean; squareRefundId: string },
 ): Promise<void> {
   const { data: rows, error } = await supabaseAdmin.rpc("record_order_refund", {
     p_order_id: orderId,
     p_refunded_cents: refundedCents,
     p_full_refund: isFullRefund,
+    p_square_refund_id: squareRefundId,
   });
   if (error) {
     console.error("[checkout] record_order_refund failed:", error);
     return;
   }
   const result = rows?.[0] as
-    | { order_reference: string | null; contact_name: string | null; contact_email: string | null; new_refunded_cents: number | null; new_status: string | null }
+    | {
+        order_reference: string | null;
+        contact_name: string | null;
+        contact_email: string | null;
+        new_refunded_cents: number | null;
+        new_status: string | null;
+        already_processed: boolean;
+      }
     | undefined;
-  // A null order_reference means the function's own UPDATE matched nothing -- either this order
-  // was never PAID, or it was already fully REFUNDED. Either way, there's nothing further to do;
-  // see record_order_refund's WHERE clause (status in ('PAID', 'PARTIALLY_REFUNDED')).
-  if (!result?.order_reference) return;
+  // already_processed means this exact Square refund id was already recorded by an earlier call
+  // (a different webhook event for the same refund, or a genuine retry) -- a guaranteed no-op, no
+  // email, no Sheets row, since nothing new happened. A null order_reference with
+  // already_processed=false means the function's own UPDATE matched nothing because the order was
+  // never PAID/PARTIALLY_REFUNDED -- see record_order_refund's WHERE clause. Either way, nothing
+  // further to do.
+  if (result?.already_processed || !result?.order_reference) return;
 
   const { data: order } = await supabaseAdmin.from("MapleOrder").select("totalCents").eq("id", orderId).maybeSingle();
   const totalCents = (order?.totalCents as number) ?? result.new_refunded_cents ?? 0;

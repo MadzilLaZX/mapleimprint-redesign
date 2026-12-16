@@ -4,12 +4,22 @@ import { STUDIO_SESSION_COOKIE } from "@/lib/studio/session";
 import { saveUpload, isSaveUploadError } from "@/lib/uploads/saveUpload";
 import { getSignedAssetUrl } from "@/lib/server/signedStorageUrl";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 
 // Quote-wizard / Mystery-Designer's-Choice file attachment. Previously wrote straight to Google
 // Drive with no Supabase row at all — now goes through the same saveUpload() path Studio's own
 // upload route uses (same bucket, a real Asset row), with Drive kept as a best-effort secondary
 // mirror so staff's existing click-to-view-in-Sheets workflow keeps working.
 export async function POST(request: Request) {
+  const admin = createAdminClient();
+  const rateLimit = await checkRateLimit(admin, `upload:${getClientIp(request)}`, RATE_LIMITS.UPLOAD.maxCount, RATE_LIMITS.UPLOAD.windowSeconds);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many uploads. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+    );
+  }
+
   // The client is responsible for calling getOrCreateClientSessionToken() before uploading (same
   // pattern every product configurator already uses before entering Studio) — this route just
   // requires the resulting cookie to exist, exactly like /api/studio/upload does, so every Asset
@@ -43,7 +53,7 @@ export async function POST(request: Request) {
   // just means no immediate-use URL is available, never the stored permanent public one. Field
   // kept as `publicUrl` for response-shape backward compatibility, but it no longer carries a
   // permanent public URL -- only a short-lived signed one, or null.
-  const signedUrl = await getSignedAssetUrl(createAdminClient(), result.storageBucket, result.storagePath);
+  const signedUrl = await getSignedAssetUrl(admin, result.storageBucket, result.storagePath);
 
   // Response shape kept backward-compatible with the old Drive-only response (fileId/fileName/
   // webViewLink) for any caller that only reads those, with assetId/publicUrl added.

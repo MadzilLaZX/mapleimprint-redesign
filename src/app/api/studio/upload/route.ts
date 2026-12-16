@@ -4,8 +4,18 @@ import { STUDIO_SESSION_COOKIE } from "@/lib/studio/session";
 import { saveUpload, isSaveUploadError } from "@/lib/uploads/saveUpload";
 import { getSignedAssetUrl } from "@/lib/server/signedStorageUrl";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 
 export async function POST(request: Request) {
+  const admin = createAdminClient();
+  const rateLimit = await checkRateLimit(admin, `studio-upload:${getClientIp(request)}`, RATE_LIMITS.UPLOAD.maxCount, RATE_LIMITS.UPLOAD.windowSeconds);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many uploads. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+    );
+  }
+
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(STUDIO_SESSION_COOKIE)?.value;
   if (!sessionToken) {
@@ -37,7 +47,7 @@ export async function POST(request: Request) {
   // on failure, return an error rather than the file's permanent public URL -- the customer sees
   // this as "upload failed, try again" even though the bytes are safely stored, which is the
   // honest state (we can't show it right now) rather than a silently less-protected URL.
-  const url = await getSignedAssetUrl(createAdminClient(), result.storageBucket, result.storagePath);
+  const url = await getSignedAssetUrl(admin, result.storageBucket, result.storagePath);
   if (!url) {
     return NextResponse.json({ error: "Your file was saved, but we couldn't prepare it for preview. Please try again." }, { status: 502 });
   }

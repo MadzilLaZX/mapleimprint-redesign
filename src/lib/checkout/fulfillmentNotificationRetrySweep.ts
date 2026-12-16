@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { sendEmail } from "../automation/email/resend.ts";
+import { sendEmail, defaultSender } from "../automation/email/resend.ts";
 import { isRecipientApprovedForEnvironment } from "../automation/email/emailRecipientGuard.ts";
 import { shipmentConfirmationEmail, deliveryConfirmationEmail } from "../automation/email/templates.ts";
 import { dispatchFulfillmentNotification, type FulfillmentNotificationOutbox } from "./fulfillmentNotificationOutbox.ts";
@@ -176,7 +176,13 @@ export async function findPendingFulfillmentNotifications(
                 trackingNumber: row.trackingNumber,
               })
             : deliveryConfirmationEmail({ reference: order.reference, contactName: order.contactName, contactEmail: order.contactEmail });
-        return sendEmail({ to: order.contactEmail, subject, html, text });
+        // retryDelaysMs=[] -- this sweep IS the outer retry mechanism (MAX_NOTIFICATION_RETRY_ATTEMPTS
+        // across separate cron runs); sendEmail's own short in-process retry (added this round for
+        // the PAID-order path, which has no other retry mechanism at all) would otherwise stack on
+        // top of this one, costing up to ~2s extra PER FAILED ITEM in a batch of up to
+        // NOTIFICATION_SWEEP_BATCH_LIMIT, real latency this sweep doesn't need to pay for a failure
+        // mode it's already built to tolerate at a coarser timescale.
+        return sendEmail({ to: order.contactEmail, subject, html, text }, defaultSender, []);
       },
     });
   }
