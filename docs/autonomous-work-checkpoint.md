@@ -1154,6 +1154,41 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirty-fifth round (new session): staging security hardening — rls_auto_enable public EXECUTE revoked and verified
+
+Explicitly authorized: apply `027_revoke_public_rls_auto_enable.sql` to staging only.
+
+196. **Pre-flight, deeper than last round's investigation**: confirmed connected project is
+    staging (`yqtkfogdcozqrvqblicn`). Found the actual event trigger this round (not just the
+    function) -- `ensure_rls`, firing on `ddl_command_end`, owned by `postgres`, pointing at
+    `rls_auto_enable`, currently enabled. Confirmed via `pg_proc`/`has_function_privilege` that
+    `anon`/`authenticated`/`public` could all directly EXECUTE it before this migration.
+    Reasoned through (standard Postgres semantics, not assumed): event-trigger dispatch is
+    invoked by the system/owner context when a matching DDL command completes, not gated by the
+    invoking role's EXECUTE grant on the function the way a direct `SELECT func()` call is --
+    revoking EXECUTE from anon/authenticated/public cannot stop the trigger from firing.
+197. **Applied migration 027** -- revoked EXECUTE from `anon`, `authenticated`, `public`. Confirmed
+    in `list_migrations` (now shows through 027) and via a fresh privilege query:
+    `anon_execute=false, authenticated_execute=false, public_execute=false` (service_role's
+    privilege, which had only ever been inherited through the `public` grant and never explicitly
+    held, now also reads false -- expected and irrelevant, since nothing in this app's own code
+    calls this function and the event trigger doesn't need it either).
+198. **Proved the event trigger still works, not just reasoned about it**: created a real
+    throwaway table (`public._rls_auto_enable_verify_test`) directly against staging, confirmed
+    `pg_class.relrowsecurity = true` on it (RLS was genuinely auto-enabled, unprompted, by the
+    trigger), then dropped the table immediately. The hardening fix does not break the function's
+    real purpose.
+199. **Re-ran security advisors**: both WARN-level findings
+    (`anon_security_definer_function_executable`, `authenticated_security_definer_function_executable`)
+    are gone. Only the expected, by-design INFO-level `rls_enabled_no_policy` findings remain (12
+    tables, deny-all RLS with no policies -- intentional across this entire schema).
+200. **Reconfirmed all synthetic test data from last round's migration verification is still
+    cleaned up**: `MapleOrder`, `ProcessedSquareRefund`, `RateLimitBucket`,
+    `FormSubmissionIdempotency` all still read 0 rows.
+201. Staging is now fully current through migration 027, with zero outstanding advisor WARNs this
+    engagement introduced or found fixable. Production remains untouched (001-009 only, per
+    existing docs) -- applying 021-027 there remains an explicit owner decision, not done here.
+
 ## Thirty-fourth round (new session): migrations 021-026 applied to staging and verified live
 
 Explicitly authorized: "apply migrations 021-026 to the staging Supabase project only
