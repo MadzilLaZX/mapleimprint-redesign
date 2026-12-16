@@ -61,7 +61,7 @@ test("sendEmail NEVER throws, even when the sender rejects (network failure/time
     throw new Error("ECONNRESET");
   };
   try {
-    const result = await sendEmail({ to: "a@example.com", subject: "s", html: "<p>h</p>", text: "t" }, throwingSender);
+    const result = await sendEmail({ to: "a@example.com", subject: "s", html: "<p>h</p>", text: "t" }, throwingSender, []);
     assert.equal(result, false, "a thrown network error must be caught and reported as false, never propagate");
   } finally {
     restoreEnv();
@@ -72,8 +72,46 @@ test("sendEmail returns false when the sender resolves with an in-band error (no
   setConfigured();
   const erroringSender: ResendSender = async () => ({ error: { message: "invalid recipient" } });
   try {
-    const result = await sendEmail({ to: "bad", subject: "s", html: "<p>h</p>", text: "t" }, erroringSender);
+    const result = await sendEmail({ to: "bad", subject: "s", html: "<p>h</p>", text: "t" }, erroringSender, []);
     assert.equal(result, false);
+  } finally {
+    restoreEnv();
+  }
+});
+
+// Added during this round's email-architecture audit, which found sendEmail had NO retry at all
+// on a transient failure -- one failed attempt and a PAID order's confirmation email was gone
+// forever, with no cron/sweep ever revisiting it. These use retryDelaysMs=[0, 0] (the test-only
+// third parameter) so the retry/give-up branches are exercised without actually waiting.
+
+test("sendEmail retries and succeeds on the second attempt after a transient failure", async () => {
+  setConfigured();
+  let attempts = 0;
+  const flakySender: ResendSender = async () => {
+    attempts++;
+    if (attempts === 1) throw new Error("ETIMEDOUT");
+    return { error: null };
+  };
+  try {
+    const result = await sendEmail({ to: "a@example.com", subject: "s", html: "<p>h</p>", text: "t" }, flakySender, [0, 0]);
+    assert.equal(result, true, "a transient failure followed by a successful retry must report success");
+    assert.equal(attempts, 2);
+  } finally {
+    restoreEnv();
+  }
+});
+
+test("sendEmail gives up and returns false only after exhausting every retry, having tried exactly (1 + retryDelaysMs.length) times", async () => {
+  setConfigured();
+  let attempts = 0;
+  const alwaysFailingSender: ResendSender = async () => {
+    attempts++;
+    return { error: { message: "persistent failure" } };
+  };
+  try {
+    const result = await sendEmail({ to: "a@example.com", subject: "s", html: "<p>h</p>", text: "t" }, alwaysFailingSender, [0, 0]);
+    assert.equal(result, false);
+    assert.equal(attempts, 3, "one initial attempt plus exactly two retries");
   } finally {
     restoreEnv();
   }

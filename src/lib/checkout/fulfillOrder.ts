@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "@/lib/automation/email/resend";
-import { orderConfirmationEmail, adminOrderPaidEmail } from "@/lib/automation/email/templates";
+import { orderConfirmationEmail, adminOrderPaidEmail, adminOrderRefundedEmail } from "@/lib/automation/email/templates";
 import { triggerDesignExport } from "@/lib/studio/exportDesign";
-import { appendOrderRow } from "@/lib/automation/sheets";
+import { appendOrderRow, appendRefundRow } from "@/lib/automation/sheets";
 
 /**
  * The single place an order is marked PAID and notified — called from BOTH the synchronous
@@ -241,5 +241,72 @@ export async function markOrderPaidAndNotify(
     } catch (err) {
       console.error("[checkout] n8n order-confirmation webhook failed:", err);
     }
+  }
+}
+
+/**
+ * Records a refund Square told us about (via webhook) -- PASSIVE bookkeeping only. Nothing here or
+ * anywhere else in this codebase calls Square's refunds API or moves any money; this exists so an
+ * order refunded through Square's own dashboard doesn't silently keep showing PAID forever in our
+ * own records. Idempotency for a given Square refund event is handled one layer up, by the webhook
+ * route's existing ProcessedWebhookEvent unique-constraint insert -- by the time this runs, we know
+ * this specific Square event has never been processed before. record_order_refund()
+ * (021_refund_tracking.sql) is itself a single atomic UPDATE, so two DIFFERENT refund events for
+ * the same order (a valid case -- multiple partial refunds) can never race each other's
+ * read-modify-write of refundedCents.
+ */
+export async function recordRefundAndNotify(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseAdmin: SupabaseClient<any, any, any>,
+  { orderId, refundedCents, isFullRefund }: { orderId: string; refundedCents: number; isFullRefund: boolean },
+): Promise<void> {
+  const { data: rows, error } = await supabaseAdmin.rpc("record_order_refund", {
+    p_order_id: orderId,
+    p_refunded_cents: refundedCents,
+    p_full_refund: isFullRefund,
+  });
+  if (error) {
+    console.error("[checkout] record_order_refund failed:", error);
+    return;
+  }
+  const result = rows?.[0] as
+    | { order_reference: string | null; contact_name: string | null; contact_email: string | null; new_refunded_cents: number | null; new_status: string | null }
+    | undefined;
+  // A null order_reference means the function's own UPDATE matched nothing -- either this order
+  // was never PAID, or it was already fully REFUNDED. Either way, there's nothing further to do;
+  // see record_order_refund's WHERE clause (status in ('PAID', 'PARTIALLY_REFUNDED')).
+  if (!result?.order_reference) return;
+
+  const { data: order } = await supabaseAdmin.from("MapleOrder").select("totalCents").eq("id", orderId).maybeSingle();
+  const totalCents = (order?.totalCents as number) ?? result.new_refunded_cents ?? 0;
+
+  const ownerEmail = process.env.OWNER_NOTIFICATION_EMAIL;
+  if (ownerEmail) {
+    try {
+      const adminEmail = adminOrderRefundedEmail({
+        reference: result.order_reference,
+        contactName: result.contact_name ?? "",
+        contactEmail: result.contact_email ?? "",
+        refundedCents,
+        newRefundedCents: result.new_refunded_cents ?? refundedCents,
+        totalCents,
+        isFullRefund,
+      });
+      await sendEmail({ to: ownerEmail, ...adminEmail });
+    } catch (err) {
+      console.error("[checkout] refund notification email failed:", err);
+    }
+  }
+
+  try {
+    await appendRefundRow({
+      reference: result.order_reference,
+      contactName: result.contact_name ?? "",
+      contactEmail: result.contact_email ?? "",
+      refundedCents,
+      isFullRefund,
+    });
+  } catch (err) {
+    console.error("[checkout] refund log (Google Sheets) failed:", err);
   }
 }

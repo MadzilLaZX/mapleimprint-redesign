@@ -38,6 +38,7 @@ export async function generateMetadata({
   return {
     title: `${found.subLabel} — ${found.cat.name}`,
     description: `Browse ${found.subLabel.toLowerCase()} from Maple Imprint, priced per quantity tier with instant customization.`,
+    alternates: { canonical: `/products/${category}/${subcategory}` },
   };
 }
 

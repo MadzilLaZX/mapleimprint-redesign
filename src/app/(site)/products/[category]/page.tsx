@@ -41,6 +41,7 @@ export async function generateMetadata({
   return {
     title: cat.name,
     description: `${cat.blurb} Instant customization for standard runs, guided quotes for bulk and business orders.`,
+    alternates: { canonical: `/products/${cat.slug}` },
   };
 }
 

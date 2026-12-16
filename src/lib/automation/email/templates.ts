@@ -386,6 +386,52 @@ export function adminOrderPaidEmail(order: AdminOrderPaidInput): { subject: stri
   return { subject, html, text };
 }
 
+interface AdminOrderRefundedInput {
+  reference: string;
+  contactName: string;
+  contactEmail: string;
+  refundedCents: number;
+  newRefundedCents: number;
+  totalCents: number;
+  isFullRefund: boolean;
+}
+
+/** Staff-facing only — notifies the owner that Square reported a refund for this order (issued
+ *  through Square's own dashboard/API, never this app, which has no refund-issuing code at all).
+ *  Exists so a refund processed in Square doesn't go unnoticed here: no email to the CUSTOMER is
+ *  sent by this app either, since Square itself already emails its own refund receipt to the
+ *  cardholder -- duplicating that would risk a confusing, inconsistent second notice. */
+export function adminOrderRefundedEmail(order: AdminOrderRefundedInput): { subject: string; html: string; text: string } {
+  const adminUrl = `${SITE_URL}/admin/orders/${order.reference}`;
+  const subject = `${order.isFullRefund ? "Order fully refunded" : "Partial refund recorded"} — ${order.reference} (${order.contactName})`;
+
+  const text = [
+    `${order.isFullRefund ? "Full refund" : "Partial refund"} recorded for order ${order.reference}.`,
+    `Customer: ${order.contactName} (${order.contactEmail})`,
+    `This refund: ${money(order.refundedCents)}`,
+    `Total refunded so far: ${money(order.newRefundedCents)} of ${money(order.totalCents)}`,
+    "",
+    "This was recorded because Square reported it via webhook -- this site did not issue the refund.",
+    `Manage: ${adminUrl}`,
+  ].join("\n");
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;color:#1a1a1a;max-width:560px;margin:0 auto;">
+      <h2 style="margin-bottom:12px;">${order.isFullRefund ? "Order fully refunded" : "Partial refund recorded"}</h2>
+      <table cellpadding="6" cellspacing="0" style="width:100%;">
+        <tr><td style="font-weight:600;white-space:nowrap;">Reference</td><td>${escapeHtml(order.reference)}</td></tr>
+        <tr><td style="font-weight:600;white-space:nowrap;">Customer</td><td>${escapeHtml(order.contactName)} (${escapeHtml(order.contactEmail)})</td></tr>
+        <tr><td style="font-weight:600;white-space:nowrap;">This refund</td><td>${escapeHtml(money(order.refundedCents))}</td></tr>
+        <tr><td style="font-weight:600;white-space:nowrap;">Refunded so far</td><td>${escapeHtml(money(order.newRefundedCents))} of ${escapeHtml(money(order.totalCents))}</td></tr>
+      </table>
+      <p style="margin-top:16px;color:#595959;font-size:13px;">Recorded from a Square webhook — this site did not issue the refund.</p>
+      <p style="margin-top:8px;"><a href="${adminUrl}">View order & files</a></p>
+    </div>
+  `;
+
+  return { subject, html, text };
+}
+
 export function ownerNotificationEmail(inquiry: ScoredInquiry): { subject: string; html: string; text: string } {
   const subject = `New ${SOURCE_LABEL[inquiry.source]} — ${inquiry.name}${inquiry.organization ? ` (${inquiry.organization})` : ""} — score ${inquiry.score}`;
 

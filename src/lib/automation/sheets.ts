@@ -190,6 +190,57 @@ export async function appendOrderRow(order: PaidOrderRow): Promise<void> {
   }
 }
 
+/** A refund Square reported happened for an already-logged order -- appended as a NEW row (same
+ *  Orders tab, same columns) rather than editing the original PAID row in place. The Sheets API
+ *  has no cheap "find the row for this reference and edit it" operation without reading the whole
+ *  sheet back first, and this tab is a log/record, not a live status dashboard -- a second row
+ *  with Payment Status=REFUNDED/PARTIALLY_REFUNDED for the same Order Reference is unambiguous to
+ *  read and keeps appendOrderRow's simple append-only contract for every caller. */
+export async function appendRefundRow(order: {
+  reference: string;
+  contactName: string;
+  contactEmail: string;
+  refundedCents: number;
+  isFullRefund: boolean;
+}): Promise<void> {
+  const sheets = getSheets();
+  const sheetId = process.env.GOOGLE_SHEET_ID;
+  if (!sheets || !sheetId) {
+    console.warn("[automation] Google Sheets not configured; skipping refund log for", order.reference);
+    return;
+  }
+
+  const row = ORDER_COLUMNS.map((c) => {
+    switch (c) {
+      case "Timestamp":
+        return new Date().toISOString();
+      case "Order Reference":
+        return order.reference;
+      case "Payment Status":
+        return order.isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED";
+      case "Customer Name":
+        return order.contactName;
+      case "Customer Email":
+        return order.contactEmail;
+      case "Total (CAD)":
+        return `-${formatMoney(order.refundedCents)}`;
+      default:
+        return "";
+    }
+  });
+
+  try {
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: sheetId,
+      range: `${ORDERS_SHEET_NAME}!A:A`,
+      valueInputOption: "USER_ENTERED",
+      requestBody: { values: [row] },
+    });
+  } catch (err) {
+    console.error("[automation] Failed to append refund row:", err);
+  }
+}
+
 /**
  * Counts existing references starting with today's `MI-YYYYMMDD-` prefix,
  * used to derive the next sequence number. Returns null when Sheets isn't

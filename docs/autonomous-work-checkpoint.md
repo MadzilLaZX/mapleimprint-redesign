@@ -1154,6 +1154,113 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirty-first round (new session): autonomous engineering sprint — refund tracking, SEO, stale-doc correction
+
+Triggered by an explicit "AUTONOMOUS ENGINEERING SPRINT" directive covering Square payments,
+pricing, Studio, images, email, Sheets, cart/checkout reliability, Studio reliability, artwork
+security, performance, SEO, accessibility, general security, DB consistency, Production readiness,
+and shipping — 19 sections. Used four parallel read-only Explore agents (email architecture, Studio
+reliability, SEO/accessibility, performance) to cover ground efficiently; did hands-on code/DB work
+myself for anything touching schema, security, or financial correctness.
+
+161. **Built the one genuinely missing piece of the Square payments audit: refund tracking.**
+    Grepped the entire `src/` tree for "refund"/"REFUND" and found ZERO application code — no
+    webhook handler, no status value, no notification, despite the client's own audit request
+    explicitly naming refunds. This app still has no code calling Square's refunds API anywhere
+    (and this round adds none) — what was missing was the PASSIVE side: reflecting a refund that
+    already happened via Square's own dashboard. Added: migration `021_refund_tracking.sql`
+    (`PARTIALLY_REFUNDED`/`REFUNDED` status values, a `refundedCents` column, a
+    `record_order_refund()` RPC mirroring `mark_order_paid_and_sync_attempt`'s atomic-UPDATE safety
+    reasoning), wired into `square/route.ts`'s webhook handler for `refund.created`/
+    `refund.updated`, a new owner-only notification email (`adminOrderRefundedEmail` — no customer
+    email, since Square already sends its own refund receipt), and a new Sheets row
+    (`appendRefundRow`). Validated against real embedded Postgres (pglite) with 6 new tests:
+    partial refunds accumulate correctly, a second partial completing to REFUNDED works, refunding
+    a never-paid or already-fully-refunded order is a safe no-op, `refundedCents` can't go
+    negative. **Owner action needed**: Square's webhook subscription (Developer Dashboard) must
+    have `refund.created`/`refund.updated` added as subscribed event types, or Square will simply
+    never call this endpoint for a refund — documented in both the webhook route's own header and
+    `production-deployment-checklist.md`.
+162. **Found and corrected a real, two-weeks-stale claim in `production-deployment-checklist.md`.**
+    Its payment-idempotency row said the `checkoutAttemptId` double-charge fix was "designed,
+    NOT yet wired into the live route" — reading the actual current `pay/route.ts` showed it
+    genuinely IS wired in (checked first, before any Square work, with reuse-order/reuse-Square-
+    Order logic), and `git log` dated that wiring commit 2026-12-03, four days after the checklist
+    row was last edited 2026-11-19. Corrected the row with the accurate current state rather than
+    leaving an owner-facing doc that understates an already-shipped safety fix.
+163. **Database consistency: added migration `022_maple_order_square_id_indexes.sql`** — neither
+    `squareOrderId` nor `squarePaymentId` had an index, despite the webhook handler doing a
+    `.eq()` lookup on one or the other on EVERY Square webhook delivery (a full sequential scan on
+    `MapleOrder`). Purely additive, zero behavior change, validated via pglite.
+164. **SEO: fixed a real, significant gap** — `sitemap.ts` previously emitted only static marketing
+    + category routes, ZERO subcategory or individual product URLs, out of ~1900 products with
+    otherwise-correct per-page metadata. Now derives subcategory + product routes straight from
+    `PRODUCTS`, correctly excluding `status: "draft"` house products (so the sitemap never
+    advertises a URL that 404s) — 3 new tests. Also added `alternates.canonical` and a per-product
+    Open Graph image to the product/category/subcategory pages' `generateMetadata` (previously
+    every shared product URL showed the same generic site-wide OG image).
+165. **Accessibility: investigated, did NOT change** — a sub-agent flagged three `alt=""` cases as
+    gaps (category hero, subcategory tile, gallery thumbnail). Read the full surrounding markup
+    for each: all three sit inside a link that already has an `aria-label` or adjacent visible text
+    conveying the same content — `alt=""` there is the CORRECT pattern (avoids a screen reader
+    announcing the same thing twice), not a bug. Verifying a flagged finding before acting on it
+    avoided making accessibility worse under the banner of fixing it.
+166. **Email reliability: added a short, bounded retry to `sendEmail`** (`resend.ts`) — a
+    sub-agent's audit found NO retry existed anywhere for the PAID customer/owner notification
+    emails; a single transient Resend failure meant that confirmation was gone forever, with no
+    cron ever revisiting it (the separate shipping-notification outbox doesn't cover this path
+    either way). Now retries up to 2 more times with short delays (500ms/1500ms) on either an
+    in-band error or a thrown rejection, via a test-only injectable delay seam so the new tests
+    don't actually wait. 2 new tests (succeeds on retry; gives up only after exhausting every
+    attempt).
+167. **Contact/appointment form idempotency: investigated, NOT built this round.** The quote
+    wizard already has DB-backed idempotency (a unique constraint on `QuoteRequest.idempotencyKey`)
+    but the general-contact and appointment forms have no persisted database row at all (only a
+    Sheets append + email/Telegram) — so there's no table to key a unique constraint against
+    without a new migration. A double-click duplicates a lead email/Telegram ping, which is an
+    annoyance, not a financial or data-integrity bug — documented as a known gap for a future round
+    rather than rushing a fragile in-memory dedupe with no durable backing.
+168. **Re-confirmed, not re-litigated**: the Sheets order-log idempotency (round 30's own new
+    code) inherits the exact same one-shot guarantee as the PAID emails, proven by the existing
+    `fulfillOrder.integration.test.ts`'s duplicate-webhook and concurrent-callback tests — no new
+    test needed, the control-flow is a strict subset of what's already proven.
+169. **Artwork/file security: re-verified `docs/private-bucket-cutover.md`'s claims are current,
+    not stale** — staging's `design-uploads` bucket has been genuinely private with correct RLS
+    (no anon SELECT/listing policy; anon INSERT/UPDATE scoped to the uploader's own session folder)
+    since creation, confirmed via a real query and a real browser smoke test in a prior round.
+    Cross-customer access is already correctly prevented. The only remaining action is flipping
+    PRODUCTION's bucket private (an owner action, already fully documented with an exact 5-step
+    cutover sequence) — not a code gap.
+170. **Studio reliability (sub-agent findings, not fixed this round, by design)**: autosave/freeze/
+    upload-validation/mobile editing all independently verified solid. Two real, low-severity gaps
+    found and left as documented findings rather than touched, per this round's explicit "do not
+    redesign the Studio" instruction: (a) reopening an already-ordered/frozen design doesn't
+    disable the canvas client-side, so an edit attempt hits a generic save-error instead of a clear
+    "this design is locked" message — no data-integrity risk, server always rejects the write; (b)
+    no cleanup job exists for abandoned `DesignProject`/upload rows from customers who never
+    checked out — a storage-cost/hygiene note, not a correctness bug.
+171. **Security**: webhook signature verification (raw-bytes HMAC before JSON parse) and webhook
+    idempotency (unique-constraint-first insert) both re-confirmed solid. Confirmed no rate
+    limiting exists anywhere (admin login included — already self-disclosed in its own code
+    comment as "no infra exists, this is just wall-clock friction") — noted as a pre-existing,
+    disclosed limitation extending to the three public lead-gen routes too, not newly built this
+    round (a correct in-memory limiter isn't possible across Vercel's distributed instances without
+    a durable store this repo doesn't have; inventing a half-working one would be worse than none).
+    `/api/track`'s order lookup re-confirmed correctly scoped (exact reference + exact email,
+    ILIKE wildcards escaped).
+172. **Production/Vercel audit: still blocked, confirmed once this round (not repeatedly).**
+    `mcp__supabase__list_migrations` against the project-scoped staging connector returned the
+    same `password authentication failed for user "postgres"` it has for many prior rounds; no
+    Vercel MCP tool is listed this session either. One check, one honest "still broken," no retry.
+173. **Pricing**: fresh audit of tier boundaries (inclusive on both ends, no gaps/overlaps),
+    CUSTOM/BLANK rounding order (always round-then-multiply-by-integer-quantity, never the
+    reverse), and Square total consistency — all already correct, extensively tested
+    (`checkoutTotalConsistency.test.ts`'s 13 existing tests already cover free-shipping boundary
+    exactness, pickup overrides, and the live `taxProvider` singleton). No new defect found.
+174. **Full regression after all of the above**: 584/584 tests, clean `tsc`, clean lint (0 errors,
+    same 32 pre-existing warnings), clean `next build` (confirms `/sitemap.xml` now statically
+    renders all ~1900 product URLs).
+
 ## Thirtieth round (same session): new client requirements — GST/HST, pricing, images, Google Sheets order log
 
 New business input arrived (first new input in several rounds): client confirmed wanting 13%

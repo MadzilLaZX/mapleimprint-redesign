@@ -34,6 +34,39 @@ const defaultSender: ResendSender = (req) => {
   return resend.emails.send(req);
 };
 
+// Found during this round's email-architecture audit: every caller of sendEmail (the PAID
+// customer/owner notifications in fulfillOrder.ts especially) had NO retry at all on a transient
+// failure -- one failed attempt and the notification was gone forever, with no cron/sweep
+// revisiting it (unlike the separate, unwired fulfillmentNotificationOutbox for SHIPPING emails).
+// A short in-process retry here covers the dominant real-world failure mode (a brief Resend
+// rate-limit or network blip) without needing new durable infra -- it only adds latency on the
+// FAILURE path (the common case, a successful first attempt, is unaffected), and the delays are
+// kept short since fulfillOrder.ts awaits this synchronously before the customer's checkout
+// response returns.
+const RETRY_DELAYS_MS = [500, 1500];
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function sendOnce(
+  sender: ResendSender,
+  from: string,
+  opts: { to: string; subject: string; html: string; text: string },
+): Promise<boolean> {
+  try {
+    const { error } = await sender({ from, to: opts.to, subject: opts.subject, html: opts.html, text: opts.text });
+    if (error) {
+      console.error("[automation] Resend send failed:", error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("[automation] Resend send threw (network failure/timeout):", err);
+    return false;
+  }
+}
+
 /** Returns true only on a confirmed-sent email, false otherwise -- NEVER throws. Every call site
  *  in this codebase used to `await sendEmail(...)` with no try/catch of its own (notify.ts's
  *  Promise.allSettled isolation was the one exception) -- but the Resend SDK's own `.send()` call
@@ -44,10 +77,16 @@ const defaultSender: ResendSender = (req) => {
  *  payment/fulfillment transition into what looks like a failed request -- the worst kind of
  *  false negative, since the money was taken (or the status really did change) but the caller is
  *  told it wasn't. A notification failure must never be confused with, or allowed to mask, the
- *  success of the real business action it's reporting on. */
+ *  success of the real business action it's reporting on.
+ *
+ *  Retries up to RETRY_DELAYS_MS.length additional times on failure (in-band error OR a thrown
+ *  rejection) before giving up and returning false -- see this file's header comment above. */
 export async function sendEmail(
   opts: { to: string; subject: string; html: string; text: string },
   sender: ResendSender = defaultSender,
+  // Test-only seam (same reasoning as the `sender` param above) -- keeps the retry delays real in
+  // production while letting tests exercise the retry/give-up branches without actually waiting.
+  retryDelaysMs: number[] = RETRY_DELAYS_MS,
 ): Promise<boolean> {
   const resend = getResend();
   const from = process.env.RESEND_FROM_EMAIL;
@@ -63,21 +102,13 @@ export async function sendEmail(
     return false;
   }
 
-  try {
-    const { error } = await sender({
-      from,
-      to: opts.to,
-      subject: opts.subject,
-      html: opts.html,
-      text: opts.text,
-    });
-    if (error) {
-      console.error("[automation] Resend send failed:", error);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.error("[automation] Resend send threw (network failure/timeout):", err);
-    return false;
+  if (await sendOnce(sender, from, opts)) return true;
+
+  for (const retryDelayMs of retryDelaysMs) {
+    await delay(retryDelayMs);
+    console.warn(`[automation] Retrying Resend send after failure (subject: "${opts.subject}")`);
+    if (await sendOnce(sender, from, opts)) return true;
   }
+
+  return false;
 }
