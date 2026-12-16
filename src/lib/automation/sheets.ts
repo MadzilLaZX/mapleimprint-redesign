@@ -92,6 +92,104 @@ export async function appendInquiryRow(inquiry: ScoredInquiry, fileLinks: string
   }
 }
 
+const ORDERS_SHEET_NAME = "Orders";
+// Keep this in sync with the header row documented in AUTOMATION.md's Orders-tab setup step.
+const ORDER_COLUMNS = [
+  "Timestamp",
+  "Order Reference",
+  "Payment Status",
+  "Customer Name",
+  "Customer Email",
+  "Fulfillment Method",
+  "Products",
+  "Subtotal (CAD)",
+  "Tax (CAD)",
+  "Shipping (CAD)",
+  "Total (CAD)",
+] as const;
+
+export interface PaidOrderLineSummary {
+  productName: string;
+  quantity: number;
+  /** True when this line references a Studio DesignProject (customer-customized), false for a
+   *  blank/stock line -- deliberately not the design itself: this sheet never carries artwork
+   *  content or a project id, only a yes/no customization signal, per the explicit instruction
+   *  not to expose private customer artwork through a spreadsheet. */
+  isCustomized: boolean;
+}
+
+export interface PaidOrderRow {
+  reference: string;
+  contactName: string;
+  contactEmail: string;
+  fulfillmentMethod: "pickup" | "delivery";
+  lines: PaidOrderLineSummary[];
+  subtotalCents?: number;
+  taxCents?: number;
+  shippingCents?: number;
+  totalCents: number;
+}
+
+function formatMoney(cents: number | undefined): string {
+  return cents == null ? "" : (cents / 100).toFixed(2);
+}
+
+/** Exported purely so the row-building logic is unit-testable without mocking the Google API
+ *  client itself -- same reasoning as resend.ts's injectable ResendSender seam. */
+export function rowForOrder(order: PaidOrderRow): string[] {
+  const products = order.lines
+    .map((l) => `${l.productName} x${l.quantity}${l.isCustomized ? " (Customized)" : ""}`)
+    .join("; ");
+  const values: Record<(typeof ORDER_COLUMNS)[number], string> = {
+    Timestamp: new Date().toISOString(),
+    "Order Reference": order.reference,
+    "Payment Status": "PAID",
+    "Customer Name": order.contactName,
+    "Customer Email": order.contactEmail,
+    "Fulfillment Method": order.fulfillmentMethod,
+    Products: products,
+    "Subtotal (CAD)": formatMoney(order.subtotalCents),
+    "Tax (CAD)": formatMoney(order.taxCents),
+    "Shipping (CAD)": formatMoney(order.shippingCents),
+    "Total (CAD)": formatMoney(order.totalCents),
+  };
+  return ORDER_COLUMNS.map((c) => values[c]);
+}
+
+/**
+ * Appends one row per newly-PAID order to the "Orders" tab of the same spreadsheet the lead log
+ * already uses (GOOGLE_SHEET_ID) -- no new credential, scope, or spreadsheet needed, since the
+ * existing service account's `spreadsheets` scope already covers any tab in that one sheet.
+ * Deliberately excludes raw artwork/design references and the full shipping address -- only a
+ * yes/no customization flag and the fulfillment method, matching the "no sensitive payment
+ * details or private customer artwork in a sheet" instruction this was built for. Best-effort,
+ * same no-op-when-unconfigured/catch-and-log posture as appendInquiryRow -- never throws, so a
+ * missing spreadsheet or a transient Sheets outage can never affect the real PAID transition or
+ * either notification email, both of which have already completed by the time the caller reaches
+ * this. Idempotency is inherited from the caller's own one-shot guarantee (fulfillOrder.ts only
+ * ever reaches this code path once per order, gated by `newly_paid`/`already_emailed`) -- this
+ * function does not need its own duplicate-row check on top of that.
+ */
+export async function appendOrderRow(order: PaidOrderRow): Promise<void> {
+  const sheets = getSheets();
+  const sheetId = process.env.GOOGLE_SHEET_ID;
+  if (!sheets || !sheetId) {
+    console.warn("[automation] Google Sheets not configured; skipping order log for", order.reference);
+    return;
+  }
+
+  try {
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: sheetId,
+      range: `${ORDERS_SHEET_NAME}!A:A`,
+      valueInputOption: "USER_ENTERED",
+      requestBody: { values: [rowForOrder(order)] },
+    });
+  } catch (err) {
+    console.error("[automation] Failed to append order row:", err);
+  }
+}
+
 /**
  * Counts existing references starting with today's `MI-YYYYMMDD-` prefix,
  * used to derive the next sequence number. Returns null when Sheets isn't

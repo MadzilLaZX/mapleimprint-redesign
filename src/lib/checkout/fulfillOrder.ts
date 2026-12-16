@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail } from "@/lib/automation/email/resend";
 import { orderConfirmationEmail, adminOrderPaidEmail } from "@/lib/automation/email/templates";
 import { triggerDesignExport } from "@/lib/studio/exportDesign";
+import { appendOrderRow } from "@/lib/automation/sheets";
 
 /**
  * The single place an order is marked PAID and notified — called from BOTH the synchronous
@@ -170,6 +171,30 @@ export async function markOrderPaidAndNotify(
     } catch (err) {
       console.error("[checkout] admin paid-order notification failed:", err);
     }
+  }
+
+  // Order log for the owner's records -- same best-effort isolation as the two email blocks
+  // above. Reuses the Google service account already configured for the lead log (sheets.ts);
+  // no new credential or scope needed. isCustomized is derived from designProjectId's presence,
+  // never the design content itself.
+  try {
+    await appendOrderRow({
+      reference: transitioned.reference,
+      contactName: transitioned.contactName,
+      contactEmail: transitioned.contactEmail,
+      fulfillmentMethod: fulfillment.method,
+      lines: (lines ?? []).map((l) => ({
+        productName: l.productName as string,
+        quantity: l.quantity as number,
+        isCustomized: l.designProjectId != null,
+      })),
+      subtotalCents: amountBreakdown?.subtotalCents,
+      taxCents: amountBreakdown?.taxCents,
+      shippingCents: amountBreakdown?.shippingCents,
+      totalCents: transitioned.totalCents,
+    });
+  } catch (err) {
+    console.error("[checkout] order log (Google Sheets) failed:", err);
   }
 
   // Production file export (300dpi PNG + SVG where vector-eligible) for every CUSTOM line —

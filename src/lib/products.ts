@@ -3,7 +3,7 @@
 // file has no database/network dependency — it's a static import, same pattern as constants.ts
 // elsewhere in this app. Re-run the export script and rebuild to pick up catalogue changes.
 
-import rawProducts from "./generated/products.json";
+import rawProducts from "./generated/products.json" with { type: "json" };
 import { slugify } from "./slugify";
 import { HOUSE_PRODUCTS } from "./houseProducts/catalogue";
 import { resolveHostedImage } from "./images/resolveHostedImage";

@@ -1154,6 +1154,69 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirtieth round (same session): new client requirements — GST/HST, pricing, images, Google Sheets order log
+
+New business input arrived (first new input in several rounds): client confirmed wanting 13%
+GST/HST, plus six new audit/completion areas (Square, pricing, Studio, images, email receipts,
+Google Sheets + owner notifications).
+
+152. **GST/HST investigated, NOT activated for Production**: found `taxProvider.ts` already
+    implements a complete, CRA-sourced, destination-based Canadian tax provider (all
+    provinces/territories, Ontario HST=13% exactly matching the client's figure, a pickup
+    point-of-sale override, PST/QST deliberately gated separately from the federal GST/HST
+    decision) — already active on every non-Production environment, with Production alone zeroed
+    pending a *registration* confirmation distinct from the rate itself. **Confirmed no
+    double-taxation risk**: grepped the entire codebase for Square's native tax API
+    (`order.taxes`, `CatalogTax`) — zero usage anywhere; tax is always sent to Square as one plain
+    pre-computed line item, so Square has no mechanism to apply its own tax on top. **Confirmed
+    prices are tax-exclusive**: `OrderSummary.tsx` shows Subtotal/Shipping/Tax/Total as four
+    distinct lines, tax added at checkout, matching standard Canadian retail convention — verified
+    by reading the actual rendered breakdown, not assumed. **Not flipped**: the client's message
+    confirms the *rate* but not explicitly the *registration* fact the code's own gate requires,
+    and flipping Production's real tax collection is listed as needing explicit approval in your
+    own stated rules (`checkout-square-payments` unaffected either way — this was investigation,
+    not a decision made unilaterally).
+153. **Found and fixed a real, previously-undetected Node-version compatibility bug**:
+    `src/lib/products.ts`'s bare `import rawProducts from "./generated/products.json"` fails under
+    Node 24.x's stricter ESM JSON-import rules when loaded outside Next.js's own bundler (which
+    tolerates it) — this silently broke `scripts/check-catalog-coverage.mjs`, a real maintenance
+    tool, without affecting the live site at all (confirmed: `npm run build` already worked before
+    this fix, since Turbopack handles bare JSON imports regardless). Fixed with the standard
+    `with { type: "json" }` import attribute; confirmed build/test/typecheck still pass after.
+154. **Fresh pricing audit across the full 1946-product catalogue**: 0 pricing errors (re-run of
+    the now-fixed coverage script) — no new inconsistency found, matching prior rounds' evidence.
+155. **New image-mapping check, not previously done**: scanned the raw generated catalogue data
+    for the same image URL reused across different colour variants within one product (a real
+    class of mapping bug distinct from "missing entirely") — zero found, across all 1769 supplier
+    products. The 73 already-documented "zero images" products are unchanged and still the known,
+    gracefully-handled "Image coming soon" gap — not re-fixed since it needs real supplier photos,
+    which can't be fabricated per this round's own explicit instruction.
+156. **Verified email receipt templates already display tax correctly** — both the customer
+    confirmation and owner-notification emails conditionally show a "Tax" line matching the
+    checkout UI's own breakdown; no change needed, confirmed by reading the actual template code.
+157. **Built the genuinely missing piece: a Google Sheets order log for paid orders.** The
+    existing Sheets integration only ever logged quote/contact *leads*, never orders — confirmed
+    by grep, not assumed. Added `appendOrderRow()` (`sheets.ts`) and wired it into
+    `fulfillOrder.ts` at the exact same point the existing owner-email notification already fires,
+    with identical best-effort/never-blocks-the-real-transition isolation. Reuses the *same*
+    service account already configured for leads (no new credential/scope) — just a second
+    "Orders" tab in the same spreadsheet, documented in `AUTOMATION.md`. Deliberately excludes the
+    shipping address and any design/artwork reference, only a derived yes/no customization flag
+    per line — per the explicit "don't expose artwork or sensitive details in a sheet"
+    instruction. 4 new unit tests for the pure row-building logic (money formatting, product
+    summary, missing-field handling, pickup vs delivery).
+158. **Owner-only action remaining for this feature**: add the `Orders` tab (header row
+    documented in `AUTOMATION.md` step 5a) to whichever spreadsheet `GOOGLE_SHEET_ID` already
+    points at — if that env var or spreadsheet doesn't exist yet in a given environment, the
+    function already no-ops safely (same posture as the existing lead log), so this is additive,
+    never a regression.
+159. **Full regression**: 573/573 unit tests (+4 new), clean `tsc`, clean lint (0 errors, 32
+    pre-existing warnings), clean build.
+160. **Studio coverage**: not re-run as a full journey/Playwright pass — explicitly out of scope
+    per this round's own "do not duplicate existing work" instruction, since nothing in Studio's
+    own code changed and prior rounds (9–12, and the fresh pricing scan above) already found zero
+    unresolved defects across every product family.
+
 ## Twenty-ninth round (new session): connector access still unrestored; confirmed independent engineering is genuinely exhausted, not merely unexplored
 
 Account-level Supabase/Vercel connectors remain unavailable despite three separate claimed fixes
