@@ -1,0 +1,166 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { blankUnitPrice, calculateCustomizePrice, calculateMugDecorationPrice, catalogueDisplayPrice } from "./pricing.ts";
+import type { CatalogueProduct } from "@/lib/products.ts";
+
+// No test file existed for this module at all before this round, despite it being the pricing
+// engine behind the product-detail page, "Buy It Blank", Studio's live total, and
+// priceCartItem.ts's authoritative checkout recompute -- found while fixing a real storefront bug
+// (catalogueDisplayPrice, below). These lock in the EXISTING, already-approved margin/rounding/
+// printing-chart behavior (blankUnitPrice, calculateCustomizePrice, calculateMugDecorationPrice)
+// so this round's changes can prove they never touched it, plus full coverage of the new function.
+
+function tee(overrides: Partial<CatalogueProduct> = {}): CatalogueProduct {
+  return {
+    slug: "test-tee",
+    name: "Test Tee",
+    brandName: "TestBrand",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    description: "",
+    images: [],
+    colours: ["Black"],
+    sizes: ["M"],
+    variants: [{ colourName: "Black", size: "M" }],
+    priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }],
+    startingPrice: 31.33,
+    printRuleVersion: "v1",
+    ...overrides,
+  } as CatalogueProduct;
+}
+
+function houseProduct(overrides: Partial<CatalogueProduct> = {}): CatalogueProduct {
+  return {
+    slug: "test-house-item",
+    name: "Test House Item",
+    brandName: "Maple Imprint",
+    categorySlug: "gifts-promo",
+    subcategorySlug: "bags",
+    description: "",
+    images: [],
+    colours: [],
+    sizes: [],
+    variants: [],
+    priceTiers: null,
+    startingPrice: 2.82,
+    printRuleVersion: "house-v1",
+    houseProductKind: "promo-tote-bag",
+    ...overrides,
+  } as CatalogueProduct;
+}
+
+// --- blankUnitPrice: existing behavior, locked in unchanged ---
+
+test("blankUnitPrice: subtracts the apparel chart's first-location cost (qty-1 tier, $20) from startingPrice", () => {
+  const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
+  assert.equal(blankUnitPrice(product), 11.33);
+});
+
+test("blankUnitPrice: headwear family uses the headwear chart's first-location cost ($12), not the apparel chart's ($20)", () => {
+  const cap: CatalogueProduct = { ...tee(), subcategorySlug: "caps", startingPrice: 24.5 };
+  assert.equal(blankUnitPrice(cap), 12.5);
+});
+
+test("blankUnitPrice: returns null when priceTiers is null, even if startingPrice is set", () => {
+  const product = tee({ priceTiers: null, startingPrice: 20 });
+  assert.equal(blankUnitPrice(product), null);
+});
+
+test("blankUnitPrice: returns null when startingPrice is null", () => {
+  const product = tee({ startingPrice: null });
+  assert.equal(blankUnitPrice(product), null);
+});
+
+test("blankUnitPrice: a mug (no apparel-shaped chart) returns startingPrice unchanged, even with real priceTiers", () => {
+  const mug: CatalogueProduct = { ...tee(), subcategorySlug: "mugs", categorySlug: "drinkware", startingPrice: 9.99, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 9.99 }] };
+  assert.equal(blankUnitPrice(mug), 9.99);
+});
+
+// --- calculateCustomizePrice: existing behavior, locked in unchanged ---
+
+test("calculateCustomizePrice: one print location at qty 1 reproduces the task's own worked example ($11.33 blank + $20 = $31.33)", () => {
+  const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
+  const result = calculateCustomizePrice(product, 1, 1);
+  assert.equal(result?.blankUnitPrice, 11.33);
+  assert.equal(result?.printingSubtotal, 20);
+  assert.equal(result?.designFee, 0, "no automatic design fee for a standard self-service order -- the double-charge bug this file's header documents fixing");
+  assert.equal(result?.total, 31.33);
+});
+
+test("calculateCustomizePrice: two print locations adds exactly one additional-location charge, not a second first-location charge", () => {
+  const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
+  const result = calculateCustomizePrice(product, 1, 2);
+  // $11.33 blank + $20 first + $5 additional = $36.33, matching the task's own Front+Back example.
+  assert.equal(result?.total, 36.33);
+});
+
+test("calculateCustomizePrice: quantity tier changes the chart rate used -- qty 3 uses the 3-10 tier ($18 first, $4.50 additional), not the qty 1-2 tier", () => {
+  const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
+  const result = calculateCustomizePrice(product, 3, 1);
+  assert.equal(result?.quantityTierLabel, "3-10");
+  assert.equal(result?.chartFirstLocationCost, 18);
+  // blank($11.33) + first($18) = $29.33/unit; the task's own Test D worked example.
+  assert.equal(result?.blankUnitPrice, 11.33);
+  const perUnit = Math.round((result!.total / 3) * 100) / 100;
+  assert.equal(perUnit, 29.33);
+});
+
+test("calculateCustomizePrice: returns null for a family with no apparel-shaped chart (e.g. mugs)", () => {
+  const mug: CatalogueProduct = { ...tee(), subcategorySlug: "mugs", categorySlug: "drinkware" };
+  assert.equal(calculateCustomizePrice(mug, 1, 1), null);
+});
+
+// --- calculateMugDecorationPrice: existing behavior, locked in unchanged ---
+
+test("calculateMugDecorationPrice: blank price is startingPrice unchanged, decoration is a separate additive line, never subtracted first", () => {
+  const mug: CatalogueProduct = { ...tee(), subcategorySlug: "mugs", startingPrice: 9.99, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 9.99 }] };
+  const result = calculateMugDecorationPrice(mug, 1, "one_side");
+  assert.equal(result?.blankUnitPrice, 9.99);
+  assert.equal(result?.decorationCostPerUnit, 10.0);
+  assert.equal(result?.total, 19.99);
+});
+
+// --- catalogueDisplayPrice: the fix this round found and made ---
+
+test("catalogueDisplayPrice: THE BUG THIS ROUND FOUND AND FIXED -- an apparel product's Shop display price is the BLANK price, not the chart-inclusive startingPrice", () => {
+  // The task's own worked example: $11.33 blank + $20 first-print = $31.33 stored startingPrice.
+  const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
+  assert.equal(catalogueDisplayPrice(product), 11.33, 'the Shop must show "From $11.33", not "From $31.33"');
+});
+
+test("catalogueDisplayPrice: a house product with no apparel priceTiers (business cards, stickers, mugs, tote bags) shows its startingPrice completely unchanged", () => {
+  const businessCards = houseProduct({ houseProductKind: "business-card", startingPrice: 12.5 });
+  assert.equal(catalogueDisplayPrice(businessCards), 12.5);
+});
+
+test("catalogueDisplayPrice: THE SECOND BUG THIS FIX HAD TO AVOID -- a cheap 'accessory'-family house product (tote bag) must never go negative", () => {
+  // familyFor() maps gifts-promo to "accessory", and chartFor() gives "accessory" the APPAREL
+  // chart for Studio print-AREA purposes -- a naive "always subtract chart[0].firstLocationCost"
+  // fix would compute $2.82 - $20 = -$17.18 for this real product shape. Gating on
+  // `priceTiers === null` (this product's real, correct state -- house products never have real
+  // apparel priceTiers) avoids ever reaching that subtraction.
+  const toteBag = houseProduct({ houseProductKind: "promo-tote-bag", startingPrice: 2.82, priceTiers: null });
+  const result = catalogueDisplayPrice(toteBag);
+  assert.equal(result, 2.82);
+  assert.ok(result! > 0, "must never go negative");
+});
+
+test("catalogueDisplayPrice: null startingPrice stays null (genuinely unpriced, never coerced to $0 or fabricated)", () => {
+  const product = tee({ startingPrice: null });
+  assert.equal(catalogueDisplayPrice(product), null);
+});
+
+test("catalogueDisplayPrice: headwear (caps) also gets the correct chart subtracted, not the apparel one", () => {
+  const cap: CatalogueProduct = { ...tee(), subcategorySlug: "caps", startingPrice: 24.5, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 24.5 }] };
+  assert.equal(catalogueDisplayPrice(cap), 12.5);
+});
+
+test("catalogueDisplayPrice: never consumed by checkout -- priceCartItem.ts's BLANK branch still calls blankUnitPrice() directly, unaffected by this function's existence", () => {
+  // This is a structural assertion, not a behavioral one: confirms the two functions are
+  // independent exports and this file's fix did not alter blankUnitPrice's own signature/behavior
+  // (covered by the tests above) -- the real guarantee checkout is unaffected comes from
+  // priceCartItem.ts's source never importing catalogueDisplayPrice at all.
+  const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
+  assert.equal(blankUnitPrice(product), 11.33);
+  assert.equal(catalogueDisplayPrice(product), blankUnitPrice(product));
+});

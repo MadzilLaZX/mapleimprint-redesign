@@ -1154,6 +1154,80 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirty-sixth round (new session): storefront pricing display fix — Shop prices were showing the customized total, not the blank price
+
+Triggered by a client-reported customer-facing bug with a worked example ($11.33 blank + $20
+print = $31.33 wrongly shown as the Shop price). Confirmed real, found and fixed the exact root
+cause, and separately proved the "unpriced products appear first" complaint was ALREADY fixed by
+prior work in this engagement — not re-built, verified with fresh automated tests against the
+real catalogue.
+
+202. **Confirmed and fixed the real bug**: `src/lib/shopProducts.ts` (feeds `/shop`, the homepage
+    featured rail, and search) and the static `/products/[category]/[subcategory]` page were both
+    displaying `CatalogueProduct.startingPrice` raw -- which, for apparel/headwear-chart products,
+    catalogue-engine's export already bakes the chart's first-location print cost into (confirmed
+    via `src/lib/studio/pricing.ts`'s own header comment, written in an earlier round). A database-
+    wide check found this affected **1252 of 1397** priced products (89%) -- not a cosmetic
+    nitpick, the dominant case. `ProductDetail.tsx` and `ProductCustomizer.tsx` ("Buy It Blank")
+    were ALREADY correct (an earlier round's fix, confirmed by their own code comments referencing
+    a prior "PROJECT_NOTES.md... incident") -- the bug was isolated to catalogue-browsing surfaces.
+203. **Fix: a new, checkout-isolated function** `catalogueDisplayPrice()` (`studio/pricing.ts`) --
+    deliberately NOT a change to `blankUnitPrice()` itself (which `priceCartItem.ts`'s checkout
+    path calls directly), so this round's fix cannot possibly change what a customer is actually
+    charged, only what a listing displays before they click through. Found and avoided a second,
+    adjacent bug while designing it: `blankUnitPrice()` alone can't be reused for every product,
+    because `chartFor()` assigns the apparel chart to the "accessory" family too (gifts-promo/hats-
+    accessories house products, for Studio print-AREA purposes) -- naively subtracting $20 from a
+    $2.82 tote bag would have produced a negative price. Gating on `priceTiers === null` first
+    (genuine house/bundle/price-list products never have real chart tier data) avoids this: those
+    products' startingPrice is returned completely unchanged, exactly matching how they're
+    actually priced.
+204. **Wired into every surface found to read raw startingPrice**: `shopProducts.ts` (covers
+    `/shop`, the homepage featured rail via `homepageFeatured.ts`, and search -- all three read
+    through the same `SHOP_PRODUCTS` array) and the subcategory static page's render loop.
+    Audited and confirmed NO OTHER surface needed changing: category pages show subcategory tiles
+    with no per-product price; "related/recommended/recently-viewed products" do not exist as a
+    feature anywhere in this codebase (nothing to fix); Product/Offer JSON-LD does not exist
+    anywhere either (only Organization/LocalBusiness schema in `layout.tsx`) -- both are honest
+    gaps to report, not things to build from scratch under a pricing-bugfix mandate.
+205. **Major, separate, NOT-fixable-in-frontend finding**: of 549 products with no startingPrice at
+    all, only 3 are a genuine, intentional business decision (`houseProductKind: "quote-only"`
+    or `"price-list"`). The other **546** are real, fully-populated supplier products (Bella+Canvas
+    alone: 52 products, 0 priced, up to 590 real colour/size variants each) with `priceTiers: null`
+    -- a catalogue-engine supplier-sync data gap, not a quote-required business decision, and
+    currently indistinguishable from one in the UI (both just show "Quote required"). Did NOT
+    fabricate prices for these (explicitly prohibited) -- flagged as the single largest unresolved
+    pricing issue, requiring either a live supplier re-sync (credentials this environment has never
+    had) or manual pricing entry, not a code fix.
+206. **Verified Priority 2 (priced-first ordering, sort-before-pagination) was ALREADY correct**,
+    not newly built -- confirmed by reading `shopQuery.ts`'s `sortProducts()`/
+    `partitionByPriceAvailability()` (already partition priced-before-quote, already run on the
+    FULL result set before `/shop/page.tsx`'s own `.slice()` pagination) and the static
+    subcategory page (same partition, pre-pagination since that page has none). Did not re-build
+    this -- wrote the automated test Section 24 of the directive explicitly asked for instead:
+    `shopOrdering.test.ts`, run against the REAL catalogue (`SHOP_PRODUCTS`), iterating every real
+    category, every real subcategory (70+), multiple search queries, and all 3 sort modes,
+    asserting no priced product ever appears after an unpriced one has been seen, across simulated
+    pagination at the real `SHOP_PAGE_SIZE`. All pass on the first run -- genuine confirmation, not
+    an assumption.
+207. **Live, real-browser verification** (dev server + Playwright, not just unit tests): screenshotted
+    `/shop`, a t-shirt subcategory, a product detail page, and a caps subcategory. Confirmed via
+    real rendered DOM text: a real t-shirt's product-detail headline reads "Blank $14.99 / unit ·
+    Customize from $34.99" (exactly the task's own requested presentation, on real data); the Shop
+    grid's computed pagination boundary (page 57 of 80 for All Products, page 39 for Custom Apparel)
+    shows the exact mixed priced/quote-required pattern the task's own worked example describes,
+    confirmed by reading the real rendered page text, not assumed from code.
+208. **New test coverage for a previously-untested, business-critical file**: `studio/pricing.ts`
+    (blankUnitPrice, calculateCustomizePrice, calculateMugDecorationPrice, catalogueDisplayPrice)
+    had ZERO test coverage before this round despite being the pricing engine behind the product
+    page, Studio's live total, and checkout's authoritative recompute -- added `pricing.test.ts`
+    (16 tests) locking in the EXISTING approved margin/chart/rounding behavior unchanged, plus full
+    coverage of the new function including the negative-price bug it was specifically designed to
+    avoid.
+209. **Full regression**: 640/640 tests (21 new), clean `tsc`, clean lint (0 errors, same 32
+    pre-existing warnings), clean `next build` (1908 product detail pages + 70 subcategory pages
+    all statically regenerated with no errors).
+
 ## Thirty-fifth round (new session): staging security hardening — rls_auto_enable public EXECUTE revoked and verified
 
 Explicitly authorized: apply `027_revoke_public_rls_auto_enable.sql` to staging only.

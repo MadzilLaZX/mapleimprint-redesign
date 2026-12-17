@@ -4,6 +4,7 @@ import { getProductsBySubcategory } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
 import { resolveSubcategoryImage } from "@/lib/subcategoryImage";
+import { catalogueDisplayPrice } from "@/lib/studio/pricing";
 
 export type ShopProduct = {
   id: string;
@@ -29,8 +30,10 @@ export type ShopProduct = {
    *  anyway so tests/consumers can assert card and destination agree without recomputing it. */
   defaultColour: string | null;
   href: string;
-  /** Price at the lowest quantity tier, from the client's own print-cost chart — null when no
-   *  real catalogue product exists for this subcategory yet (not a guess, an honest "not priced"). */
+  /** The BLANK retail starting price (catalogueDisplayPrice() — see studio/pricing.ts), never the
+   *  chart-inclusive customized price. Null when no real catalogue product exists for this
+   *  subcategory yet, or when pricing genuinely isn't resolvable (not a guess, an honest
+   *  "not priced"). */
   startingPrice: number | null;
   /** What startingPrice buys — "unit" for most products, e.g. "case of 36" for bundle products. */
   priceUnit: string;
@@ -60,7 +63,7 @@ export const SHOP_PRODUCTS: ShopProduct[] = PRODUCT_CATEGORIES.flatMap((cat) =>
           image: hero?.url ?? resolveSubcategoryImage(cat.slug, subSlug),
           defaultColour: defaultColour || null,
           href: `/products/${cat.slug}/${subSlug}/${p.slug}`,
-          startingPrice: p.startingPrice,
+          startingPrice: catalogueDisplayPrice(p),
           priceUnit: priceUnitLabel(p),
         };
       });

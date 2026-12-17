@@ -114,6 +114,33 @@ export function blankUnitPrice(product: CatalogueProduct): number | null {
   return round2(product.startingPrice - chart[0].firstLocationCost);
 }
 
+/**
+ * The lowest genuine customer-purchasable starting price for catalogue DISPLAY surfaces only —
+ * Shop card, homepage rail, category/subcategory grid, search results. Deliberately NOT consumed
+ * by checkout (priceCartItem.ts keeps calling blankUnitPrice()/calculateCustomizePrice() directly)
+ * so nothing here can ever change what a customer is actually charged — this function only decides
+ * what number a listing shows before the customer clicks through.
+ *
+ * Found during a storefront pricing audit: every catalogue listing surface was showing
+ * `product.startingPrice` raw, which for apparel/headwear-chart products already has the chart's
+ * first-location print cost baked in (catalogue-engine's export bakes priceTiers' chart cost into
+ * startingPrice — see this file's header) — a $11.33 blank t-shirt was showing as $31.33. For
+ * every other product (house products, bundle products, or any supplier item missing chart tier
+ * data entirely — confirmed by `priceTiers === null`), startingPrice was NEVER chart-inclusive to
+ * begin with, so it's returned completely unchanged — blankUnitPrice() alone can't safely be
+ * reused for this check: `chartFor()` returns a real chart for the "accessory" family too (gifts-
+ * promo/hats-accessories house products reuse Studio's apparel print-AREA geometry), so calling it
+ * on, say, a $2.82 tote bag with no real priceTiers would subtract $20 and show a negative price.
+ * Gating on `priceTiers === null` first avoids that: only products that genuinely went through
+ * catalogue-engine's chart-inclusive apparel pricing formula (which always sets real priceTiers)
+ * ever get the subtraction.
+ */
+export function catalogueDisplayPrice(product: CatalogueProduct): number | null {
+  if (product.startingPrice === null) return null;
+  if (product.priceTiers === null) return product.startingPrice;
+  return blankUnitPrice(product);
+}
+
 export interface CustomizePriceBreakdown {
   blankUnitPrice: number;
   blankSubtotal: number;
