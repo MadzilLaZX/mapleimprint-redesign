@@ -36,8 +36,15 @@ export function ProductCard({ product }: { product: ShopProduct }) {
               From {formatUnitPrice(product.startingPrice)}
               <span className="font-normal text-muted"> / {product.priceUnit}</span>
             </>
-          ) : (
+          ) : product.priceStatus === "quote_required" ? (
             <span className="font-normal text-muted">Quote required</span>
+          ) : (
+            // price_pending: a genuine, currently-unresolved supplier-data gap (see
+            // resolveProductPriceStatus()'s header, studio/pricing.ts) -- distinct from a deliberate
+            // quote-required decision, so a customer/staff member doesn't request a quote for an
+            // item with no cost on file at all. Expected to resolve on its own once a fresh supplier
+            // sync picks up current pricing/stock, not a permanent state.
+            <span className="font-normal text-muted">Price unavailable</span>
           )}
         </p>
         <Link

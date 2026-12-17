@@ -11,8 +11,8 @@ import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { getProductsBySubcategory, subcategorySlugify } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
-import { partitionByPriceAvailability, sortByImageReliability } from "@/lib/shopQuery";
-import { catalogueDisplayPrice } from "@/lib/studio/pricing";
+import { partitionByPriceStatus, sortByImageReliability } from "@/lib/shopQuery";
+import { catalogueDisplayPrice, resolveProductPriceStatus } from "@/lib/studio/pricing";
 
 function findSubcategory(categorySlug: string, subcategorySlug: string) {
   const cat = PRODUCT_CATEGORIES.find((c) => c.slug === categorySlug);
@@ -53,18 +53,24 @@ export default async function SubcategoryPage({
   if (!found) notFound();
 
   const { cat, subLabel } = found;
-  // Priced (checkout-ready) products first, quote-required products after — this is a static page
-  // built at next build time, so the ordering is baked into the HTML with no client-side reorder.
-  const { priced, quoteRequired } = partitionByPriceAvailability(getProductsBySubcategory(category, subcategory));
+  // Priced (checkout-ready) products first, then genuine quote-required (a permanent business/
+  // architecture decision), then price-pending last (a genuine, currently-unresolved supplier-data
+  // gap -- see resolveProductPriceStatus()'s own header for the full distinction) -- this is a
+  // static page built at next build time, so the ordering is baked into the HTML with no
+  // client-side reorder.
+  const { priced, quoteRequired, pricePending } = partitionByPriceStatus(
+    getProductsBySubcategory(category, subcategory),
+    resolveProductPriceStatus,
+  );
   // Within the priced group: products with a likely-to-load cover image come first, same
   // reliability-based tiebreaker /shop's "featured" sort uses (sortProducts, shopQuery.ts) --
   // this subcategory listing has no sort control at all, so this is its only ordering rule
-  // besides priced-before-quote-required. Computed from the SAME cover resolution the render
-  // loop below uses (heroImageFor/defaultColourFor), not a separate guess, so sort order and
-  // displayed image can never disagree.
+  // besides priced-first. Computed from the SAME cover resolution the render loop below uses
+  // (heroImageFor/defaultColourFor), not a separate guess, so sort order and displayed image can
+  // never disagree.
   const resolveCover = (product: (typeof priced)[number]) => heroImageFor(product, defaultColourFor(product)) ?? product.images[0] ?? null;
   const sortedPriced = sortByImageReliability(priced, (p) => resolveCover(p)?.url ?? null);
-  const products = [...sortedPriced, ...quoteRequired];
+  const products = [...sortedPriced, ...quoteRequired, ...pricePending];
 
   return (
     <>

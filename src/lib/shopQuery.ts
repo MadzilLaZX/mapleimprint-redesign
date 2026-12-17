@@ -4,6 +4,7 @@
 // filter/sort/page state lives in the URL (bookmarkable, back/forward-safe, indexable).
 
 import type { ShopProduct } from "@/lib/shopProducts";
+import type { ProductPriceStatus } from "@/lib/studio/pricing";
 
 export const SHOP_PAGE_SIZE = 24;
 
@@ -97,24 +98,43 @@ export function parseSort(value: string | undefined): ShopSort {
   return value === "price-asc" || value === "price-desc" ? value : "featured";
 }
 
-/** Priced (checkout-ready) items always come before quote-required ones — a customer should never
- *  have to scroll past "Quote required" cards to reach products they can actually buy right now.
- *  Generic over any item with a `startingPrice`, so both the live /shop listing (ShopProduct) and
- *  the statically-built /products/[category]/[subcategory] pages (CatalogueProduct) can share the
- *  exact same rule instead of drifting into two different implementations. */
-export function partitionByPriceAvailability<T extends { startingPrice: number | null }>(items: T[]): {
-  priced: T[];
-  quoteRequired: T[];
-} {
-  return {
-    priced: items.filter((p) => p.startingPrice !== null),
-    quoteRequired: items.filter((p) => p.startingPrice === null),
-  };
+/** Three-way catalogue ordering: PRICED, then genuine QUOTE_REQUIRED (a permanent business/
+ *  architecture decision -- a house quote-only product, or one of the three structurally-
+ *  unchartable hats-accessories subcategories -- see resolveProductPriceStatus()'s own header),
+ *  then PRICE_PENDING last (a genuine supplier-data gap that may resolve on its own once a fresh
+ *  catalogue sync picks up restocked inventory -- never a guess, never fabricated).
+ *
+ *  Added during the supplier-pricing-recovery audit: before this, both buckets were a single
+ *  "quoteRequired" group shown identically as "Quote required," conflating "we've deliberately
+ *  chosen not to price this" with "we currently have no cost basis to quote from at all." A
+ *  customer/owner could request a quote for a price_pending item and get told there's no cost on
+ *  file -- confusing, and avoidable by keeping the two states distinct everywhere they're used.
+ *
+ *  Generic over any item via a `getStatus` accessor (same pattern as sortByImageReliability's
+ *  `getImageUrl` above) so both the live /shop listing (ShopProduct, status precomputed once at
+ *  catalogue-build time) and the statically-built /products/[category]/[subcategory] pages
+ *  (CatalogueProduct, status computed on demand via resolveProductPriceStatus()) share the exact
+ *  same ordering rule instead of drifting into two different implementations. */
+export function partitionByPriceStatus<T>(
+  items: T[],
+  getStatus: (item: T) => ProductPriceStatus,
+): { priced: T[]; quoteRequired: T[]; pricePending: T[] } {
+  const priced: T[] = [];
+  const quoteRequired: T[] = [];
+  const pricePending: T[] = [];
+  for (const item of items) {
+    const status = getStatus(item);
+    if (status === "priced") priced.push(item);
+    else if (status === "quote_required") quoteRequired.push(item);
+    else pricePending.push(item);
+  }
+  return { priced, quoteRequired, pricePending };
 }
 
-/** Priced products first (see partitionByPriceAvailability above); the requested sort is applied
- *  only as the secondary key, within each group. Used by every /shop listing (category, search,
- *  sort, pagination all flow through here) so the rule holds across the whole surface.
+/** Priced products first, then quote-required, then price-pending (see partitionByPriceStatus
+ *  above); the requested sort is applied only as the secondary key, within the PRICED group.
+ *  Used by every /shop listing (category, search, sort, pagination all flow through here) so the
+ *  rule holds across the whole surface.
  *
  *  Within "featured" (the default -- what a customer sees with no sort/search applied, including
  *  the very first page load of any category) specifically: products with a likely-to-load image
@@ -125,7 +145,7 @@ export function partitionByPriceAvailability<T extends { startingPrice: number |
  *  this reordering is deliberately NOT applied there, since overriding an explicit price sort
  *  with an image-reliability tiebreaker would defeat the point of asking for it. */
 export function sortProducts(products: ShopProduct[], sort: ShopSort): ShopProduct[] {
-  const { priced, quoteRequired } = partitionByPriceAvailability(products);
+  const { priced, quoteRequired, pricePending } = partitionByPriceStatus(products, (p) => p.priceStatus);
   let sortedPriced: ShopProduct[];
   if (sort === "featured") {
     sortedPriced = sortByImageReliability(priced, (p) => p.image);
@@ -133,7 +153,7 @@ export function sortProducts(products: ShopProduct[], sort: ShopSort): ShopProdu
     const direction = sort === "price-asc" ? 1 : -1;
     sortedPriced = [...priced].sort((a, b) => (a.startingPrice! - b.startingPrice!) * direction);
   }
-  return [...sortedPriced, ...quoteRequired];
+  return [...sortedPriced, ...quoteRequired, ...pricePending];
 }
 
 export function searchProducts(products: ShopProduct[], query: string): ShopProduct[] {

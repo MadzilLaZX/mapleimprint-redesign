@@ -4,7 +4,7 @@ import { getProductsBySubcategory } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
 import { resolveSubcategoryImage } from "@/lib/subcategoryImage";
-import { catalogueDisplayPrice } from "@/lib/studio/pricing";
+import { catalogueDisplayPrice, resolveProductPriceStatus, type ProductPriceStatus } from "@/lib/studio/pricing";
 
 export type ShopProduct = {
   id: string;
@@ -37,6 +37,10 @@ export type ShopProduct = {
   startingPrice: number | null;
   /** What startingPrice buys — "unit" for most products, e.g. "case of 36" for bundle products. */
   priceUnit: string;
+  /** Why startingPrice is null, when it is — see resolveProductPriceStatus() (studio/pricing.ts)
+   *  for the full distinction between a genuine, permanent quote-required decision and a
+   *  currently-unresolved supplier-data gap. Always "priced" when startingPrice is non-null. */
+  priceStatus: ProductPriceStatus;
 };
 
 // Where real catalogue data exists (currently: T-shirts, imported from S&S — see
@@ -65,6 +69,7 @@ export const SHOP_PRODUCTS: ShopProduct[] = PRODUCT_CATEGORIES.flatMap((cat) =>
           href: `/products/${cat.slug}/${subSlug}/${p.slug}`,
           startingPrice: catalogueDisplayPrice(p),
           priceUnit: priceUnitLabel(p),
+          priceStatus: resolveProductPriceStatus(p),
         };
       });
     }
@@ -83,6 +88,9 @@ export const SHOP_PRODUCTS: ShopProduct[] = PRODUCT_CATEGORIES.flatMap((cat) =>
         href: `/products/${cat.slug}`,
         startingPrice: null,
         priceUnit: "unit",
+        // No real catalogue product exists for this subcategory yet at all -- not a quote-required
+        // decision, closer in spirit to "pending real catalogue data."
+        priceStatus: "price_pending",
       },
     ];
   }),

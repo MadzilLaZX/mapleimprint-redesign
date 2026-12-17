@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sortProducts, isKnownUnreliableImageHost, sortByImageReliability, partitionByPriceAvailability, searchProducts, buildShopUrl } from "./shopQuery.ts";
+import { sortProducts, isKnownUnreliableImageHost, sortByImageReliability, partitionByPriceStatus, searchProducts, buildShopUrl } from "./shopQuery.ts";
 import type { ShopProduct } from "./shopProducts.ts";
+import type { ProductPriceStatus } from "./studio/pricing.ts";
 
 // REGRESSION, found via a real diagnosis of a "the whole Shop grid shows placeholders" report:
 // the default "featured" sort previously preserved pure catalogue import order, which happened
@@ -14,6 +15,11 @@ import type { ShopProduct } from "./shopProducts.ts";
 // all placeholders regardless of how many working photos existed elsewhere in the same category.
 
 function fixtureProduct(overrides: Partial<ShopProduct> = {}): ShopProduct {
+  const startingPrice = overrides.startingPrice !== undefined ? overrides.startingPrice : 10;
+  // Default priceStatus tracks startingPrice unless the caller explicitly overrides it (needed to
+  // construct a price_pending fixture, which is also startingPrice: null but a different status
+  // from the default "quote_required" null case).
+  const defaultStatus: ProductPriceStatus = startingPrice !== null ? "priced" : "quote_required";
   return {
     id: "test-id",
     name: "Test Product",
@@ -27,6 +33,7 @@ function fixtureProduct(overrides: Partial<ShopProduct> = {}): ShopProduct {
     href: "/products/custom-apparel/t-shirts/test",
     startingPrice: 10,
     priceUnit: "unit",
+    priceStatus: defaultStatus,
     ...overrides,
   };
 }
@@ -99,15 +106,31 @@ test("quote-required (unpriced) products still always come after every priced pr
   assert.deepEqual(result.map((p) => p.id), ["priced-unreliable", "quote-required"]);
 });
 
-test("existing partitionByPriceAvailability/searchProducts/buildShopUrl behavior is unchanged", () => {
-  const priced = fixtureProduct({ id: "p", startingPrice: 10 });
-  const unpriced = fixtureProduct({ id: "u", startingPrice: null });
-  const { priced: p, quoteRequired: q } = partitionByPriceAvailability([priced, unpriced]);
-  assert.deepEqual(p.map((x) => x.id), ["p"]);
-  assert.deepEqual(q.map((x) => x.id), ["u"]);
-
+test("existing searchProducts/buildShopUrl behavior is unchanged", () => {
   assert.deepEqual(searchProducts([fixtureProduct({ id: "a", name: "Red Shirt" })], "red").map((x) => x.id), ["a"]);
   assert.equal(buildShopUrl({}, { category: "custom-apparel" }), "/shop?category=custom-apparel");
+});
+
+test("partitionByPriceStatus: three-way split -- priced, quote_required, and price_pending each land in their own bucket", () => {
+  const priced = fixtureProduct({ id: "p", startingPrice: 10, priceStatus: "priced" });
+  const quoteRequired = fixtureProduct({ id: "q", startingPrice: null, priceStatus: "quote_required" });
+  const pricePending = fixtureProduct({ id: "pp", startingPrice: null, priceStatus: "price_pending" });
+  const result = partitionByPriceStatus([pricePending, quoteRequired, priced], (x) => x.priceStatus);
+  assert.deepEqual(result.priced.map((x) => x.id), ["p"]);
+  assert.deepEqual(result.quoteRequired.map((x) => x.id), ["q"]);
+  assert.deepEqual(result.pricePending.map((x) => x.id), ["pp"]);
+});
+
+test("sortProducts: THE SUPPLIER-PRICING-RECOVERY ORDERING FIX -- priced, then genuine quote_required, then price_pending last, never conflated", () => {
+  const pricePending = fixtureProduct({ id: "price-pending", startingPrice: null, priceStatus: "price_pending" });
+  const quoteRequired = fixtureProduct({ id: "quote-required", startingPrice: null, priceStatus: "quote_required" });
+  const priced = fixtureProduct({ id: "priced", startingPrice: 10, priceStatus: "priced" });
+
+  // Deliberately worst-case input order (price_pending first) -- the real-world ordering bug this
+  // guards against is a data gap accidentally sorting ahead of a priced or even a genuinely
+  // quote-required product.
+  const result = sortProducts([pricePending, quoteRequired, priced], "featured");
+  assert.deepEqual(result.map((p) => p.id), ["priced", "quote-required", "price-pending"]);
 });
 
 test("sortByImageReliability: works over any shape via its getImageUrl accessor, not just ShopProduct -- used by the static /products/[category]/[subcategory] pages, which have a different item shape (CatalogueProduct)", () => {

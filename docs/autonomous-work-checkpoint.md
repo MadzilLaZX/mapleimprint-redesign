@@ -1154,6 +1154,65 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirty-seventh round (new session): supplier pricing recovery — traced the real pipeline, found and fixed a second pricing-display bug, classified the 546 by genuine root cause
+
+Investigated the 546 missing-price products by tracing the ACTUAL pipeline source
+(catalogue-engine/scripts/export-products-for-frontend.mjs, src/sync/catalogue-import.ts,
+src/catalogue/promote.ts, both supplier connectors) rather than re-deriving from the exported JSON
+alone.
+
+210. **Root cause, traced through real code, not guessed**: catalogue-engine's export only prices a
+    product when at least one variant has a currently `isOrderable: true` supplier offer
+    (`cheapestOrderableOffer()`). Both connectors compute `isOrderable` from LIVE, point-in-time
+    warehouse stock (`SSActivewearConnector.ts`: `warehouses.some(w => !w.closeout && w.qty > 0)`;
+    `SanMarConnector.ts`: `!isDiscontinued && quantity > 0`) -- a structural, intentional design
+    (never advertise a price for something with zero current stock), not a bug. Confirmed this
+    explains the real data: Bella+Canvas (52 products, 0 priced, up to 590 real colour/size
+    variants each) has genuine `ProductVariant` rows (created once at promotion, permanent)
+    alongside zero currently-orderable `SupplierVariantOffer` rows -- consistent with an entire
+    brand being simultaneously out of stock/paused at the last sync, not a mapping failure. No live
+    catalogue-engine DB access exists in this environment (confirmed: no `.env`, no `.cache/`
+    directory with a raw supplier dump) -- this conclusion is well-evidenced from code tracing, not
+    independently confirmed against live data.
+211. **Searched for recoverable cost data -- found none locally**: no `.cache/sanmar-bulkdata-*.json`
+    (the one local cache source `capture-sanmar-bulkdata.mjs` would have written), no DATABASE_URL,
+    no raw dump of any kind. Nothing to recover without live supplier/DB credentials, which this
+    environment has never had. Did not fabricate a cost for any of the 546.
+212. **Found and fixed a SECOND, more severe pricing-display bug while investigating** (not part of
+    the original 546 -- a new, concrete, customer-facing defect): `catalogueDisplayPrice()`
+    (added last round) gated only on `priceTiers === null`, which correctly handled business-card/
+    sticker/mug/tote-bag house products (priceTiers genuinely null) but NOT `houseProductKind:
+    "price-list"` items (letterhead, business envelopes, rack cards, gift certificates, and 24
+    other stationery/price-list products) -- these have a real, non-null `priceTiers` array of
+    their OWN (quantity-discount tiers for a flat print product), a completely different structure
+    from the apparel chart despite the same field name. Their subcategory ("stationery") isn't in
+    `familyFor()`'s explicit list, so it defaulted to the "tee" family, which gets the apparel
+    chart -- the function was subtracting the apparel chart's $20 from a $0.39 starting price,
+    displaying **"From -$19.61"** for 28 real products. Fixed by checking `houseProductKind` FIRST
+    (any house product always shows `startingPrice` unchanged, regardless of its own priceTiers
+    contents) -- confirmed live in a real browser (Playwright + local dev server): the Stationery
+    subcategory grid now shows "From $0.39" for Letterhead, no negative price anywhere.
+213. **Precise, evidence-based 3-way classification** (not a blanket "546 quote required"): added
+    `resolveProductPriceStatus()` distinguishing `quote_required` (a genuine, PERMANENT business/
+    architecture decision -- `houseProductKind: "quote-only"/"price-list"`, OR one of the three
+    hats-accessories subcategories catalogue-engine's own `route-map.mjs` comment says have no
+    print-cost chart at all: bags, aprons, accessories -- 117 products) from `price_pending` (a
+    genuine, CURRENTLY-UNRESOLVED supplier-data gap in an otherwise chart-eligible apparel/
+    headwear/workwear subcategory -- 432 products, expected to shrink on its own once a fresh
+    supplier sync picks up restocked inventory). Extended `sortProducts`/the subcategory page to a
+    3-way ordering (priced, then quote_required, then price_pending) via a new generic
+    `partitionByPriceStatus()` (accessor-based, same pattern as `sortByImageReliability`).
+    `ProductCard.tsx` now shows "Price unavailable" for price_pending vs "Quote required" for
+    quote_required, so a customer/owner never requests a quote for an item with no cost basis on
+    file. Confirmed live: `/shop?category=hats-accessories&subcategory=bags` shows "Quote
+    required"; the Shop's last page shows "Price unavailable" for the price_pending tail.
+214. **Full regression**: 653/653 tests (13 new: a database-wide negative-price invariant, the
+    exact price-list regression case, per-houseProductKind coverage, 3-way ordering on real
+    catalogue data), clean `tsc`, clean lint, clean build. No importer/sync code defect was found
+    or needed fixing -- the pipeline behaves correctly and intentionally; the two things that
+    genuinely needed fixing (the negative-price display bug, and the quote-vs-pending conflation)
+    were both display-layer, both fixed this round.
+
 ## Thirty-sixth round (new session): storefront pricing display fix — Shop prices were showing the customized total, not the blank price
 
 Triggered by a client-reported customer-facing bug with a worked example ($11.33 blank + $20

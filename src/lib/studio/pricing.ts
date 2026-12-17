@@ -126,19 +126,72 @@ export function blankUnitPrice(product: CatalogueProduct): number | null {
  * first-location print cost baked in (catalogue-engine's export bakes priceTiers' chart cost into
  * startingPrice — see this file's header) — a $11.33 blank t-shirt was showing as $31.33. For
  * every other product (house products, bundle products, or any supplier item missing chart tier
- * data entirely — confirmed by `priceTiers === null`), startingPrice was NEVER chart-inclusive to
- * begin with, so it's returned completely unchanged — blankUnitPrice() alone can't safely be
- * reused for this check: `chartFor()` returns a real chart for the "accessory" family too (gifts-
- * promo/hats-accessories house products reuse Studio's apparel print-AREA geometry), so calling it
- * on, say, a $2.82 tote bag with no real priceTiers would subtract $20 and show a negative price.
- * Gating on `priceTiers === null` first avoids that: only products that genuinely went through
- * catalogue-engine's chart-inclusive apparel pricing formula (which always sets real priceTiers)
- * ever get the subtraction.
+ * data entirely), startingPrice was NEVER chart-inclusive to begin with, so it's returned
+ * completely unchanged.
+ *
+ * REGRESSION found and fixed during the follow-up supplier-pricing-recovery audit: `priceTiers
+ * === null` alone is NOT a sufficient gate. `houseProductKind: "price-list"` house products
+ * (printCatalogue.ts — letterhead, business envelopes, rack cards, and other stationery/price-list
+ * items) DO carry a real, non-null `priceTiers` array — but it's that product's OWN quantity-
+ * discount tier ladder (e.g. $0.39/unit at 100-199, cheaper per-unit at higher quantities), a
+ * completely different structure with the same field name, not catalogue-engine's apparel chart
+ * output. These subcategories (e.g. "stationery") aren't in `familyFor()`'s explicit mapping list,
+ * so they default to the "tee" family, which `chartFor()` gives the apparel chart to — so this
+ * function was subtracting the apparel chart's $20 first-location cost from a $0.39 starting
+ * price, displaying "From -$19.61" for 28 real products. Confirmed and fixed by checking
+ * `houseProductKind` FIRST: ANY house product (business-card, sticker, mug-*, promo-*, price-list,
+ * quote-only, banner, ...) never went through catalogue-engine's apparel pricing formula
+ * regardless of what its own `priceTiers` field happens to contain, so it always displays
+ * `startingPrice` unchanged — only a genuine supplier product (no houseProductKind at all) with
+ * real priceTiers ever reaches the chart subtraction below.
  */
 export function catalogueDisplayPrice(product: CatalogueProduct): number | null {
   if (product.startingPrice === null) return null;
+  if (product.houseProductKind) return product.startingPrice;
   if (product.priceTiers === null) return product.startingPrice;
   return blankUnitPrice(product);
+}
+
+export type ProductPriceStatus = "priced" | "quote_required" | "price_pending";
+
+/** Supplier subcategories with NO client-provided print-cost chart at all, by design -- mirrors
+ *  catalogue-engine's own `APPAREL_PRODUCT_TYPES`/`route-map.mjs` comment verbatim ("Bags and
+ *  aprons: no chart, so callers should export/price them as quote-required, never a guessed
+ *  number" / "'accessory' (socks/scarves/gloves) has no client print-cost chart"). These three
+ *  specific hats-accessories subcategories can NEVER be priced through this pipeline regardless of
+ *  supplier stock or cost data -- a permanent architectural decision, not a sync gap that might
+ *  resolve on its own. Every OTHER real supplier subcategory (t-shirts, polos, hoodies, jackets,
+ *  youth/workwear lines, caps, beanies) IS chart-eligible, so an unpriced product there reflects a
+ *  genuine current-data gap instead (see resolveProductPriceStatus below). */
+const STRUCTURALLY_UNCHARTABLE_SUBCATEGORIES = new Set(["hats-accessories/bags", "hats-accessories/aprons", "hats-accessories/accessories"]);
+
+/**
+ * Classifies WHY a product has no customer-facing price, for internal reporting and catalogue
+ * ordering -- never shown to the customer as this literal string. Added during the supplier-
+ * pricing-recovery audit after finding the Shop's "Quote required" label was being applied to two
+ * genuinely different situations that must not be conflated:
+ *
+ *   'priced'         -- catalogueDisplayPrice() resolved a real number.
+ *   'quote_required' -- a genuine, permanent business/architecture decision: either an explicit
+ *                        houseProductKind ("quote-only"/"price-list"), or one of the three
+ *                        structurally-unchartable hats-accessories subcategories above. These will
+ *                        never resolve into a price through this pipeline without a deliberate
+ *                        pricing-model change (e.g. a client-approved bag/apron print-cost chart).
+ *   'price_pending'  -- a genuine supplier product in an otherwise chart-eligible subcategory
+ *                        (t-shirts, polos, hoodies, jackets, caps, workwear, ...) that currently
+ *                        has no resolvable cost -- confirmed by tracing the real pipeline
+ *                        (supplier connectors mark a variant `isOrderable` based on live,
+ *                        point-in-time warehouse stock; catalogue-engine's export only prices a
+ *                        product when at least one variant has a currently-orderable offer). This
+ *                        is the single largest cause (432 of 546 at audit time) and is expected to
+ *                        shrink on its own once a fresh supplier sync picks up restocked
+ *                        inventory -- never fabricate a price for these in the meantime.
+ */
+export function resolveProductPriceStatus(product: CatalogueProduct): ProductPriceStatus {
+  if (catalogueDisplayPrice(product) !== null) return "priced";
+  if (product.houseProductKind === "quote-only" || product.houseProductKind === "price-list") return "quote_required";
+  if (STRUCTURALLY_UNCHARTABLE_SUBCATEGORIES.has(`${product.categorySlug}/${product.subcategorySlug}`)) return "quote_required";
+  return "price_pending";
 }
 
 export interface CustomizePriceBreakdown {

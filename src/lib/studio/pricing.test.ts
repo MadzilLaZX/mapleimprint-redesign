@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blankUnitPrice, calculateCustomizePrice, calculateMugDecorationPrice, catalogueDisplayPrice } from "./pricing.ts";
+import { blankUnitPrice, calculateCustomizePrice, calculateMugDecorationPrice, catalogueDisplayPrice, resolveProductPriceStatus } from "./pricing.ts";
 import type { CatalogueProduct } from "@/lib/products.ts";
 
 // No test file existed for this module at all before this round, despite it being the pricing
@@ -163,4 +163,113 @@ test("catalogueDisplayPrice: never consumed by checkout -- priceCartItem.ts's BL
   const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
   assert.equal(blankUnitPrice(product), 11.33);
   assert.equal(catalogueDisplayPrice(product), blankUnitPrice(product));
+});
+
+test("catalogueDisplayPrice: THE REGRESSION FOUND DURING THE SUPPLIER-PRICING-RECOVERY AUDIT -- a 'price-list' house product's OWN quantity-discount priceTiers must never be mistaken for an apparel chart", () => {
+  // Real shape: business-printing/stationery items (letterhead, rack cards, business envelopes, ...)
+  // are houseProductKind: "price-list" with a real, non-null priceTiers array of their OWN -- a
+  // completely different structure (quantity-discount tiers for a flat print product) from
+  // catalogue-engine's apparel chart output, despite sharing the same field name. "stationery"
+  // isn't in familyFor()'s explicit mapping list, so it defaults to the "tee" family, which
+  // chartFor() gives the apparel chart to -- the first version of this fix subtracted the apparel
+  // chart's $20 first-location cost from a $0.39 starting price and displayed "From -$19.61" for
+  // 28 real products before this test existed.
+  const letterhead: CatalogueProduct = {
+    ...tee(),
+    categorySlug: "business-printing",
+    subcategorySlug: "stationery",
+    houseProductKind: "price-list",
+    startingPrice: 0.39,
+    priceTiers: [
+      { minQty: 100, maxQty: 199, pricePerUnit: 0.39, orderTotal: 39 },
+      { minQty: 200, maxQty: 499, pricePerUnit: 0.32, orderTotal: 64 },
+      { minQty: 500, maxQty: null, pricePerUnit: 0.266, orderTotal: 133 },
+    ],
+  };
+  const result = catalogueDisplayPrice(letterhead);
+  assert.equal(result, 0.39, 'must show the real $0.39 starting price, never "From -$19.61"');
+  assert.ok(result! > 0, "must never go negative");
+});
+
+test("catalogueDisplayPrice: a house product's own priceTiers is ignored for EVERY houseProductKind, not just price-list", () => {
+  for (const kind of ["business-card", "sticker", "drinkware-mug", "promo-pen", "banner", "label", "poster"] as const) {
+    const product: CatalogueProduct = {
+      ...tee(),
+      houseProductKind: kind,
+      startingPrice: 1.5,
+      priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 1.5 }],
+    };
+    assert.equal(catalogueDisplayPrice(product), 1.5, `houseProductKind "${kind}" must never go through chart subtraction`);
+  }
+});
+
+test("catalogueDisplayPrice: a genuine supplier apparel product (no houseProductKind) is unaffected by the houseProductKind fix -- still gets the chart subtraction", () => {
+  const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
+  assert.equal(product.houseProductKind, undefined);
+  assert.equal(catalogueDisplayPrice(product), 11.33);
+});
+
+test("catalogueDisplayPrice: DATABASE-WIDE INVARIANT -- no real catalogue product's display price is ever negative or zero when a price is shown at all", async () => {
+  const { PRODUCTS } = await import("@/lib/products.ts");
+  const offenders: { slug: string; price: number }[] = [];
+  for (const p of PRODUCTS) {
+    const price = catalogueDisplayPrice(p);
+    if (price !== null && price <= 0) offenders.push({ slug: p.slug, price });
+  }
+  assert.deepEqual(offenders, [], `found ${offenders.length} product(s) with a non-positive display price`);
+});
+
+// --- resolveProductPriceStatus: the supplier-pricing-recovery audit's new classification ---
+
+test("resolveProductPriceStatus: a priced product is always 'priced'", () => {
+  const product = tee({ startingPrice: 31.33, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 31.33 }] });
+  assert.equal(resolveProductPriceStatus(product), "priced");
+});
+
+test("resolveProductPriceStatus: houseProductKind 'quote-only' is a genuine, permanent quote_required decision", () => {
+  const product = houseProduct({ houseProductKind: "quote-only", startingPrice: null, priceTiers: null });
+  assert.equal(resolveProductPriceStatus(product), "quote_required");
+});
+
+test("resolveProductPriceStatus: houseProductKind 'price-list' is a genuine, permanent quote_required decision", () => {
+  const product = houseProduct({ houseProductKind: "price-list", startingPrice: null, priceTiers: null });
+  assert.equal(resolveProductPriceStatus(product), "quote_required");
+});
+
+test("resolveProductPriceStatus: bags/aprons/accessories under hats-accessories are quote_required by permanent architecture decision, never price_pending", () => {
+  // Mirrors catalogue-engine's own route-map.mjs comment verbatim: these productTypes have no
+  // client-provided print-cost chart at all -- not a sync gap that resolves on its own.
+  for (const subcategorySlug of ["bags", "aprons", "accessories"]) {
+    const product: CatalogueProduct = {
+      ...tee(),
+      categorySlug: "hats-accessories",
+      subcategorySlug,
+      startingPrice: null,
+      priceTiers: null,
+      houseProductKind: undefined,
+    };
+    assert.equal(resolveProductPriceStatus(product), "quote_required", `hats-accessories/${subcategorySlug} must be quote_required, not price_pending`);
+  }
+});
+
+test("resolveProductPriceStatus: a genuine supplier product in a chart-eligible subcategory with no current price is price_pending, not quote_required", () => {
+  // A real t-shirt/polo/hoodie/jacket/cap with no currently-resolvable cost (e.g. no currently-
+  // orderable supplier offer as of the last sync) -- a genuine, currently-unresolved data gap that
+  // may resolve on its own, not a permanent business decision.
+  const product = tee({ startingPrice: null, priceTiers: null, houseProductKind: undefined });
+  assert.equal(resolveProductPriceStatus(product), "price_pending");
+});
+
+test("resolveProductPriceStatus: caps/beanies (chart-eligible headwear) with no current price are price_pending, NOT the same hats-accessories category exemption as bags/aprons", () => {
+  for (const subcategorySlug of ["caps", "beanies-toques"]) {
+    const product: CatalogueProduct = {
+      ...tee(),
+      categorySlug: "hats-accessories",
+      subcategorySlug,
+      startingPrice: null,
+      priceTiers: null,
+      houseProductKind: undefined,
+    };
+    assert.equal(resolveProductPriceStatus(product), "price_pending", `hats-accessories/${subcategorySlug} is chart-eligible, must be price_pending`);
+  }
 });
