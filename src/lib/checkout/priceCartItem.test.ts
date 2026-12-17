@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { priceCartItem, lineShippingWeightLb, type CheckoutCartItemInput } from "./priceCartItem.ts";
 import type { DesignProjectRecord } from "@/lib/studio/types";
+import type { InventoryCheckInput, InventoryCheckResult, InventoryProvider } from "./inventoryProvider.ts";
 
 // This is the ONE function both /api/checkout/quote and /api/checkout/pay call to compute what a
 // customer is actually charged -- it never reads a price off the client-sent CheckoutCartItemInput
@@ -64,7 +65,7 @@ function frozenApparelSnapshot(overrides: Partial<DesignProjectRecord> = {}): De
     productName: "Men's Pro-Lock Performance T-Shirt",
     brandName: "AllPro",
     colourName: "Carolina Blue",
-    sizeBreakdown: [{ size: "One size", qty: 24 }],
+    sizeBreakdown: [{ size: "M", qty: 24 }],
     totalQuantity: 24,
     productTemplateVersion: "test",
     pricingSnapshot: {
@@ -221,6 +222,8 @@ test("BLANK: a real priced catalogue product resolves to a real positive price, 
       customizationType: "BLANK",
       productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
       subcategorySlug: "t-shirts",
+      colourName: "Black",
+      sizeBreakdown: [{ size: "M", qty: 10 }],
     },
     fakeSupabase({}),
   );
@@ -263,6 +266,193 @@ test("neither CUSTOM nor BLANK (e.g. MAPLE_DESIGNER, or the field omitted) is re
     fakeSupabase({}),
   );
   assert.equal(result.ok, false);
+});
+
+// --- MAPLE IMPRINT | INVENTORY SAFETY BEFORE LAUNCH -- integration coverage for the new
+//     catalogue-variant check wired into both branches above. Unit coverage of the check's own
+//     logic lives in inventoryProvider.test.ts; these tests prove it's actually reached from
+//     priceCartItem() itself, in the right place (after existing rejections, before a price is
+//     ever returned), for both BLANK and CUSTOM. ---
+
+test("BLANK / UNAVAILABLE VARIANT: a colour that was never a real catalogue colour for this product is rejected, not silently priced", async () => {
+  const result = await priceCartItem(
+    {
+      id: "x",
+      name: "AllPro tee",
+      categorySlug: "custom-apparel",
+      categoryName: "Custom Apparel",
+      quantity: 1,
+      customizationType: "BLANK",
+      productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+      subcategorySlug: "t-shirts",
+      colourName: "Not A Real Colour",
+      sizeBreakdown: [{ size: "M", qty: 1 }],
+    },
+    fakeSupabase({}),
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /isn't currently available/i);
+});
+
+test("BLANK / UNAVAILABLE VARIANT: a size that was never real for this product is rejected", async () => {
+  const result = await priceCartItem(
+    {
+      id: "x",
+      name: "AllPro tee",
+      categorySlug: "custom-apparel",
+      categoryName: "Custom Apparel",
+      quantity: 1,
+      customizationType: "BLANK",
+      productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+      subcategorySlug: "t-shirts",
+      colourName: "Black",
+      sizeBreakdown: [{ size: "10XL", qty: 1 }],
+    },
+    fakeSupabase({}),
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /isn't a real size/i);
+});
+
+test("BLANK / MISSING INVENTORY: a colour/size variant product with no colour or size sent at all is rejected, never defaulted to a price", async () => {
+  const result = await priceCartItem(
+    {
+      id: "x",
+      name: "AllPro tee",
+      categorySlug: "custom-apparel",
+      categoryName: "Custom Apparel",
+      quantity: 1,
+      customizationType: "BLANK",
+      productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+      subcategorySlug: "t-shirts",
+    },
+    fakeSupabase({}),
+  );
+  assert.equal(result.ok, false);
+});
+
+test("BLANK / INSUFFICIENT QUANTITY (proxy): a cart line whose quantity doesn't match its own sizeBreakdown sum is rejected", async () => {
+  const result = await priceCartItem(
+    {
+      id: "x",
+      name: "AllPro tee",
+      categorySlug: "custom-apparel",
+      categoryName: "Custom Apparel",
+      quantity: 10,
+      customizationType: "BLANK",
+      productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+      subcategorySlug: "t-shirts",
+      colourName: "Black",
+      sizeBreakdown: [{ size: "M", qty: 3 }], // claims qty 10 but only 3 are accounted for
+    },
+    fakeSupabase({}),
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /doesn't match its size breakdown/i);
+});
+
+test("HOUSE-MADE PRODUCTS end-to-end: a real house product still rejects to quote for the PRE-EXISTING reason, never a new inventory-shaped rejection", async () => {
+  const result = await priceCartItem(
+    {
+      id: "x",
+      name: "Business cards",
+      categorySlug: "business-printing",
+      categoryName: "Business Printing",
+      quantity: 100,
+      customizationType: "BLANK",
+      productSlug: "business-cards",
+      subcategorySlug: "business-cards",
+      // Deliberately garbage -- a house product has no real colour/size variants to validate
+      // against, so this must never surface as an availability rejection either.
+      colourName: "Garbage",
+      sizeBreakdown: [{ size: "Garbage", qty: 1 }],
+    },
+    fakeSupabase({}),
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /custom quote/i);
+});
+
+test("BUNDLE PRODUCTS end-to-end: a real supplier-bundle product (drinkware case pricing) is completely unaffected by the new check", async () => {
+  const result = await priceCartItem(
+    {
+      id: "x",
+      name: "Sublimation mug",
+      categorySlug: "drinkware",
+      categoryName: "Drinkware",
+      quantity: 1, // 1 case
+      customizationType: "BLANK",
+      productSlug: "sublimation-mug-11oz-white-case-36",
+      subcategorySlug: "mugs",
+    },
+    fakeSupabase({}),
+  );
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.line.lineTotalCents, 7722);
+});
+
+test("SUPPLIER SERVICE FAILURE: an inventory check that throws fails CLOSED -- the item is rejected, never silently treated as available", async () => {
+  class ThrowingInventoryProvider implements InventoryProvider {
+    async checkAvailability(_input: InventoryCheckInput): Promise<InventoryCheckResult> {
+      throw new Error("simulated supplier/connectivity failure");
+    }
+  }
+  const result = await priceCartItem(
+    {
+      id: "x",
+      name: "AllPro tee",
+      categorySlug: "custom-apparel",
+      categoryName: "Custom Apparel",
+      quantity: 10,
+      customizationType: "BLANK",
+      productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+      subcategorySlug: "t-shirts",
+      colourName: "Black",
+      sizeBreakdown: [{ size: "M", qty: 10 }],
+    },
+    fakeSupabase({}),
+    new ThrowingInventoryProvider(),
+  );
+  assert.equal(result.ok, false, "a thrown/failed availability check must never be treated as a pass");
+  if (!result.ok) assert.match(result.reason, /couldn't confirm/i);
+});
+
+test("CUSTOM / UNAVAILABLE VARIANT: a frozen design snapshot carrying a colour/size that was never real for the underlying product is rejected", async () => {
+  const frozen = {
+    frozenAt: new Date().toISOString(),
+    frozenRevision: 1,
+    designSnapshot: frozenApparelSnapshot({ colourName: "Not A Real Colour" }),
+  };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /isn't currently available/i);
+});
+
+test("CUSTOM / MISSING UNDERLYING PRODUCT: a design frozen against a product since removed from the catalogue can no longer check out", async () => {
+  const frozen = {
+    frozenAt: new Date().toISOString(),
+    frozenRevision: 1,
+    designSnapshot: frozenApparelSnapshot({ productSlug: "this-product-no-longer-exists" }),
+  };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /no longer available/i);
+});
+
+test("CUSTOM / SUPPLIER SERVICE FAILURE: an inventory check that throws also fails closed for a CUSTOM-decorated item", async () => {
+  class ThrowingInventoryProvider implements InventoryProvider {
+    async checkAvailability(_input: InventoryCheckInput): Promise<InventoryCheckResult> {
+      throw new Error("simulated supplier/connectivity failure");
+    }
+  }
+  const frozen = { frozenAt: new Date().toISOString(), frozenRevision: 1, designSnapshot: frozenApparelSnapshot() };
+  const result = await priceCartItem(
+    customItem({ designFrozenRevision: 1 }),
+    fakeSupabase({ "design-1": frozen }),
+    new ThrowingInventoryProvider(),
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /couldn't confirm/i);
 });
 
 // --- lineShippingWeightLb: pure helper, shared by every branch above ---

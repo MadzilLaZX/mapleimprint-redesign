@@ -4,6 +4,7 @@ import { blankUnitPrice } from "@/lib/studio/pricing";
 import { bundleEntryFor, bundleUnitPrice, isValidBundleOption } from "@/lib/houseProducts/pricing/bundles";
 import type { DesignProjectRecord } from "@/lib/studio/types";
 import { buildProductId } from "./packagingProfiles";
+import { inventoryProvider as defaultInventoryProvider, type InventoryProvider } from "./inventoryProvider";
 
 /** The subset of CartItem the browser posts to the checkout endpoints — deliberately NOT the
  *  full CartItem type, since price-bearing fields (startingPrice, priceTiers) are read here only
@@ -64,13 +65,36 @@ function toCents(dollars: number): number {
   return Math.round(dollars * 100);
 }
 
+/** Runs the configured InventoryProvider and returns a rejection reason, or null when the item is
+ *  available. Fail-closed by design: a thrown error (e.g. a future live-supplier implementation's
+ *  API call failing) is treated exactly like an explicit `available: false` — this function must
+ *  never let an exception propagate into "the item silently passes." */
+async function checkInventoryOrReject(
+  provider: InventoryProvider,
+  input: Parameters<InventoryProvider["checkAvailability"]>[0],
+): Promise<string | null> {
+  try {
+    const result = await provider.checkAvailability(input);
+    return result.available ? null : result.reason;
+  } catch (err) {
+    console.error("[checkout] inventory availability check failed:", err);
+    return "We couldn't confirm this item is available right now. Please try again.";
+  }
+}
+
 /** Recomputes a single cart line's price entirely server-side — never trusts any price field the
  *  browser sent. Used by both /api/checkout/quote (display) and /api/checkout/pay (the
- *  authoritative recompute immediately before charging), so the two can't drift apart. */
+ *  authoritative recompute immediately before charging), so the two can't drift apart.
+ *
+ *  `inventoryProvider` defaults to the real singleton -- every real caller (both checkout routes)
+ *  omits it and gets today's actual catalogue-variant check. The parameter exists so tests can
+ *  inject a provider that fails/throws to prove the fail-closed contract, without touching
+ *  production wiring. */
 export async function priceCartItem(
   item: CheckoutCartItemInput,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: SupabaseClient<any, any, any>,
+  inventoryProvider: InventoryProvider = defaultInventoryProvider,
 ): Promise<PriceCartItemResult> {
   if (item.customizationType === "CUSTOM") {
     if (!item.designProjectId) {
@@ -132,6 +156,22 @@ export async function priceCartItem(
     // the BLANK branch below looks up directly -- reusing it here means a CUSTOM-decorated item
     // and a BLANK purchase of the same product always report the same shipping weight.
     const underlyingProduct = getProduct(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug);
+    // A design frozen against a product since removed from the catalogue -- missing inventory
+    // information is never treated as confirmed available (see inventoryProvider.ts's own
+    // contract), so this can no longer complete checkout, not just lose its shipping weight.
+    if (!underlyingProduct) {
+      return { ok: false, cartItemId: item.id, reason: "This product is no longer available. Please remove it from your cart." };
+    }
+
+    const inventoryRejection = await checkInventoryOrReject(inventoryProvider, {
+      product: underlyingProduct,
+      colourName: snapshot.colourName,
+      sizeBreakdown: snapshot.sizeBreakdown,
+      quantity: snapshot.totalQuantity,
+    });
+    if (inventoryRejection) {
+      return { ok: false, cartItemId: item.id, reason: inventoryRejection };
+    }
 
     return {
       ok: true,
@@ -149,7 +189,7 @@ export async function priceCartItem(
         designFrozenRevision: project.frozenRevision,
         designSnapshot: snapshot,
         unitWeightLb: lineShippingWeightLb(underlyingProduct),
-        productId: underlyingProduct ? buildProductId(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug) : null,
+        productId: buildProductId(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug),
       },
     };
   }
@@ -202,6 +242,16 @@ export async function priceCartItem(
     const blank = product.houseProductKind === "price-list" ? null : blankUnitPrice(product);
     if (blank === null) {
       return { ok: false, cartItemId: item.id, reason: "This item requires a custom quote and can't be purchased at checkout yet." };
+    }
+
+    const inventoryRejection = await checkInventoryOrReject(inventoryProvider, {
+      product,
+      colourName: item.colourName ?? null,
+      sizeBreakdown: item.sizeBreakdown ?? null,
+      quantity: item.quantity,
+    });
+    if (inventoryRejection) {
+      return { ok: false, cartItemId: item.id, reason: inventoryRejection };
     }
 
     return {
