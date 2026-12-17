@@ -1154,6 +1154,55 @@ specifically. What's NOT yet true: the retry-sweep Cron schedule isn't actually 
 (item 109), and Preview still cannot send any real email until an owner names an approved test
 recipient (item 110's gate defaults to blocking everything, by design, until that happens).
 
+## Thirty-eighth round (new session): supplier data recovery investigation — reconciled counts, traced sync history via git, found a second unverified-heuristic lead, corrected a false-positive DB lead
+
+215. **Reconciled 546 vs 117+432, definitively**: one consistent population (`PRODUCTS`, 1908
+    non-draft). The true total unpriced count has always been **549** (117 quote_required + 432
+    price_pending); "546" was a sub-bucket from the prior round (549 minus the 3 explicit
+    houseProductKind quote items), not a different total — a reporting-clarity gap, not a data
+    inconsistency, now fixed in `docs/supplier-pricing-recovery.md`.
+216. **Found a genuinely new, concrete lead via `git log` on `src/lib/generated/products.json`**:
+    the catalogue was last regenerated and promoted 2026-11-12 (`30cb9ad1`), verified byte-for-byte
+    against the live DB at that exact moment (`docs/pricing-reconciliation-2026-11-11.md`'s own
+    `verify-staged-pricing.mjs` run: 1,769/1,769 exact match) — and a real cost re-sync touched
+    40,541 `SupplierVariantOffer` rows on 2026-11-10. The data is accurate as of that date and is
+    now 5-6 weeks stale -- a real, non-speculative, dated contributor to the price_pending count
+    that wasn't established with this precision last round.
+217. **A real, honest methodological correction, documented rather than hidden**: initially found
+    what looked like a major unlock -- all 9 catalogue-engine table names returned "exists: true"
+    against the website's own staging Supabase project via a `head: true` count-only probe. Did
+    NOT trust this -- re-tested with a real column-level select on every table, which uniformly
+    returned "Could not find the table... in the schema cache," conclusively showing
+    catalogue-engine's schema does not live in this project. The first check was a false positive
+    from that query mode; reported the correction instead of quietly discarding the false lead.
+218. **A second, distinct, falsifiable root-cause lead for the SanMar-sourced unpriced products**
+    (ATC 52, Coal Harbour 68 -- the two largest contributors after Bella+Canvas): re-read
+    `SanMarConnector.ts` and found `isDiscontinued = Boolean(row.discountCode && ...)` is the ONE
+    field mapping in that file with no "(a) CONFIRMED LIVE" provenance tag that every other field
+    carries -- a real possibility that SanMar's `discountCode` means ordinary clearance/markdown
+    (still sellable) rather than permanently discontinued, which would incorrectly mark available
+    inventory as non-orderable. Not fixed (unconfirmed without live SanMar access) -- documented as
+    the single most actionable next check for whoever has real SanMar credentials.
+219. **Evaluated (not implemented) the zero-inventory pricing question**: confirmed via code
+    reading that checkout has NO per-variant stock-awareness today (`ProductCustomizer.tsx`'s own
+    `availabilityNotice` state is declared but never set by anything) -- showing a price at zero
+    inventory without first building real availability enforcement would let a customer pay for
+    something unfulfillable, exactly the risk flagged. Recommended building availability
+    enforcement first, before any catalogue-engine export change -- a business decision, not
+    executed without authorization.
+220. **Prepared (not run) a resync runbook**: confirmed both import scripts are idempotent/safe
+    to re-run (upsert-based); confirmed the known, already-mitigated S&S silent-hang issue
+    (`watchdog-import.sh` exists specifically for this); confirmed SanMar's real, documented
+    once-per-calendar-day Bulk Data rate limit. No importer code defect was found or fixed this
+    round (the one candidate, item 218, is unconfirmed, not touched without evidence). Exact
+    credential/env var names listed in `docs/supplier-pricing-recovery.md` (no values anywhere).
+221. **Square Sandbox checklist**: confirmed already complete and current in
+    `docs/local-test-environment-setup.md` sections 2 and 4 (written in two prior rounds) --
+    re-verified `.env.local` still has zero SQUARE_*/NEXT_PUBLIC_SQUARE_* entries, matching that
+    doc's own claim. Not duplicated into a new file.
+222. **Regression**: 653/653 tests (unchanged -- this round added investigation + one new doc, no
+    functional code touched), clean `tsc`.
+
 ## Thirty-seventh round (new session): supplier pricing recovery — traced the real pipeline, found and fixed a second pricing-display bug, classified the 546 by genuine root cause
 
 Investigated the 546 missing-price products by tracing the ACTUAL pipeline source
