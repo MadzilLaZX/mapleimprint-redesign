@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { signDesignProjectRecordForClient } from "./signDesignProjectUrls.ts";
+import { signDesignProjectRecordForClient, recordNeedsAssetSigning } from "./signDesignProjectUrls.ts";
 import type { DesignProjectRecord, DesignObjectRecord } from "./types.ts";
 
 function fakeAdmin(signingBehavior?: (path: string) => string | null) {
@@ -151,6 +151,47 @@ test("does not mutate the input record -- returns a new object/array tree", asyn
   const originalUrl = record.sides[0].objects[0].assetUrl;
   await signDesignProjectRecordForClient(client, record);
   assert.equal(record.sides[0].objects[0].assetUrl, originalUrl, "the original record passed in must be unchanged");
+});
+
+// --- recordNeedsAssetSigning: lets GET /api/studio/[id] skip constructing an admin client
+//     entirely for a project with nothing real to sign (STUDIO MOCKUP/STABILIZATION round) ---
+
+test("recordNeedsAssetSigning: false for a brand-new project with no objects at all", () => {
+  assert.equal(recordNeedsAssetSigning(project([])), false);
+});
+
+test("recordNeedsAssetSigning: false when every object is text/shapes only (no assetUrl/qrLogoUrl)", () => {
+  const record = project([imageObject({ type: "text", assetUrl: null, qrLogoUrl: null, content: "Hello" })]);
+  assert.equal(recordNeedsAssetSigning(record), false);
+});
+
+test("recordNeedsAssetSigning: false when the only image is a data: URI (clipart) -- nothing to sign", () => {
+  const record = project([imageObject({ assetUrl: "data:image/svg+xml,%3Csvg%3E%3C/svg%3E" })]);
+  assert.equal(recordNeedsAssetSigning(record), false);
+});
+
+test("recordNeedsAssetSigning: true when a real uploaded assetUrl exists", () => {
+  const record = project([imageObject({ assetUrl: "https://project.supabase.co/storage/v1/object/public/design-uploads/sess/logo.png" })]);
+  assert.equal(recordNeedsAssetSigning(record), true);
+});
+
+test("recordNeedsAssetSigning: true when only qrLogoUrl (not assetUrl) is real", () => {
+  const record = project([
+    imageObject({ type: "qr", assetUrl: "data:image/svg+xml,%3Csvg%3E%3C/svg%3E", qrLogoUrl: "https://project.supabase.co/storage/v1/object/public/design-uploads/sess/logo.png" }),
+  ]);
+  assert.equal(recordNeedsAssetSigning(record), true);
+});
+
+test("recordNeedsAssetSigning: true if ANY side/object across a multi-side project needs signing, not just the first", () => {
+  const record = project([imageObject({ type: "text", assetUrl: null, content: "Hello" })]);
+  record.sides.push({
+    id: "side-2",
+    sideType: "back",
+    printAreaWidth: 12,
+    printAreaHeight: 16,
+    objects: [imageObject({ assetUrl: "https://project.supabase.co/storage/v1/object/public/design-uploads/sess/back-logo.png" })],
+  });
+  assert.equal(recordNeedsAssetSigning(record), true);
 });
 
 test("every non-URL field on each object survives unchanged through signing", async () => {

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { createStudioClient } from "@/lib/studio/supabaseClient";
 import { STUDIO_SESSION_COOKIE } from "@/lib/studio/session";
 import { loadDesignProjectRecord } from "@/lib/studio/loadProjectRecord";
-import { signDesignProjectRecordForClient } from "@/lib/studio/signDesignProjectUrls";
+import { signDesignProjectRecordForClient, recordNeedsAssetSigning } from "@/lib/studio/signDesignProjectUrls";
 import { DESIGN_UPLOADS_BUCKET } from "@/lib/studio/supabaseClient";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { normalizeToStableStorageUrl } from "@/lib/server/signedStorageUrl";
@@ -32,6 +32,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   // asset/QR-logo URLs already present on that already-authorized record, never to look anything
   // up by an arbitrary id. See signDesignProjectUrls.ts's own comment for why this must never be
   // applied to what freeze.ts stores.
+  //
+  // Skip constructing the admin client entirely when there's nothing to sign -- a brand-new
+  // project (or one containing only text/shapes/clipart, no uploaded images) has no real asset
+  // URLs at all, and previously still required a working SUPABASE_SERVICE_ROLE_KEY just to return
+  // itself unchanged, confirmed as a real bug this round (a fresh design couldn't even be opened
+  // in an environment where that credential is temporarily unavailable).
+  if (!recordNeedsAssetSigning(record)) return NextResponse.json(record);
   const signedRecord = await signDesignProjectRecordForClient(createAdminClient(), record);
   return NextResponse.json(signedRecord);
 }

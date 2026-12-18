@@ -23,6 +23,17 @@ import { resolveSecureAssetUrl } from "@/lib/server/signedStorageUrl";
  *  baked into permanently-stored JSON would go dead almost immediately. This transform belongs
  *  ONLY on the response sent to the browser for live editing, never on anything written to the
  *  database. */
+/** True only when at least one object actually has a real (non-null, non-`data:`) assetUrl/
+ *  qrLogoUrl that would need a signed URL at all -- a brand-new project with no uploaded images
+ *  (every object so far is text/shape/clipart-from-a-data-URI) has nothing to sign. Callers use
+ *  this to skip constructing an admin client entirely for the common case of a project with no
+ *  real uploads yet, rather than requiring that credential unconditionally just to return the
+ *  record unchanged. */
+export function recordNeedsAssetSigning(record: DesignProjectRecord): boolean {
+  const needsSigning = (url: string | null | undefined) => Boolean(url) && !url!.startsWith("data:");
+  return record.sides.some((side) => side.objects.some((obj) => needsSigning(obj.assetUrl) || needsSigning(obj.qrLogoUrl)));
+}
+
 export async function signDesignProjectRecordForClient(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: SupabaseClient<any, any, any>,

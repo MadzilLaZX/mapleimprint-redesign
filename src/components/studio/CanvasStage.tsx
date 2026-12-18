@@ -100,10 +100,107 @@ type TouchGesture =
   | { mode: "pan"; startClientX: number; startClientY: number; startPan: { x: number; y: number } }
   | { mode: "pinch"; startDist: number; startZoom: number; startMid: { x: number; y: number }; startPan: { x: number; y: number } };
 
-function MockupBackground({ url }: { url: string | null }) {
-  const img = useHtmlImage(url);
-  if (!img) return null;
-  return <KonvaImage image={img} width={NATURAL_WIDTH} height={NATURAL_HEIGHT} listening={false} />;
+/**
+ * The garment/product reference photo, rendered as a PLAIN HTML <img> positioned behind the
+ * (transparent) Konva <Stage>, never as a Konva-managed image inside the canvas itself.
+ *
+ * WHY: this was previously a Konva <Image> loaded via useImage(url, "anonymous") — a MOCKUP BUG
+ * ROOT CAUSE found and fixed this round. Setting crossOrigin="anonymous" (required for Konva to
+ * later read canvas pixels, e.g. for export) turns a normal image request into a CORS request that
+ * the browser refuses to even LOAD if the remote host doesn't return a matching
+ * Access-Control-Allow-Origin header — confirmed directly: S&S Activewear's CDN
+ * (cdn.ssactivewear.com, hosting this exact ALLPRO product's photos) returns a flat 403 to a bare
+ * request with no CORS headers at all, and even hosts that DO support CORS (confirmed: SanMar's
+ * media.sanmarcanada.com returns Access-Control-Allow-Origin only when an Origin header is
+ * present) add a real failure mode a plain <img> never has. A plain, non-crossOrigin <img> tag has
+ * no such restriction — the browser displays ANY image it can fetch, regardless of CORS headers,
+ * which is exactly how the product detail page (next/image, unoptimized, no crossOrigin) already
+ * displays the same photo successfully. The only reason the garment was ever inside the Konva
+ * canvas was visual convenience; nothing in this codebase calls stage.toDataURL() or otherwise
+ * reads canvas pixels (confirmed by search — production export is a fully separate,
+ * server-side renderDesignForExport() that draws DesignObjectRecord[] directly via @napi-rs/canvas
+ * and never touches the mockup photo at all), so moving the photo out of Konva has zero export-
+ * side-effect — and, as a direct bonus, makes it structurally impossible for the garment to ever
+ * end up baked into a production print file, since it never shares a pixel buffer with the
+ * artwork layer in the first place.
+ *
+ * Surfaces real loading/error/retry states (never a silently-blank canvas standing in for a
+ * successfully loaded product) — a failed load shows a clear message and a Retry button that
+ * forces a fresh request via a cache-busting query param.
+ *
+ * TWO DISTINCT FAILURE SIGNALS, not just `onError` — confirmed necessary by testing against this
+ * exact CDN block: a request a browser's Opaque Response Blocking (ORB) intercepts (because the
+ * blocked response's Content-Type, e.g. "text/plain" for a 403 page, doesn't match what an <img>
+ * expects) can report `complete: true` on the element WITHOUT ever firing either `load` or `error`
+ * — relying on `onError` alone left this stuck on "loading" forever, the exact silent-blank
+ * failure mode this component exists to prevent. Fixed two ways: (1) `onLoad` itself verifies
+ * `naturalWidth > 0` before accepting the load as real — a 0×0 "loaded" image is treated as a
+ * failure, not a success; (2) a bounded timeout independently marks the load "failed" if neither
+ * event has resolved it in time, so an ORB-blocked (or otherwise silently-stuck) request can never
+ * hang the canvas indefinitely either.
+ */
+const MOCKUP_LOAD_TIMEOUT_MS = 8000;
+
+function MockupImageLayer({ url }: { url: string | null }) {
+  const [retryCount, setRetryCount] = useState(0);
+  const [status, setStatus] = useState<"idle" | "loading" | "loaded" | "failed">(url ? "loading" : "idle");
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+
+  // Re-enters "loading" whenever the URL itself changes (switching colour/location) or a retry is
+  // requested for the SAME url (cache-busted below) -- never stays stuck on a stale status.
+  const effectiveUrl = url && retryCount > 0 ? `${url}${url.includes("?") ? "&" : "?"}mi-retry=${retryCount}` : url;
+  if (effectiveUrl !== loadedUrl && status !== "loading") {
+    // Derived-state-from-props pattern already used elsewhere in this file (lastPanBounds, etc.)
+    setStatus(url ? "loading" : "idle");
+    setLoadedUrl(effectiveUrl);
+  }
+
+  useEffect(() => {
+    if (status !== "loading") return;
+    const timer = window.setTimeout(() => {
+      // Functional update + still-loading guard: only fires if nothing has already resolved this
+      // exact load (onLoad/onError may have already fired by the time this timer elapses).
+      setStatus((s) => (s === "loading" ? "failed" : s));
+    }, MOCKUP_LOAD_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [status, effectiveUrl]);
+
+  if (!url) return null;
+
+  return (
+    <div className="absolute inset-0">
+      {/* eslint-disable-next-line @next/next/no-img-element -- deliberately a plain <img>, not
+          next/image: this needs zero crossOrigin/optimization behavior, just the most reliable
+          possible load of an already-approved supplier/product photo. See this component's own
+          header for why. */}
+      <img
+        src={effectiveUrl ?? undefined}
+        alt=""
+        className="h-full w-full object-cover"
+        draggable={false}
+        onLoad={(e) => setStatus(e.currentTarget.naturalWidth > 0 ? "loaded" : "failed")}
+        onError={() => setStatus("failed")}
+      />
+      {status === "loading" && (
+        <div className="absolute inset-0 flex items-center justify-center bg-canvas">
+          <div className="size-6 animate-spin rounded-full border-2 border-ink-900/20 border-t-ink-900/60" aria-label="Loading product photo" />
+        </div>
+      )}
+      {status === "failed" && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-canvas px-6 text-center">
+          <p className="text-sm font-medium text-ink-900/70">We couldn&apos;t load the product photo.</p>
+          <p className="text-xs text-muted">Your artwork and print area are unaffected.</p>
+          <button
+            type="button"
+            onClick={() => setRetryCount((c) => c + 1)}
+            className="mt-1 rounded-full border border-sand bg-white px-4 py-1.5 text-xs font-semibold text-ink-900 transition-colors hover:border-ink-950/25"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Full-bounding-box hit test regardless of pixel alpha — Konva's default image hit detection
@@ -1251,6 +1348,7 @@ export function CanvasStage({
           transform: pan.x || pan.y ? `translate(${pan.x}px, ${pan.y}px)` : undefined,
         }}
       >
+        <MockupImageLayer url={mockupUrl} />
         <Stage
           ref={stageRef}
           width={NATURAL_WIDTH * scale}
@@ -1264,10 +1362,9 @@ export function CanvasStage({
           onTouchMove={handleStageTouchMove}
           onTouchEnd={handleStageTouchEnd}
           onTouchCancel={handleStageTouchEnd}
-          className="overflow-hidden rounded-3xl bg-white"
+          className="absolute inset-0 overflow-hidden rounded-3xl"
         >
           <Layer>
-            <MockupBackground url={mockupUrl} />
             {preparedLayers.map(({ layer, box, groupCenterX, groupCenterY, rotationDeg, shouldClip, interactive, renderObjects }) => {
               return (
                 // This Group IS the print area's local coordinate space (Section 8/9 of the earlier
