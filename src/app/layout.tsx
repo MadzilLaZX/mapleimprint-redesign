@@ -94,6 +94,9 @@ export default function RootLayout({
     <html
       lang="en-CA"
       className={`${display.variable} ${body.variable} h-full antialiased`}
+      // Confirms the `scroll-behavior: smooth` in globals.css is intentional, so Next.js keeps
+      // using it for route-change scroll restoration instead of warning on every navigation.
+      data-scroll-behavior="smooth"
     >
       {/* No flex/min-height layout here on purpose — that's each route group's own job now:
           (site)/layout.tsx pins its footer with min-h-dvh + flex-col, (studio)/layout.tsx locks
