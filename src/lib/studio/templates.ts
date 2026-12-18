@@ -988,7 +988,11 @@ const SPECS: TemplateSpec[] = [
     name: "Oversized Typography",
     category: "streetwear",
     tags: ["streetwear", "urban", "bold", "oversized"],
-    lines: [{ text: "BOLD", y: 0.32, size: 64, bold: true, font: DISPLAY_FONT, ls: -1 }],
+    // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured against a real @napi-rs/canvas
+    // render -- at the default 0.1/0.8 box, "BOLD" at size 64 overflowed its column by ~17%.
+    // Widened toward the box edges (no competing graphic/shape in this template) rather than
+    // shrinking the one-word, oversized-typography headline this template is named for.
+    lines: [{ text: "BOLD", y: 0.32, size: 64, bold: true, font: DISPLAY_FONT, ls: -1, x: 0.02, width: 0.96 }],
   },
   {
     id: "streetwear-minimal-logo",
@@ -4045,7 +4049,13 @@ const SOCIAL_QR_TEMPLATES: DesignTemplate[] = [
       // Small and restrained — sized for a chest-logo-scale placement (Section 16: "small icon,
       // handle, QR — do not overwhelm the shirt").
       graphicSeed("heroicons-share", { normalizedX: 0.06, normalizedY: 0.3, normalizedWidth: 0.16, normalizedHeight: 0.16, fill: "#171412" }),
-      textSeed({ content: "@handle", fontSize: 11, align: "left", normalizedX: 0.06, normalizedY: 0.5, normalizedWidth: 0.4, normalizedHeight: 0.1 }),
+      // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): this template's primary location is
+      // left-chest (a small box -- see this file's own "chest-logo-scale" comment above), where
+      // "@handle" at size 11/width 0.4 measured ~50% over its column. Widened slightly (still
+      // clear of the QR square at x:0.62) and sized down two points -- keeps the compact chest-
+      // badge scale this template is explicitly meant to stay within, rather than growing it to
+      // something that "overwhelms the shirt" (this template's own stated goal).
+      textSeed({ content: "@handle", fontSize: 9, align: "left", normalizedX: 0.06, normalizedY: 0.5, normalizedWidth: 0.5, normalizedHeight: 0.1 }),
       shapeSeed({ shapeKind: "rectangle", fill: "#FFFFFF", strokeColor: "#D8CFC0", strokeWidth: 1, normalizedX: 0.62, normalizedY: 0.24, normalizedWidth: 0.32, normalizedHeight: 0.32 }),
       textSeed({ content: "QR", fontSize: 9, align: "center", fill: "#9C9284", normalizedX: 0.62, normalizedY: 0.37, normalizedWidth: 0.32, normalizedHeight: 0.06 }),
     ],
@@ -4240,8 +4250,11 @@ const PRO_SPECS: ProSpec[] = [
     style: "modern",
     tags: ["business", "branding", "typography-led", "modern", "agency"],
     lines: [
-      { text: "ATELIER", y: 0.36, size: 46, bold: true, font: "Archivo Black, sans-serif", fill: PALETTES.charcoalIce.a, align: "left", x: 0.07, width: 0.86, ls: -0.5 },
-      { text: "CREATIVE STUDIO NO. 04", y: 0.53, size: 10, ls: 3, fill: PALETTES.charcoalIce.c, font: "Work Sans, sans-serif", align: "left", x: 0.08, width: 0.84 },
+      // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): both lines measured 16-17% over their
+      // already-explicit boxes against a real @napi-rs/canvas render -- widened to the column
+      // edges and sized down slightly, keeping each line's relative weight (wordmark vs. tagline).
+      { text: "ATELIER", y: 0.36, size: 44, bold: true, font: "Archivo Black, sans-serif", fill: PALETTES.charcoalIce.a, align: "left", x: 0.03, width: 0.95, ls: -0.5 },
+      { text: "CREATIVE STUDIO NO. 04", y: 0.53, size: 9, ls: 3, fill: PALETTES.charcoalIce.c, font: "Work Sans, sans-serif", align: "left", x: 0.03, width: 0.95 },
     ],
   },
   {
@@ -4263,7 +4276,11 @@ const PRO_SPECS: ProSpec[] = [
     category: "business",
     style: "minimal",
     tags: ["business", "minimal", "premium", "negative-space", "branding"],
-    lines: [{ text: "NORTHLINE", y: 0.44, size: 30, bold: false, font: "Outfit, sans-serif", fill: PALETTES.blackGold.a, ls: 6, x: 0.05, width: 0.9 }],
+    // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): already-widened (0.05/0.9) box still
+    // measured ~28% over against a real render -- the wide ls:6 tracking on a 9-letter word at
+    // size 30 was the real driver; sized down rather than widening further toward the canvas
+    // edge, preserving the "negative-space, premium" minimal composition this template is for.
+    lines: [{ text: "NORTHLINE", y: 0.44, size: 24, bold: false, font: "Outfit, sans-serif", fill: PALETTES.blackGold.a, ls: 6, x: 0.03, width: 0.94 }],
   },
   {
     id: "pro-biz-monogram-crest",
@@ -4309,7 +4326,10 @@ const PRO_SPECS: ProSpec[] = [
     tags: ["business", "typography-led", "underline", "professional", "clean"],
     shapes: [{ x: 0.12, y: 0.44, w: 0.76, h: 0.012, fill: PALETTES.slateSteel.a }],
     lines: [
-      { text: "LEDGER & CO.", y: 0.34, size: 24, bold: true, font: "DM Sans, sans-serif", fill: PALETTES.slateSteel.a, ls: 1 },
+      // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured ~21% over its default 0.1/0.8
+      // box -- widened toward the edges (the underline rule shape below is already a similar
+      // width and reads fine slightly narrower than the headline above it).
+      { text: "LEDGER & CO.", y: 0.34, size: 23, bold: true, font: "DM Sans, sans-serif", fill: PALETTES.slateSteel.a, ls: 1, x: 0.03, width: 0.94 },
       { text: "ACCOUNTING · ADVISORY", y: 0.47, size: 9, ls: 2, fill: PALETTES.slateSteel.a },
     ],
   },
@@ -4321,8 +4341,12 @@ const PRO_SPECS: ProSpec[] = [
     tags: ["business", "illustrative", "elegant", "boutique"],
     graphics: [{ assetId: "monogram-frame", x: 0.62, y: 0.08, w: 0.28, h: 0.28, fill: PALETTES.oxbloodCream.a, rotation: 6 }],
     lines: [
-      { text: "The Parlor", y: 0.2, size: 24, italic: true, font: "DM Serif Display, serif", fill: PALETTES.oxbloodCream.a, align: "left", x: 0.08, width: 0.5 },
-      { text: "HAIR · SKIN · STYLE", y: 0.34, size: 9, ls: 2, fill: PALETTES.oxbloodCream.a, align: "left", x: 0.08, width: 0.5 },
+      // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): both lines measured 17-29% over their
+      // 0.08/0.5 column -- NOT widened (the monogram-frame graphic occupies x:0.62-0.90, the
+      // same column these lines would grow into), sized down instead to actually fit the
+      // intentional "text beside the monogram" layout rather than overlapping it.
+      { text: "The Parlor", y: 0.2, size: 20, italic: true, font: "DM Serif Display, serif", fill: PALETTES.oxbloodCream.a, align: "left", x: 0.08, width: 0.5 },
+      { text: "HAIR · SKIN · STYLE", y: 0.34, size: 7, ls: 2, fill: PALETTES.oxbloodCream.a, align: "left", x: 0.08, width: 0.5 },
     ],
   },
   {
@@ -4492,7 +4516,9 @@ const PRO_SPECS: ProSpec[] = [
     style: "elegant",
     tags: ["business", "typography-led", "editorial", "serif", "elegant"],
     lines: [
-      { text: "The Standard", y: 0.32, size: 30, italic: true, font: "Playfair Display, serif", fill: PALETTES.oxbloodCream.a },
+      // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured ~19% over its default 0.1/0.8
+      // box -- widened toward the edges, no size change needed.
+      { text: "The Standard", y: 0.32, size: 30, italic: true, font: "Playfair Display, serif", fill: PALETTES.oxbloodCream.a, x: 0.02, width: 0.96 },
       { text: "OF EXCELLENCE", y: 0.48, size: 11, ls: 4, fill: PALETTES.oxbloodCream.a },
     ],
   },
@@ -4633,7 +4659,10 @@ const PRO_SPECS: ProSpec[] = [
     tags: ["cafe", "coffee", "typography-led", "masthead"],
     shapes: [{ x: 0.1, y: 0.3, w: 0.8, h: 0.004, fill: PALETTES.espressoCream.a }, { x: 0.1, y: 0.5, w: 0.8, h: 0.004, fill: PALETTES.espressoCream.a }],
     lines: [
-      { text: "THE DAILY PRESS", y: 0.32, size: 20, bold: true, font: "Abril Fatface, serif", fill: PALETTES.espressoCream.a },
+      // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured ~16% over its default 0.1/0.8
+      // box -- sized down rather than widened past the two masthead rule shapes above/below,
+      // which share this same 0.8-fraction column width by design.
+      { text: "THE DAILY PRESS", y: 0.32, size: 17, bold: true, font: "Abril Fatface, serif", fill: PALETTES.espressoCream.a },
       { text: "COFFEE ROASTERS · EST. 2016", y: 0.44, size: 9, ls: 1, fill: PALETTES.espressoCream.b },
     ],
   },
@@ -4853,8 +4882,12 @@ const PRO_SPECS: ProSpec[] = [
     tags: ["streetwear", "expressive", "diagonal", "bold"],
     shapes: [{ x: 0.46, y: 0.05, w: 0.03, h: 0.6, fill: "#171412", rotation: 20 }],
     lines: [
-      { text: "DAY", y: 0.28, size: 34, bold: true, font: "Barlow Condensed, sans-serif", fill: "#171412", align: "left", x: 0.06, width: 0.42 },
-      { text: "NIGHT", y: 0.42, size: 34, bold: true, font: "Barlow Condensed, sans-serif", fill: "#171412", align: "right", x: 0.52, width: 0.42 },
+      // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): "NIGHT" measured ~17% over its 0.42-wide
+      // half; NOT widened (the diagonal divider shape sits between the two halves, and the other
+      // word occupies the remaining space) -- both words sized down together so the two-word
+      // split composition stays visually matched rather than one word larger than the other.
+      { text: "DAY", y: 0.28, size: 26, bold: true, font: "Barlow Condensed, sans-serif", fill: "#171412", align: "left", x: 0.06, width: 0.42 },
+      { text: "NIGHT", y: 0.42, size: 26, bold: true, font: "Barlow Condensed, sans-serif", fill: "#171412", align: "right", x: 0.52, width: 0.42 },
     ],
   },
 
@@ -4943,7 +4976,10 @@ const PRO_SPECS: ProSpec[] = [
     style: "minimal",
     tags: ["sports", "coach", "minimal", "staff"],
     lines: [
-      { text: "COACHING STAFF", y: 0.42, size: 16, ls: 4, font: "Rajdhani, sans-serif", bold: true, align: "left", x: 0.1, width: 0.8 },
+      // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured ~27% over its 0.1/0.8 box
+      // (mostly the ls:4 tracking across 14 characters) -- widened toward the edges and sized
+      // down slightly; the accent rule below is a short, separate mark, not a shared column.
+      { text: "COACHING STAFF", y: 0.42, size: 15, ls: 4, font: "Rajdhani, sans-serif", bold: true, align: "left", x: 0.02, width: 0.96 },
     ],
     shapes: [{ x: 0.1, y: 0.5, w: 0.3, h: 0.008, fill: "#171412" }],
   },
@@ -5001,7 +5037,10 @@ const PRO_SPECS: ProSpec[] = [
     style: "streetwear",
     tags: ["automotive", "motorsport", "expressive", "checkered"],
     graphics: [{ assetId: "checkered-flag", x: 0.66, y: 0.06, w: 0.24, h: 0.28, fill: "#171412", rotation: 12 }],
-    lines: [{ text: "RACE DAY", y: 0.4, size: 30, bold: true, font: "Anton, sans-serif", fill: "#171412", align: "left", x: 0.07, width: 0.5 }],
+    // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured ~61% over its 0.07/0.5 column --
+    // the checkered-flag graphic sits at y:0.06-0.34 (top-right), well above this line's own
+    // y:0.4, so widening the text doesn't run into it despite sharing similar x-territory.
+    lines: [{ text: "RACE DAY", y: 0.4, size: 30, bold: true, font: "Anton, sans-serif", fill: "#171412", align: "left", x: 0.02, width: 0.96 }],
   },
   {
     id: "pro-auto-garage-stencil",
@@ -5158,7 +5197,11 @@ const PRO_SPECS: ProSpec[] = [
     style: "modern",
     tags: ["painting", "trades", "illustrative", "diagonal"],
     graphics: [{ assetId: "paint-roller", x: 0.06, y: 0.36, w: 0.22, h: 0.22, fill: PALETTES.sagestoneClay.b, rotation: -12 }],
-    lines: [{ text: "FRESH COAT PAINTING", y: 0.42, size: 15, bold: true, font: "Karla, sans-serif", align: "right", x: 0.3, width: 0.64, fill: PALETTES.sagestoneClay.a }],
+    // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured ~40% over its 0.3/0.64 column --
+    // NOT widened (the paint-roller graphic sits at x:0.06-0.28, y:0.36-0.58, directly beside
+    // and vertically overlapping this right-aligned line's own y:0.42); sized down to actually
+    // fit beside the roller rather than running into it.
+    lines: [{ text: "FRESH COAT PAINTING", y: 0.42, size: 10, bold: true, font: "Karla, sans-serif", align: "right", x: 0.3, width: 0.64, fill: PALETTES.sagestoneClay.a }],
   },
   {
     id: "pro-trade-established-ring",
@@ -5191,7 +5234,10 @@ const PRO_SPECS: ProSpec[] = [
     category: "events",
     style: "minimal",
     tags: ["event", "minimal", "premium", "typography-led"],
-    lines: [{ text: "GATHERED", y: 0.42, size: 26, font: "Cabin, sans-serif", ls: 6 }],
+    // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured ~21% over its default 0.1/0.8 box
+    // (the ls:6 tracking across 8 characters) -- widened toward the edges and sized down
+    // slightly, no competing graphic/shape in this template.
+    lines: [{ text: "GATHERED", y: 0.42, size: 25, font: "Cabin, sans-serif", ls: 6, x: 0.02, width: 0.96 }],
   },
   {
     id: "pro-event-ring-badge",
@@ -5212,7 +5258,10 @@ const PRO_SPECS: ProSpec[] = [
     style: "bold",
     tags: ["party", "event", "illustrative", "corner-mark", "celebration"],
     graphics: [{ assetId: "confetti", x: 0.66, y: 0.08, w: 0.22, h: 0.22, fill: PALETTES.pinkRed.b }],
-    lines: [{ text: "THE CREW", y: 0.4, size: 30, bold: true, font: "Righteous, sans-serif", align: "left", x: 0.07, width: 0.5, fill: PALETTES.pinkRed.b }],
+    // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): measured ~67% over its 0.07/0.5 column --
+    // the confetti graphic sits at y:0.08-0.30 (top-right), well above this line's own y:0.4, so
+    // widening the text doesn't run into it despite sharing similar x-territory.
+    lines: [{ text: "THE CREW", y: 0.4, size: 30, bold: true, font: "Righteous, sans-serif", align: "left", x: 0.02, width: 0.96, fill: PALETTES.pinkRed.b }],
   },
   {
     id: "pro-event-block-banner",
@@ -5221,7 +5270,12 @@ const PRO_SPECS: ProSpec[] = [
     style: "bold",
     tags: ["event", "banner", "bold", "block"],
     shapes: [{ x: 0.06, y: 0.36, w: 0.88, h: 0.16, fill: PALETTES.tealNavy.a }],
-    lines: [{ text: "FESTIVAL STAFF '26", y: 0.4, size: 16, bold: true, font: "Fjalla One, sans-serif", fill: PALETTES.tealNavy.c, ls: 1 }],
+    // TEMPLATE OVERFLOW AUDIT (STABILIZATION round): this is the template named directly in the
+    // reported bug -- a real @napi-rs/canvas measurement put it only marginally over its default
+    // 0.1/0.8 box (within font-approximation tolerance, since "Fjalla One" is a narrow display
+    // face), but it's widened to match its own background block (x:0.06/w:0.88) and sized down
+    // one point for a confirmed safety margin, rather than relying on the approximation alone.
+    lines: [{ text: "FESTIVAL STAFF '26", y: 0.4, size: 15, bold: true, font: "Fjalla One, sans-serif", fill: PALETTES.tealNavy.c, ls: 1, x: 0.06, width: 0.88 }],
   },
   {
     id: "pro-event-heart-mono",
