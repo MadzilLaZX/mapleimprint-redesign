@@ -12,6 +12,7 @@ import { getProductsBySubcategory, subcategorySlugify } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
 import { partitionByPriceAvailability } from "@/lib/shopQuery";
+import { catalogueDisplayPrice } from "@/lib/studio/pricing";
 
 function findSubcategory(categorySlug: string, subcategorySlug: string) {
   const cat = PRODUCT_CATEGORIES.find((c) => c.slug === categorySlug);
@@ -84,6 +85,7 @@ export default async function SubcategoryPage({
               // product page will open on (previously both independently guessed from array
               // position and could disagree for the same product).
               const cover = heroImageFor(product, defaultColourFor(product)) ?? product.images[0];
+              const displayPrice = catalogueDisplayPrice(product);
               return (
                 <Reveal key={product.slug} delay={i * 0.04}>
                   <Link
@@ -116,9 +118,9 @@ export default async function SubcategoryPage({
                         </h3>
                         <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-muted transition-colors group-hover:text-orange" weight="bold" />
                       </div>
-                      {product.startingPrice !== null && (
+                      {displayPrice !== null && (
                         <p className="mt-2 text-sm font-semibold text-ink-900">
-                          From ${product.startingPrice.toFixed(2)}
+                          From ${displayPrice.toFixed(2)}
                           <span className="font-normal text-muted"> / {priceUnitLabel(product)}</span>
                         </p>
                       )}
