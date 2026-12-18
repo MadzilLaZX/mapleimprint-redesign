@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
-import { priceCartItem, type CheckoutCartItemInput } from "@/lib/checkout/priceCartItem";
+import { priceCartItem, type CheckoutCartItemInput, type PricedCartLine } from "@/lib/checkout/priceCartItem";
 import { taxProvider } from "@/lib/checkout/taxProvider";
+import { taxBreakdownWithPercent } from "@/lib/checkout/canadianTaxRates";
 import { shippingProvider } from "@/lib/checkout/shippingProvider";
 import { ShippingRateUnavailableError, OTTAWA_PICKUP_OPTION } from "@/lib/checkout/canadaPostShippingProvider";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
@@ -22,11 +23,61 @@ interface QuoteRequestBody {
   fulfillmentMethod?: "delivery" | "pickup";
 }
 
+/** One line of a priced cart item, with the design snapshot stripped (display never needs it). */
+type DisplayLine = Omit<PricedCartLine, "designSnapshot">;
+
+interface QuoteResponseBody {
+  lines: DisplayLine[];
+  subtotalCents: number;
+  fulfillmentMethod: "delivery" | "pickup";
+  /** True once a REAL shipping rate has been confirmed (a live Chit Chats quote, or Ottawa
+   *  pickup's own always-available option) -- never true just because an address was typed. */
+  shippingResolved: boolean;
+  shippingCents: number | null;
+  shippingOption: { id: string; label: string; cents: number } | null;
+  /** True only when a real rate ATTEMPT was made and failed (unsupported destination, no
+   *  packaging dimensions yet, carrier outage) -- distinct from simply "not attempted yet because
+   *  the address isn't complete," which leaves this false and shippingResolved false too. */
+  shippingUnavailable: boolean;
+  shippingError: string | null;
+  /** Null only when no jurisdiction is known at all yet (no province selected, not pickup) --
+   *  Phase 1's "Tax: Calculated at checkout" state. Once a province is known, this is always a
+   *  real number, even before shipping resolves (see taxProvisional). */
+  taxCents: number | null;
+  /** True when taxCents was computed on subtotal alone (shipping not yet confirmed) -- shipping
+   *  itself is also taxable (see taxProvider.ts), so this figure will be superseded by a slightly
+   *  higher one once a real shipping cost is confirmed and its own tax is added. Never double-
+   *  taxes: this is always a full recompute, not an increment. */
+  taxProvisional: boolean;
+  taxBreakdown: { label: string; cents: number; ratePercent: string | null }[];
+  /** The real, final payable total -- null until shipping is resolved. Never includes an
+   *  unconfirmed shipping amount, per this round's explicit "do not include an unconfirmed
+   *  shipping amount in a final payable total" instruction. */
+  totalCents: number | null;
+  /** subtotal + provisional tax -- available the moment a province is known, regardless of whether
+   *  shipping has resolved. This is what the UI shows as "Estimated total before shipping". */
+  estimatedTotalBeforeShippingCents: number | null;
+  currency: "CAD";
+}
+
+function emptyTaxResult() {
+  return { taxCents: null as number | null, taxProvisional: false, taxBreakdown: [] as QuoteResponseBody["taxBreakdown"] };
+}
+
 /**
  * Display-only recompute of the checkout total — never trusts any price the browser sends,
  * independently re-derives every line from the real catalogue / frozen design snapshot. This is
  * NOT the authoritative charge amount: /api/checkout/pay repeats this exact recompute immediately
  * before calling Square, so a stale quote can never be used to pay a stale total.
+ *
+ * PROGRESSIVE RESOLUTION (this round): unlike /api/checkout/pay (which only ever runs once every
+ * requirement is already satisfied), this endpoint is called continuously while the customer is
+ * still filling in the form -- it must answer usefully at every stage, not just the final one.
+ * Always returns 200 with whatever is genuinely known: subtotal/lines as soon as the cart is
+ * priceable (no address needed at all), a provisional tax figure the moment a province is known
+ * (even before a full street address), and the final shipping/tax/total only once a real carrier
+ * rate (or Ottawa pickup) has actually been confirmed. Nothing here is ever a guess: every null
+ * means "genuinely not known yet," never "assumed zero."
  */
 export async function POST(request: Request) {
   let body: QuoteRequestBody;
@@ -60,58 +111,89 @@ export async function POST(request: Request) {
 
   const subtotalCents = lines.reduce((sum, l) => sum + l.lineTotalCents, 0);
   const isPickup = body.fulfillmentMethod === "pickup";
+  const fulfillmentMethod: "delivery" | "pickup" = isPickup ? "pickup" : "delivery";
 
-  let shippingOption: { id: string; label: string; cents: number };
+  // --- Shipping: resolved (pickup or a real confirmed rate), unresolved-but-not-yet-attempted
+  //     (address incomplete), or unresolved-and-failed (a real attempt that came back refused). ---
+  let shippingResolved = false;
+  let shippingCents: number | null = null;
+  let shippingOption: QuoteResponseBody["shippingOption"] = null;
+  let shippingUnavailable = false;
+  let shippingError: string | null = null;
+
   if (isPickup) {
-    // No carrier rate needed for pickup -- never call the shipping provider at all.
+    shippingResolved = true;
+    shippingCents = OTTAWA_PICKUP_OPTION.cents;
     shippingOption = OTTAWA_PICKUP_OPTION;
-  } else {
-    if (!body.shippingAddress) {
-      return NextResponse.json({ error: "A delivery address is required to calculate shipping." }, { status: 400 });
-    }
-    let shippingOptions: Awaited<ReturnType<typeof shippingProvider.getOptions>>;
+  } else if (body.shippingAddress?.name?.trim() && body.shippingAddress?.addressLine1?.trim() && body.shippingAddress?.city?.trim()) {
+    // Only attempt a real carrier call once the full address exists -- matches
+    // ChitChatsShippingProvider's own assertFullChitChatsAddress requirement, so this never sends a
+    // request guaranteed to fail that check.
     try {
-      shippingOptions = await shippingProvider.getOptions(
+      const options = await shippingProvider.getOptions(
         body.shippingAddress,
         subtotalCents,
         lines.map((l) => ({ unitWeightLb: l.unitWeightLb, quantity: l.quantity, productId: l.productId })),
       );
-    } catch (err) {
-      if (err instanceof ShippingRateUnavailableError) {
-        // `shippingUnavailable` distinguishes this from every other 4xx/5xx this endpoint can
-        // return (unresolved items, a malformed request, an unexpected failure) -- the frontend
-        // uses it specifically to offer a "Request a Shipping Quote" path instead of a bare error,
-        // never to silently substitute a free or invented rate (see CheckoutClient.tsx).
-        return NextResponse.json({ error: err.message, shippingUnavailable: true }, { status: 422 });
+      const best = options[0];
+      if (best) {
+        shippingResolved = true;
+        shippingCents = best.cents;
+        shippingOption = best;
       }
-      console.error("[checkout] shipping quote failed:", err);
-      return NextResponse.json(
-        { error: "We couldn't get a shipping rate for this address right now. Please try again or contact us.", shippingUnavailable: true },
-        { status: 502 },
-      );
+    } catch (err) {
+      shippingUnavailable = true;
+      if (err instanceof ShippingRateUnavailableError) {
+        shippingError = err.message;
+      } else {
+        console.error("[checkout] shipping quote failed:", err);
+        shippingError = "We couldn't get a shipping rate for this address right now. Please try again or contact us.";
+      }
     }
-    shippingOption = shippingOptions[0] ?? { id: "free", label: "Free Shipping", cents: 0 };
   }
+  // else: delivery selected but address not complete enough to attempt a real quote yet -- stays
+  // fully unresolved, with no error (this is a normal, expected mid-form state, not a failure).
 
-  const { taxCents, breakdown: taxBreakdown } = await taxProvider.calculate({
-    subtotalCents,
-    shippingCents: shippingOption.cents,
-    // PICKUP_LOCATION for pickup -- same reasoning as /api/checkout/pay: the sale is physically
-    // completed there, and isPickup forces Ontario regardless of whatever this value is anyway.
-    shippingAddress: isPickup ? PICKUP_LOCATION : body.shippingAddress!,
-    isPickup,
-  });
+  // --- Tax: computable the moment a jurisdiction is known (pickup, or a province selected),
+  //     independent of whether shipping itself has resolved -- shipping's own tax is added once a
+  //     real shipping cost is confirmed, never guessed or double-counted. ---
+  const haveJurisdiction = isPickup || Boolean(body.shippingAddress?.province?.trim() && body.shippingAddress?.country?.trim());
+  const taxResult = haveJurisdiction
+    ? await (async () => {
+        const taxAddress = isPickup ? PICKUP_LOCATION : body.shippingAddress!;
+        const { taxCents, breakdown } = await taxProvider.calculate({
+          subtotalCents,
+          shippingCents: shippingResolved ? (shippingCents ?? 0) : 0,
+          shippingAddress: taxAddress,
+          isPickup,
+        });
+        return {
+          taxCents,
+          taxProvisional: !shippingResolved,
+          taxBreakdown: taxBreakdownWithPercent(breakdown, taxAddress.province),
+        };
+      })()
+    : emptyTaxResult();
 
-  const totalCents = subtotalCents + shippingOption.cents + taxCents;
+  const estimatedTotalBeforeShippingCents = taxResult.taxCents === null ? null : subtotalCents + taxResult.taxCents;
+  const totalCents = shippingResolved && taxResult.taxCents !== null ? subtotalCents + (shippingCents ?? 0) + taxResult.taxCents : null;
 
-  return NextResponse.json({
+  const response: QuoteResponseBody = {
     lines: lines.map(({ designSnapshot: _designSnapshot, ...rest }) => rest),
     subtotalCents,
-    shippingCents: shippingOption.cents,
+    fulfillmentMethod,
+    shippingResolved,
+    shippingCents,
     shippingOption,
-    taxCents,
-    taxBreakdown,
+    shippingUnavailable,
+    shippingError,
+    taxCents: taxResult.taxCents,
+    taxProvisional: taxResult.taxProvisional,
+    taxBreakdown: taxResult.taxBreakdown,
     totalCents,
+    estimatedTotalBeforeShippingCents,
     currency: "CAD",
-  });
+  };
+
+  return NextResponse.json(response);
 }

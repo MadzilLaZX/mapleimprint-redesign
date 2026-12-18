@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { WarningCircle, Check, Truck, Storefront } from "@phosphor-icons/react/dist/ssr";
+import { WarningCircle, Check, Truck, Storefront, LockSimple } from "@phosphor-icons/react/dist/ssr";
 import { AnimatePresence, motion } from "framer-motion";
 import { useCart } from "@/components/cart/CartProvider";
 import { FieldLabel, FieldError, TextInput, SelectInput } from "@/components/ui/Field";
@@ -23,6 +23,7 @@ import {
 } from "@/lib/checkout/validation";
 import type { CheckoutCartItemInput } from "@/lib/checkout/priceCartItem";
 import { buildShippingQuoteRequestMessage } from "@/components/checkout/shippingQuoteRequestMessage";
+import { isEligibleForLocalEstimate } from "@/lib/checkout/localDeliveryEstimate";
 
 const QUOTE_DEBOUNCE_MS = 500;
 
@@ -45,6 +46,39 @@ interface DeliveryState {
 
 type TouchedMap = Record<string, boolean>;
 
+/** The three high-level steps shown in the progress indicator -- a simplified view over the same
+ *  underlying validity checks already used to gate payment, never a second source of truth. */
+type StepStatus = "done" | "current" | "upcoming";
+
+function ProgressIndicator({ steps }: { steps: { label: string; status: StepStatus }[] }) {
+  return (
+    <ol className="mb-6 flex items-center gap-2 sm:gap-3" aria-label="Checkout progress">
+      {steps.map((step, i) => (
+        <li key={step.label} className="flex flex-1 items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2">
+            <span
+              className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold transition-colors ${
+                step.status === "done"
+                  ? "bg-ink-950 text-white"
+                  : step.status === "current"
+                    ? "border-2 border-ink-950 text-ink-950"
+                    : "border border-sand text-muted"
+              }`}
+              aria-current={step.status === "current" ? "step" : undefined}
+            >
+              {step.status === "done" ? <Check className="size-3.5" weight="bold" /> : String(i + 1).padStart(2, "0").slice(-2) || i + 1}
+            </span>
+            <span className={`text-xs font-semibold uppercase tracking-wide ${step.status === "upcoming" ? "text-muted" : "text-ink-900"}`}>
+              {step.label}
+            </span>
+          </div>
+          {i < steps.length - 1 && <span className="h-px flex-1 bg-sand" aria-hidden="true" />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function CheckoutClient() {
   const { items, clearCart } = useCart();
   const router = useRouter();
@@ -65,13 +99,12 @@ export function CheckoutClient() {
 
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
+  // A genuine request-level failure (network error, malformed body, unresolved cart items) --
+  // distinct from a resolved quote whose shipping simply isn't confirmed yet (see `quote.shippingUnavailable` below).
   const [quoteError, setQuoteError] = useState<string | null>(null);
-  // Distinguishes "no real carrier rate could be calculated" (offer Request a Shipping Quote)
-  // from every other quote failure (a generic retry message is enough) -- see
-  // /api/checkout/quote's `shippingUnavailable` flag.
-  const [shippingUnavailable, setShippingUnavailable] = useState(false);
   const [unresolvedItems, setUnresolvedItems] = useState<{ cartItemId: string; reason: string }[]>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const formTopRef = useRef<HTMLDivElement>(null);
 
   const contactErrors = {
     fullName: validateFullName(contact.fullName),
@@ -89,13 +122,65 @@ export function CheckoutClient() {
   // validity is simply irrelevant to whether payment can show -- not bypassed as a side effect of
   // a shipping failure, but because there is no delivery address to validate for this method.
   const deliveryValid = fulfillmentMethod === "pickup" || Object.values(deliveryErrors).every((e) => e === null);
-  const canShowPayment = contactValid && deliveryValid && unresolvedItems.length === 0;
+  const shippingConfirmed = quote?.shippingResolved ?? false;
+  const canShowPayment = contactValid && deliveryValid && unresolvedItems.length === 0 && shippingConfirmed && quote?.totalCents != null;
+
+  // Ordered field list used both for the required-field legend's semantics and for "Continue to
+  // payment"'s scroll-to-first-incomplete-field behaviour -- one list, not duplicated logic.
+  const orderedRequiredFields: { id: string; error: string | null }[] = [
+    { id: "fullName", error: contactErrors.fullName },
+    { id: "email", error: contactErrors.email },
+    { id: "phone", error: contactErrors.phone },
+    ...(fulfillmentMethod === "delivery"
+      ? [
+          { id: "addressLine1", error: deliveryErrors.addressLine1 },
+          { id: "city", error: deliveryErrors.city },
+          { id: "province", error: deliveryErrors.province },
+          { id: "postalCode", error: deliveryErrors.postalCode },
+        ]
+      : []),
+  ];
+
+  // Phase 3's dynamic status message -- one specific sentence naming exactly what's left, rather
+  // than a generic "please complete the form."
+  const statusMessage = !contactValid
+    ? "Complete your contact information."
+    : fulfillmentMethod === "delivery" && !deliveryValid
+      ? "Enter your delivery address."
+      : unresolvedItems.length > 0
+        ? "Resolve the items flagged in your cart."
+        : !shippingConfirmed
+          ? quote?.shippingUnavailable
+            ? "We couldn't confirm a shipping cost — request a quote below."
+            : "Confirm your shipping cost."
+          : "Ready for payment.";
+
+  const progressSteps: { label: string; status: StepStatus }[] = [
+    { label: "Contact", status: contactValid ? "done" : "current" },
+    {
+      label: "Delivery",
+      status: !contactValid ? "upcoming" : deliveryValid ? "done" : "current",
+    },
+    {
+      label: "Payment",
+      status: canShowPayment ? "done" : contactValid && deliveryValid ? "current" : "upcoming",
+    },
+  ];
 
   function markTouched(field: string) {
     setTouched((t) => ({ ...t, [field]: true }));
   }
   function shown(field: string, error: string | null) {
     return touched[field] ? error : null;
+  }
+
+  function handleContinueToPayment() {
+    const firstIncomplete = orderedRequiredFields.find((f) => f.error !== null);
+    if (!firstIncomplete) return;
+    setTouched((t) => ({ ...t, ...Object.fromEntries(orderedRequiredFields.map((f) => [f.id, true])) }));
+    const el = document.getElementById(firstIncomplete.id);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.focus();
   }
 
   const quoteItems: CheckoutCartItemInput[] = useMemo(
@@ -117,8 +202,8 @@ export function CheckoutClient() {
     [items],
   );
 
-  // Only meaningful while shippingUnavailable is true (see render below) -- built eagerly anyway
-  // since it's cheap and purely derived from state already in scope, no extra fetch.
+  // Only meaningful while quote?.shippingUnavailable is true (see render below) -- built eagerly
+  // anyway since it's cheap and purely derived from state already in scope, no extra fetch.
   const shippingQuoteRequestUrl = useMemo(() => {
     const message = buildShippingQuoteRequestMessage(
       items.map((i) => ({ name: i.name, quantity: i.quantity, colourName: i.colourName ?? null })),
@@ -127,12 +212,34 @@ export function CheckoutClient() {
     return `/contact?type=general&message=${encodeURIComponent(message)}`;
   }, [items, delivery]);
 
+  // Phase 4's Ottawa/Gatineau provisional local-delivery estimate -- see
+  // localDeliveryEstimate.ts for why this is false for every real cart today (LOCAL_DELIVERY_ESTIMATE
+  // is unset, so isEligibleForLocalEstimate() short-circuits to false before even looking at the
+  // arguments below). CartItem carries no client-side weight/bundle-type field (those only exist
+  // server-side, on PricedCartLine, after a real quote resolves) -- passing a real weight/bundle
+  // flag through from here would need threading /api/checkout/quote's own `lines` response back
+  // into this check, which is only worth building once a real estimate range actually exists to
+  // gate. Until then this intentionally never reports a false positive (weight: null always fails
+  // closed, isBundle: false is the permissive default) precisely because the outer null check
+  // already makes the result false regardless.
+  const showLocalEstimate = useMemo(
+    () =>
+      isEligibleForLocalEstimate(
+        fulfillmentMethod,
+        delivery.city,
+        delivery.province,
+        items.map((i) => ({ quantity: i.quantity, isBundle: false })),
+        null,
+      ),
+    [fulfillmentMethod, delivery.city, delivery.province, items],
+  );
+
+  // Fires as soon as the cart has priceable items -- subtotal needs no address at all. Tax
+  // becomes available the moment a province is known; shipping/final total only once a real
+  // carrier rate (or pickup) is confirmed. See /api/checkout/quote's own header for the full
+  // progressive-resolution design this mirrors.
   useEffect(() => {
     if (quoteItems.length === 0) return;
-    // Pickup never needs a delivery address to quote -- the server prices it from
-    // fulfillmentMethod alone (free, Ontario point-of-sale tax). Waiting on delivery.province
-    // here would just stall the quote for a method that doesn't use it.
-    if (fulfillmentMethod === "delivery" && !delivery.province) return;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setQuoteLoading(true);
@@ -144,11 +251,6 @@ export function CheckoutClient() {
           fulfillmentMethod,
           ...(fulfillmentMethod === "delivery"
             ? {
-                // A real carrier rate request (ChitChatsShippingProvider) needs the full address,
-                // not just province/postal code, to confirm serviceability -- name/addressLine1/
-                // city are already in component state by the time this fires (the customer is
-                // actively filling the Delivery section), so there's no reason to withhold them
-                // and force a worse answer at this preview step than /api/checkout/pay would give.
                 shippingAddress: {
                   name: contact.fullName,
                   province: delivery.province,
@@ -166,23 +268,20 @@ export function CheckoutClient() {
           if (!res.ok) {
             if (data.unresolvedItems) {
               setUnresolvedItems(data.unresolvedItems);
-              setShippingUnavailable(false);
               setQuote(null);
+              setQuoteError(null);
             } else {
               setQuoteError(data.error ?? "Couldn't calculate your total.");
-              setShippingUnavailable(Boolean(data.shippingUnavailable));
               setQuote(null);
             }
             return;
           }
           setUnresolvedItems([]);
           setQuoteError(null);
-          setShippingUnavailable(false);
           setQuote(data);
         })
         .catch(() => {
           setQuoteError("Couldn't calculate your total. Check your connection and try again.");
-          setShippingUnavailable(false);
         })
         .finally(() => setQuoteLoading(false));
     }, QUOTE_DEBOUNCE_MS);
@@ -205,8 +304,10 @@ export function CheckoutClient() {
     );
   }
 
+  const shippingUnavailable = quote?.shippingUnavailable ?? false;
+
   return (
-    <div className="mx-auto max-w-6xl px-6 py-8 lg:py-12">
+    <div className="mx-auto max-w-6xl px-6 py-8 lg:py-12" ref={formTopRef}>
       <h1 className="font-display text-2xl font-semibold text-ink-900 lg:text-3xl">Checkout</h1>
 
       {unresolvedItems.length > 0 && (
@@ -224,17 +325,30 @@ export function CheckoutClient() {
         </div>
       )}
 
-      <div className="mt-6 grid gap-8 lg:grid-cols-[60%_1fr]">
+      <ProgressIndicator steps={progressSteps} />
+
+      <div className="grid gap-8 lg:grid-cols-[60%_1fr]">
         <div className="order-2 space-y-6 lg:order-1">
+          <p className="text-xs text-muted">
+            <span className="text-crimson" aria-hidden="true">
+              *
+            </span>{" "}
+            Required fields
+          </p>
+
           {/* Contact */}
           <section className="rounded-[24px] bg-white p-6">
             <h2 className="font-display text-sm font-semibold uppercase tracking-wide text-muted">Contact</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <FieldLabel htmlFor="fullName">Full name</FieldLabel>
+                <FieldLabel htmlFor="fullName" required>
+                  Full name
+                </FieldLabel>
                 <TextInput
                   id="fullName"
                   autoComplete="name"
+                  required
+                  aria-required="true"
                   value={contact.fullName}
                   onChange={(e) => setContact((c) => ({ ...c, fullName: e.target.value }))}
                   onBlur={() => markTouched("fullName")}
@@ -242,11 +356,15 @@ export function CheckoutClient() {
                 <FieldError>{shown("fullName", contactErrors.fullName) ?? undefined}</FieldError>
               </div>
               <div>
-                <FieldLabel htmlFor="email">Email</FieldLabel>
+                <FieldLabel htmlFor="email" required>
+                  Email
+                </FieldLabel>
                 <TextInput
                   id="email"
                   type="email"
                   autoComplete="email"
+                  required
+                  aria-required="true"
                   value={contact.email}
                   onChange={(e) => setContact((c) => ({ ...c, email: e.target.value }))}
                   onBlur={() => markTouched("email")}
@@ -254,11 +372,15 @@ export function CheckoutClient() {
                 <FieldError>{shown("email", contactErrors.email) ?? undefined}</FieldError>
               </div>
               <div>
-                <FieldLabel htmlFor="phone">Phone</FieldLabel>
+                <FieldLabel htmlFor="phone" required>
+                  Phone
+                </FieldLabel>
                 <TextInput
                   id="phone"
                   type="tel"
                   autoComplete="tel"
+                  required
+                  aria-required="true"
                   value={contact.phone}
                   onChange={(e) => setContact((c) => ({ ...c, phone: e.target.value }))}
                   onBlur={() => markTouched("phone")}
@@ -312,10 +434,14 @@ export function CheckoutClient() {
               <h2 className="font-display text-sm font-semibold uppercase tracking-wide text-muted">Delivery</h2>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <FieldLabel htmlFor="addressLine1">Address</FieldLabel>
+                  <FieldLabel htmlFor="addressLine1" required>
+                    Address
+                  </FieldLabel>
                   <TextInput
                     id="addressLine1"
                     autoComplete="address-line1"
+                    required
+                    aria-required="true"
                     value={delivery.addressLine1}
                     onChange={(e) => setDelivery((d) => ({ ...d, addressLine1: e.target.value }))}
                     onBlur={() => markTouched("addressLine1")}
@@ -334,10 +460,14 @@ export function CheckoutClient() {
                   />
                 </div>
                 <div>
-                  <FieldLabel htmlFor="city">City</FieldLabel>
+                  <FieldLabel htmlFor="city" required>
+                    City
+                  </FieldLabel>
                   <TextInput
                     id="city"
                     autoComplete="address-level2"
+                    required
+                    aria-required="true"
                     value={delivery.city}
                     onChange={(e) => setDelivery((d) => ({ ...d, city: e.target.value }))}
                     onBlur={() => markTouched("city")}
@@ -345,10 +475,14 @@ export function CheckoutClient() {
                   <FieldError>{shown("city", deliveryErrors.city) ?? undefined}</FieldError>
                 </div>
                 <div>
-                  <FieldLabel htmlFor="province">Province</FieldLabel>
+                  <FieldLabel htmlFor="province" required>
+                    Province
+                  </FieldLabel>
                   <SelectInput
                     id="province"
                     autoComplete="address-level1"
+                    required
+                    aria-required="true"
                     value={delivery.province}
                     onChange={(e) => setDelivery((d) => ({ ...d, province: e.target.value }))}
                     onBlur={() => markTouched("province")}
@@ -363,10 +497,14 @@ export function CheckoutClient() {
                   <FieldError>{shown("province", deliveryErrors.province) ?? undefined}</FieldError>
                 </div>
                 <div>
-                  <FieldLabel htmlFor="postalCode">Postal code</FieldLabel>
+                  <FieldLabel htmlFor="postalCode" required>
+                    Postal code
+                  </FieldLabel>
                   <TextInput
                     id="postalCode"
                     autoComplete="postal-code"
+                    required
+                    aria-required="true"
                     value={delivery.postalCode}
                     onChange={(e) => setDelivery((d) => ({ ...d, postalCode: formatCanadianPostalCode(e.target.value) }))}
                     onBlur={() => markTouched("postalCode")}
@@ -374,7 +512,9 @@ export function CheckoutClient() {
                   <FieldError>{shown("postalCode", deliveryErrors.postalCode) ?? undefined}</FieldError>
                 </div>
                 <div>
-                  <FieldLabel htmlFor="country">Country</FieldLabel>
+                  <FieldLabel htmlFor="country" required>
+                    Country
+                  </FieldLabel>
                   {/* Canada-only for now (see shippingProvider.ts) — a real field, not hardcoded
                       logic, so more countries is a config change once Maple approves shipping there. */}
                   <SelectInput id="country" autoComplete="country" value={delivery.country} disabled>
@@ -409,7 +549,9 @@ export function CheckoutClient() {
             </section>
           )}
 
-          {/* Payment */}
+          {/* Payment -- always visible from the start (Phase 3), never a section that only
+              appears once ready. Shows a premium placeholder with a live status message until
+              every requirement above is satisfied, then smoothly reveals the real Square form. */}
           <section className="rounded-[24px] bg-white p-6 transition-opacity">
             <h2 className="font-display text-sm font-semibold uppercase tracking-wide text-muted">Payment</h2>
             <AnimatePresence mode="wait">
@@ -422,7 +564,7 @@ export function CheckoutClient() {
                   className="mt-4"
                 >
                   <SquarePaymentSection
-                    totalCents={quote.totalCents}
+                    totalCents={quote.totalCents!}
                     payload={{
                       items: quoteItems,
                       contact,
@@ -436,15 +578,26 @@ export function CheckoutClient() {
                   />
                 </motion.div>
               ) : (
-                <motion.p
+                <motion.div
                   key="pending"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.2 }}
-                  className="mt-4 text-sm text-muted"
+                  className="mt-4 flex flex-col items-center gap-3 rounded-2xl border border-dashed border-sand bg-canvas/50 px-6 py-8 text-center"
                 >
-                  {fulfillmentMethod === "pickup" ? "Complete Contact to continue to payment." : "Complete Contact & Delivery to continue to payment."}
-                </motion.p>
+                  <LockSimple className="size-6 text-ink-900/40" weight="bold" />
+                  <p className="text-sm font-semibold text-ink-900">Secure payment</p>
+                  <p className="text-sm text-muted" aria-live="polite">
+                    {statusMessage === "Ready for payment." ? "Finishing up your total…" : statusMessage}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleContinueToPayment}
+                    className="mt-1 rounded-full bg-ink-950 px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                  >
+                    Continue to payment
+                  </button>
+                </motion.div>
               )}
             </AnimatePresence>
           </section>
@@ -467,6 +620,24 @@ export function CheckoutClient() {
               </div>
             </div>
           )}
+          {!quoteError && shippingUnavailable && deliveryValid && (
+            <div className="flex items-start gap-2 rounded-2xl bg-crimson/10 px-4 py-3 text-sm text-crimson">
+              <WarningCircle className="mt-0.5 size-4 shrink-0" weight="bold" />
+              <div>
+                <p className="font-semibold">We couldn&apos;t confirm a shipping cost for this address.</p>
+                <p className="mt-1 text-ink-900/70">
+                  We never guess a shipping price — a real carrier rate couldn&apos;t be calculated for this
+                  order. Request a shipping quote instead and we&apos;ll confirm it manually.
+                </p>
+                <Link
+                  href={shippingQuoteRequestUrl}
+                  className="mt-3 inline-flex items-center justify-center rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+                >
+                  Request a Shipping Quote
+                </Link>
+              </div>
+            </div>
+          )}
           {quoteError && !shippingUnavailable && (
             <p className="flex items-center gap-1.5 text-sm text-crimson">
               <WarningCircle className="size-4" weight="bold" />
@@ -476,7 +647,13 @@ export function CheckoutClient() {
         </div>
 
         <div className="order-1 lg:order-2">
-          <OrderSummary items={items} quote={quote} quoteLoading={quoteLoading} quoteFailed={Boolean(quoteError)} />
+          <OrderSummary
+            items={items}
+            quote={quote}
+            quoteLoading={quoteLoading}
+            quoteFailed={Boolean(quoteError) && !unresolvedItems.length}
+            showLocalEstimate={showLocalEstimate}
+          />
         </div>
       </div>
     </div>
