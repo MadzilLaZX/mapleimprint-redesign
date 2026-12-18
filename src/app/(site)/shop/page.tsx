@@ -82,7 +82,7 @@ export default async function ShopPage({
   return (
     <>
       <ShopUrlMemory url={buildShopUrl(params, {})} />
-      <PageHeader eyebrow="Shop" title={title} description={description} />
+      <PageHeader eyebrow="Shop" title={title} description={description} viewTransitionName="shop-preview-heading" />
       <Section tone="canvas">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <ShopFilters params={params} sort={sort} />

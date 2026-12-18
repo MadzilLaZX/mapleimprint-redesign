@@ -11,6 +11,7 @@ import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { getProductsBySubcategory, subcategorySlugify } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
+import { partitionByPriceAvailability } from "@/lib/shopQuery";
 
 function findSubcategory(categorySlug: string, subcategorySlug: string) {
   const cat = PRODUCT_CATEGORIES.find((c) => c.slug === categorySlug);
@@ -50,7 +51,10 @@ export default async function SubcategoryPage({
   if (!found) notFound();
 
   const { cat, subLabel } = found;
-  const products = getProductsBySubcategory(category, subcategory);
+  // Priced-before-quote-required — same rule as /shop (see shopQuery.ts); this grid previously
+  // had no ordering logic at all, so a quote-required item could sit ahead of a buyable one.
+  const { priced, quoteRequired } = partitionByPriceAvailability(getProductsBySubcategory(category, subcategory));
+  const products = [...priced, ...quoteRequired];
 
   return (
     <>
