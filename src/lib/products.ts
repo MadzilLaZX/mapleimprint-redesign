@@ -131,6 +131,16 @@ export interface CatalogueProduct {
   /** Selectable options confirmed on the supplier page (colour/size/finish), shown as choices by
    *  BundleConfigurator and validated server-side at checkout. */
   productOptions?: { name: string; values: string[]; note?: string }[];
+  /** Set only on bundlePricing products that are a genuine cylindrical sublimation-wrap vessel
+   *  (mug/tumbler/bottle/glass — confirmed by the product's own supplier description, e.g.
+   *  "requires a mug wrap ... to print"), never on a flat panel/coaster or a laser-engraved item,
+   *  whose real print geometry isn't the same shape and isn't modelled anywhere in this app yet.
+   *  Found via the 2026-12-18 catalogue capability audit (scripts/catalogue-capability-audit.ts):
+   *  these products had bundlePricing (-> BundleConfigurator, bundle pricing kept exactly as-is)
+   *  but, unlike catalogue.ts's drinkware-* houseProductKind items, no Studio/Customize path at
+   *  all. This flag turns that path on in BundleConfigurator without changing which configurator
+   *  renders or how the product is priced. */
+  bundleDesignableAsMugWrap?: boolean;
   /** Optional design-template metadata, set only on src/lib/houseProducts/engravingCatalogDraft.ts
    *  entries, carried over from the xTool M1 Developer Catalog's "Design templates" sheet for
    *  whenever the personalization-input UI that sheet describes (character-limited customer text

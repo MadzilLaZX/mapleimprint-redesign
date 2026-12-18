@@ -40,6 +40,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   // --- Ceramic mugs ---------------------------------------------------------------------------
   {
     slug: "sublimation-mug-11oz-white-case-36",
+    bundleDesignableAsMugWrap: true,
     name: "11oz Sublimation White Mug — Case of 36",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -69,6 +70,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-mug-15oz-white-case-36",
+    bundleDesignableAsMugWrap: true,
     name: "15oz Sublimation White Mug — Case of 36",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -100,6 +102,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-mug-11oz-inner-colour-case-36",
+    bundleDesignableAsMugWrap: true,
     name: "11oz Inner Colour Sublimation Mug — Case of 36",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -149,6 +152,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-mug-15oz-inner-colour-case-36",
+    bundleDesignableAsMugWrap: true,
     name: "15oz Inner Colour Sublimation Mug — Case of 36",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -194,6 +198,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-mug-15oz-inner-colour-case-6",
+    bundleDesignableAsMugWrap: true,
     name: "15oz Inner Colour Sublimation Mug — Case of 6",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -224,6 +229,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-colour-changing-mug-11oz-case",
+    bundleDesignableAsMugWrap: true,
     name: "11oz Colour-Changing Sublimation Mug — Case",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -255,6 +261,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-black-mug-white-patch-case-36",
+    bundleDesignableAsMugWrap: true,
     name: "Black Sublimation Mug with White Patch — Case of 36",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -299,6 +306,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-marble-mug-11oz-case-36",
+    bundleDesignableAsMugWrap: true,
     name: "11oz Marble Sublimation Mug — Case of 36",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -331,6 +339,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-bone-china-mug-gold-rim-pack-6",
+    bundleDesignableAsMugWrap: true,
     name: "10oz Bone China Sublimation Mug with Gold Rim & Handle — Pack of 6",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -362,6 +371,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-latte-mug-12oz-case-36",
+    bundleDesignableAsMugWrap: true,
     name: "12oz Sublimation Latte Mug — Case of 36",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -393,6 +403,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-latte-mug-17oz-case-24",
+    bundleDesignableAsMugWrap: true,
     name: "17oz Sublimation Latte Mug — Case of 24",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -424,6 +435,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-camp-mug-13oz-beige-ceramic-case-24",
+    bundleDesignableAsMugWrap: true,
     name: "13oz Beige Ceramic Camp Mug — Case of 24",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -457,6 +469,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   // --- Enamel camp cups -----------------------------------------------------------------------
   {
     slug: "sublimation-enamel-camp-cup-12oz-pack-12",
+    bundleDesignableAsMugWrap: true,
     name: "12oz Sublimation Enamel Camp Cup — Pack of 12",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -488,6 +501,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-enamel-camp-cup-17oz-flat-bottom-pack-6",
+    bundleDesignableAsMugWrap: true,
     name: "17oz Sublimation Enamel Camp Cup with Flat Bottom — Pack of 6",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -521,6 +535,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   // --- Stainless steel mugs & travel mugs -----------------------------------------------------
   {
     slug: "sublimation-stainless-coffee-cup-13oz-lid-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "13oz Stainless Steel Sublimation Coffee Cup with Lid & Handle — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -553,6 +568,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-travel-mug-14oz-stainless-pack-6",
+    bundleDesignableAsMugWrap: true,
     name: "14oz White Stainless Steel Sublimation Travel Mug — Pack of 6",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -585,6 +601,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-travel-mug-17oz",
+    bundleDesignableAsMugWrap: true,
     name: "17oz Sublimation Travel Mug",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -651,6 +668,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   // --- Starter / sample packs -----------------------------------------------------------------
   {
     slug: "sublimation-mug-starter-pack-11oz-36",
+    bundleDesignableAsMugWrap: true,
     name: "11oz Sublimation Mug Starter Pack (36 Mugs)",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -679,6 +697,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-mug-starter-pack-15oz-36",
+    bundleDesignableAsMugWrap: true,
     name: "15oz Sublimation Mug Starter Pack (36 Mugs)",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -709,6 +728,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   // --- Batch 2 (2026-10-21): tumblers, glassware, bottles --------------------------------------
   {
     slug: "sublimation-skinny-tumbler-20oz-straw-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "20oz Stainless Steel Sublimation Tumbler with Straw & Lid — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -738,6 +758,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-glitter-skinny-tumbler-20oz-silver-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "20oz Glitter Silver Sublimation Skinny Tumbler with Straw & Lid — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -768,6 +789,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-travel-tumbler-40oz-handle-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "40oz White Stainless Steel Sublimation Travel Tumbler with Handle — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -797,6 +819,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-tumbler-20oz-white-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "20oz White Stainless Steel Sublimation Tumbler — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -830,6 +853,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-tumbler-20oz-silver-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "20oz Silver Stainless Steel Sublimation Tumbler — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -864,6 +888,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-tumbler-16oz-silver-pack-6",
+    bundleDesignableAsMugWrap: true,
     name: "16oz Silver Stainless Steel Sublimation Tumbler — Pack of 6",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -899,6 +924,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-tumbler-20oz-portable-lid-pack-4",
+    bundleDesignableAsMugWrap: true,
     name: "20oz White Stainless Steel Sublimation Tumbler with Portable Lid — Pack of 4",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -935,6 +961,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-travel-tumbler-25oz-metal-handle-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "25oz Stainless Steel Sublimation Travel Tumbler with Metal Handle — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -1032,6 +1059,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-frosted-glass-skinny-tumbler-20oz-pack-6",
+    bundleDesignableAsMugWrap: true,
     name: "20oz Frosted Glass Sublimation Skinny Tumbler with Straw & Bamboo Lid — Pack of 6",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -1061,6 +1089,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-frosted-glass-skinny-tumbler-17oz-pack-12",
+    bundleDesignableAsMugWrap: true,
     name: "17oz Frosted Glass Sublimation Skinny Tumbler with Straw & Bamboo Lid — Pack of 12",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -1087,6 +1116,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-glass-can-18oz-bamboo-lid-pack-12",
+    bundleDesignableAsMugWrap: true,
     name: "18oz Sublimation Glass Can with Bamboo Lid — Pack of 12",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -1127,6 +1157,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-stainless-coffee-cup-12oz-lid-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "12oz Stainless Steel Sublimation Coffee Cup with Lid — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -1157,6 +1188,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-pop-lid-bottle-17oz-pack-10",
+    bundleDesignableAsMugWrap: true,
     name: "17oz White Stainless Steel Sublimation Pop-Lid Bottle — Pack of 10",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -1187,6 +1219,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   },
   {
     slug: "sublimation-bottle-17oz-cup-lid-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "17oz Stainless Steel Sublimation Bottle with Cup Lid — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",
@@ -1215,6 +1248,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
   // --- Batch 3 (2026-10-21): flasks, wine cup ---------------------------------------------
   {
     slug: "sublimation-flask-22oz-wide-mouth-straw-lid-pack-5",
+    bundleDesignableAsMugWrap: true,
     name: "22oz Stainless Steel Sublimation Flask with Wide-Mouth Straw Lid & Rotating Handle — Pack of 5",
     brandName: "Maple Imprint",
     categorySlug: "drinkware",

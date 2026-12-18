@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Minus, Plus } from "@phosphor-icons/react/dist/ssr";
+import { Check, Minus, Plus, SpinnerGap } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/cn";
 import { useCart, QUOTE_PREFILL_KEY } from "@/components/cart/CartProvider";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
+import { getOrCreateClientSessionToken } from "@/lib/studio/session";
 import {
   bundleCartTiers,
   bundleEntryFor,
@@ -42,6 +43,8 @@ export function BundleConfigurator({
   const qty = Math.max(minBundles, Math.floor(Number(qtyText)) || minBundles);
   const setQty = (n: number) => setQtyText(String(Math.max(minBundles, n)));
   const [added, setAdded] = useState(false);
+  const [startingStudio, setStartingStudio] = useState(false);
+  const [studioError, setStudioError] = useState<string | null>(null);
 
   // Show the chosen option's own photos when it has any (colours/finishes); size options have none,
   // so the gallery keeps showing every photo rather than a misleading "not available" notice.
@@ -90,6 +93,56 @@ export function BundleConfigurator({
     );
     setAdded(true);
     window.setTimeout(() => setAdded(false), 1800);
+  }
+
+  // Only reachable when product.bundleDesignableAsMugWrap is true (a genuine cylindrical
+  // sublimation vessel -- see that field's own comment in products.ts). Reuses this product's
+  // real bundle pricing/quantity as the Studio pricingSnapshot and sizeBreakdown -- the same
+  // bundle-tier numbers handleAddToCart and the server's bundle pricer already agree on -- so
+  // Customize never charges anything different from Buy It Blank at the same quantity.
+  async function handleCustomize() {
+    if (!entry || unitPrice === null || total === null || startingStudio) return;
+    setStartingStudio(true);
+    setStudioError(null);
+    try {
+      getOrCreateClientSessionToken();
+      const totalItems = qty * entry.itemsPerBundle;
+      const res = await fetch("/api/studio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          productSlug: product.slug,
+          categorySlug: product.categorySlug,
+          subcategorySlug: product.subcategorySlug,
+          productName: product.name,
+          brandName: product.brandName,
+          colourName: option ?? product.name,
+          sizeBreakdown: [{ size: option ?? unitLabel, qty: totalItems }],
+          totalQuantity: totalItems,
+          pricingSnapshot: {
+            unitBasePrice: Math.round((unitPrice / entry.itemsPerBundle) * 100) / 100,
+            designFee: 0,
+            chartFirstLocationCost: 0,
+            chartAdditionalLocationCost: 0,
+            quantity: totalItems,
+            total,
+            printRuleVersion: product.printRuleVersion,
+          },
+          mockupImages: { "mug-wrap": (product.images.find((i) => option && i.colourName === option) ?? product.images[0])?.url },
+          // Every drinkware vessel (mug/tumbler/bottle/glass) shares the one real "mug-wrap"
+          // print area -- see DrinkwareConfigurator.tsx's identical comment; this field is only
+          // ever set on products confirmed to be that same cylindrical-wrap shape.
+          sides: [{ type: "mug-wrap" }],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Couldn't start your design.");
+      router.push(`/studio/${data.id}`);
+    } catch (err) {
+      setStudioError(err instanceof Error ? err.message : "Couldn't start your design. Please try again.");
+      setStartingStudio(false);
+    }
   }
 
   function handleRequestQuote() {
@@ -212,20 +265,55 @@ export function BundleConfigurator({
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={handleAddToCart}
-        disabled={unitPrice === null}
-        className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3.5 text-sm font-semibold text-ink-950 disabled:opacity-50"
-      >
-        {added ? (
-          <>
-            <Check weight="bold" className="size-4" /> Added to cart
-          </>
-        ) : (
-          "Add to cart"
-        )}
-      </button>
+      {studioError && <p className="mt-4 rounded-lg bg-crimson/10 px-3 py-2 text-xs font-medium text-crimson">{studioError}</p>}
+
+      {product.bundleDesignableAsMugWrap ? (
+        <>
+          <button
+            type="button"
+            onClick={handleCustomize}
+            disabled={unitPrice === null || startingStudio}
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3.5 text-sm font-semibold text-ink-950 transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {startingStudio ? <SpinnerGap className="size-4 animate-spin" weight="bold" /> : "Customize →"}
+          </button>
+          <p className="mt-2 text-center text-xs text-muted">Add your logo, artwork or text in Maple Studio.</p>
+
+          <button
+            type="button"
+            onClick={handleAddToCart}
+            disabled={unitPrice === null}
+            className={cn(
+              "mt-3 flex w-full items-center justify-center gap-2 rounded-full border px-6 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+              added ? "border-transparent bg-ink-950 text-white" : "border-ink-950/20 text-ink-900 hover:bg-canvas",
+            )}
+          >
+            {added ? (
+              <>
+                <Check weight="bold" className="size-4" /> Added to cart
+              </>
+            ) : (
+              "Buy It Blank"
+            )}
+          </button>
+          <p className="mt-2 text-center text-xs text-muted">No print or design. Just the item.</p>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={handleAddToCart}
+          disabled={unitPrice === null}
+          className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3.5 text-sm font-semibold text-ink-950 disabled:opacity-50"
+        >
+          {added ? (
+            <>
+              <Check weight="bold" className="size-4" /> Added to cart
+            </>
+          ) : (
+            "Add to cart"
+          )}
+        </button>
+      )}
       <button
         type="button"
         onClick={handleRequestQuote}
