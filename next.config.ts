@@ -54,6 +54,10 @@ const nextConfig: NextConfig = {
   // bounded at the cost of some build wall-clock time.
   experimental: {
     cpus: 2,
+    // Lets the homepage Shop Preview's product photo morph into the same product's detail-page
+    // gallery (shared `name`, see ProductGallery.tsx / ShopPreview.tsx) via the browser's native
+    // View Transitions API. Falls back to no animation, same as today, wherever unsupported.
+    viewTransition: true,
   },
   images: {
     remotePatterns: [

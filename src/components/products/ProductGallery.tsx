@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ViewTransition } from "react";
 import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/cn";
@@ -49,34 +50,40 @@ export function ProductGallery({
   }, [product.images]);
 
   const current = gallery[index] ?? gallery[0];
+  // Same id shape as ShopProduct.id (categorySlug-subcategorySlug-slug) — see shopProducts.ts —
+  // so this frame shares its identity with the homepage Shop Preview card and the /shop grid card
+  // for the exact same product, letting the browser morph the photo in on arrival from either.
+  const vtName = `product-${product.categorySlug}-${product.subcategorySlug}-${product.slug}`;
 
   return (
     <div>
-      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[28px] bg-white">
-        {current ? (
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={current.url}
-              initial={reduce ? undefined : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={reduce ? undefined : { opacity: 0 }}
-              transition={{ duration: reduce ? 0 : 0.2, ease: "easeOut" }}
-              className="absolute inset-0"
-            >
-              <Image
-                src={current.url}
-                alt={hasColour ? `${product.name} in ${selectedColour}` : product.name}
-                fill
-                sizes="(min-width: 1024px) 50vw, 100vw"
-                priority
-                className="object-cover"
-              />
-            </motion.div>
-          </AnimatePresence>
-        ) : (
-          <div className="flex h-full items-center justify-center text-sm text-muted">No image yet</div>
-        )}
-      </div>
+      <ViewTransition name={vtName}>
+        <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[28px] bg-white">
+          {current ? (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={current.url}
+                initial={reduce ? undefined : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={reduce ? undefined : { opacity: 0 }}
+                transition={{ duration: reduce ? 0 : 0.2, ease: "easeOut" }}
+                className="absolute inset-0"
+              >
+                <Image
+                  src={current.url}
+                  alt={hasColour ? `${product.name} in ${selectedColour}` : product.name}
+                  fill
+                  sizes="(min-width: 1024px) 50vw, 100vw"
+                  priority
+                  className="object-cover"
+                />
+              </motion.div>
+            </AnimatePresence>
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-muted">No image yet</div>
+          )}
+        </div>
+      </ViewTransition>
 
       {usingFallback && (
         <p className="mt-2 text-xs text-muted">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ViewTransition } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ImageBroken } from "@phosphor-icons/react/dist/ssr";
@@ -22,14 +23,19 @@ export function ProductCard({ product }: { product: ShopProduct }) {
             <span className="text-xs">Image coming soon</span>
           </div>
         ) : (
-          <Image
-            src={product.image}
-            alt={product.name}
-            fill
-            sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
-            className="object-contain p-4 transition-transform duration-700 ease-[var(--ease-premium)] group-hover:scale-105"
-            onError={() => setImageFailed(true)}
-          />
+          // Shares its identity with the homepage Shop Preview card (same product.id) and the
+          // product detail page's own gallery frame, so the browser morphs this photo between
+          // whichever two of those three happen to be the old/new page for a given navigation.
+          <ViewTransition name={`product-${product.id}`}>
+            <Image
+              src={product.image}
+              alt={product.name}
+              fill
+              sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
+              className="object-contain p-4 transition-transform duration-700 ease-[var(--ease-premium)] group-hover:scale-105"
+              onError={() => setImageFailed(true)}
+            />
+          </ViewTransition>
         )}
       </Link>
       <div className="flex flex-1 flex-col p-4">
