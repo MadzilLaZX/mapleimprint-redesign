@@ -40,7 +40,11 @@ export function ShopPreview({ products }: { products: ShopProduct[] }) {
 
     function update() {
       if (!el) return;
-      setCanScrollLeft(el.scrollLeft > 8);
+      // The rail's own leading padding (plus scroll-snap) means its resting scrollLeft at the
+      // true start isn't 0 — it's the padding value. Compare against that, not a hardcoded 0,
+      // or the left edge fade wrongly shows (and obscures the first card) from the very start.
+      const restingScrollLeft = parseFloat(getComputedStyle(el).paddingLeft) || 0;
+      setCanScrollLeft(el.scrollLeft > restingScrollLeft + 8);
       setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
     }
 
@@ -54,6 +58,17 @@ export function ShopPreview({ products }: { products: ShopProduct[] }) {
   }, []);
 
   if (products.length === 0) return null;
+
+  // Edge fades reveal the real section background through transparency (a CSS mask) rather than
+  // painting a solid-color bar on top of it — a painted overlay can't match the background's own
+  // gradient at every point beneath it, and stretching one the full height of the rail (which now
+  // includes the padding that gives card shadows room to dissipate) turned into a visible block.
+  // Masking the rail itself keeps the fade confined to what's actually drawn there, with nothing
+  // shown on a side that has no more content to reveal.
+  const railMask =
+    canScrollLeft || canScrollRight
+      ? `linear-gradient(to right, ${canScrollLeft ? "transparent 0" : "black 0"}, black var(--edge-fade), black calc(100% - var(--edge-fade)), ${canScrollRight ? "transparent 100%" : "black 100%"})`
+      : undefined;
 
   function scrollByAmount(direction: 1 | -1) {
     const el = railRef.current;
@@ -137,17 +152,6 @@ export function ShopPreview({ products }: { products: ShopProduct[] }) {
         </div>
 
         <div className="relative mt-10">
-          {/* Edge fades signal more content off-screen — hidden once the rail is scrolled that
-              direction, same scroll-state the arrows already track, no extra listener. */}
-          <div
-            aria-hidden
-            className={`pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-ink-900 to-transparent transition-opacity duration-200 lg:w-16 ${canScrollLeft ? "opacity-100" : "opacity-0"}`}
-          />
-          <div
-            aria-hidden
-            className={`pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-ink-900 to-transparent transition-opacity duration-200 lg:w-16 ${canScrollRight ? "opacity-100" : "opacity-0"}`}
-          />
-
           <RevealGroup stagger={0.045}>
             <div
               ref={railRef}
@@ -160,7 +164,13 @@ export function ShopPreview({ products }: { products: ShopProduct[] }) {
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
               onClickCapture={onClickCapture}
-              className="no-scrollbar flex cursor-grab gap-5 overflow-x-auto px-6 pb-20 active:cursor-grabbing snap-x snap-proximity touch-pan-x lg:px-8 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange"
+              style={{
+                maskImage: railMask,
+                WebkitMaskImage: railMask,
+                maskRepeat: "no-repeat",
+                WebkitMaskRepeat: "no-repeat",
+              }}
+              className="no-scrollbar flex cursor-grab gap-5 overflow-x-auto px-6 pb-20 [--edge-fade:40px] active:cursor-grabbing snap-x snap-proximity touch-pan-x lg:px-8 lg:[--edge-fade:64px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange"
             >
               {products.map((product, i) => (
                 <RevealItem key={product.id} className={CARD_WIDTH}>
