@@ -160,7 +160,7 @@ export function ShopPreview({ products }: { products: ShopProduct[] }) {
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
               onClickCapture={onClickCapture}
-              className="no-scrollbar flex cursor-grab gap-5 overflow-x-auto px-6 pb-4 active:cursor-grabbing snap-x snap-proximity touch-pan-x lg:px-8 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange"
+              className="no-scrollbar flex cursor-grab gap-5 overflow-x-auto px-6 pb-20 active:cursor-grabbing snap-x snap-proximity touch-pan-x lg:px-8 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange"
             >
               {products.map((product, i) => (
                 <RevealItem key={product.id} className={CARD_WIDTH}>
