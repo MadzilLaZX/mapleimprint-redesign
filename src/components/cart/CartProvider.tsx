@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { mergeCartItem } from "./mergeCartItem";
 
 export type CartItemPriceTier = { minQty: number; maxQty: number | null; pricePerUnit: number };
 
@@ -129,28 +130,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items, hydrated]);
 
   const addItem = useCallback((item: Omit<CartItem, "quantity">, qty = 1) => {
-    setItems((prev) => {
-      const existing = prev.find((i) => i.id === item.id);
-      if (existing) {
-        return prev.map((i) => {
-          if (i.id !== item.id) return i;
-          // Merge per-size quantities (same colour/product re-configured) rather than losing the
-          // original breakdown — sizes in common get summed, new sizes get appended.
-          const mergedSizes = item.sizeBreakdown
-            ? [...(i.sizeBreakdown ?? [])]
-            : i.sizeBreakdown;
-          if (item.sizeBreakdown && mergedSizes) {
-            for (const incoming of item.sizeBreakdown) {
-              const match = mergedSizes.find((s) => s.size === incoming.size);
-              if (match) match.qty += incoming.qty;
-              else mergedSizes.push({ ...incoming });
-            }
-          }
-          return { ...i, quantity: i.quantity + qty, sizeBreakdown: mergedSizes ?? item.sizeBreakdown };
-        });
-      }
-      return [...prev, { ...item, quantity: qty }];
-    });
+    setItems((prev) => mergeCartItem(prev, item, qty));
   }, []);
 
   const removeItem = useCallback((id: string) => {
