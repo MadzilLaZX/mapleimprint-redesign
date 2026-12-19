@@ -61,7 +61,15 @@ export function Hero() {
             className="absolute inset-8 rounded-full bg-maple-gradient opacity-30 blur-[90px]"
           />
           <Image
-            src="/logo/logo-leaf.png"
+            // WebP re-encode of the same source art (public/logo/logo-leaf.png, kept in the repo
+            // unused as the original) -- 217KB -> 27KB at quality 92, visually indistinguishable
+            // (compared directly, no visible banding on the gradient). `unoptimized: true` in
+            // next.config.ts (Vercel Image Optimization quota exhausted) means next/image never
+            // transcodes this itself, so the smaller file has to exist on disk already. This was
+            // the single largest remaining contributor to this page's LCP after fixing
+            // fetchPriority and the opacity animation -- "resource load duration" in Lighthouse's
+            // own breakdown, confirmed live.
+            src="/logo/logo-leaf.webp"
             alt=""
             width={436}
             height={432}

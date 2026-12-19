@@ -19,7 +19,8 @@ export function CheckoutHeader() {
       <Container wide className="flex h-16 items-center justify-between gap-4 lg:h-20">
         <Link href="/" className="flex shrink-0 items-center gap-3">
           <Image
-            src="/logo/logo-mark-no-tagline.png"
+            // See Header.tsx's identical comment -- WebP re-encode, same visual output.
+            src="/logo/logo-mark-no-tagline.webp"
             alt="Maple Imprint Ltd."
             width={1529}
             height={432}

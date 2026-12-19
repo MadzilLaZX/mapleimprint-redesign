@@ -33,7 +33,12 @@ export function Header() {
           onClick={() => setOpen(false)}
         >
           <Image
-            src="/logo/logo-mark-no-tagline.png"
+            // WebP re-encode (570KB -> 56KB at quality 92, visually indistinguishable) -- see
+            // Hero.tsx's identical comment on logo-leaf.webp for why this has to be pre-generated
+            // rather than left to next/image (unoptimized: true). This renders on every page, so
+            // it's the real LCP element on any page without its own hero image (e.g. /shop,
+            // product detail pages).
+            src="/logo/logo-mark-no-tagline.webp"
             alt="Maple Imprint Ltd."
             width={1529}
             height={432}
