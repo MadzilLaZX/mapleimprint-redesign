@@ -38,6 +38,7 @@ export function Header() {
             width={1529}
             height={432}
             priority
+            fetchPriority="high"
             className="h-11 w-auto sm:h-12 lg:h-14"
           />
           <span className="hidden h-8 w-px bg-white/15 lg:block" aria-hidden />

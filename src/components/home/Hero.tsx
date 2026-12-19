@@ -59,6 +59,10 @@ export function Hero() {
             width={436}
             height={432}
             priority
+            // See ProductImage.tsx's identical comment -- Next.js 16 decoupled `priority` from
+            // fetchPriority. This is the homepage's actual LCP element (confirmed via Lighthouse);
+            // without this it was missing the high-priority network fetch hint despite `priority`.
+            fetchPriority="high"
             className="relative z-10 h-auto w-2/3 drop-shadow-[0_30px_60px_rgba(255,106,0,0.35)]"
           />
 

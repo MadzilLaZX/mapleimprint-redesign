@@ -98,6 +98,12 @@ export function ProductImage({
       fill
       sizes={sizes}
       priority={priority}
+      // Next.js 16 deprecated `priority`'s old implicit fetchPriority="high" behavior in favor of
+      // `preload`/this explicit prop (see node_modules/next/dist/docs's own Image reference) --
+      // `priority` alone now only adds a <link rel=preload>, not the fetchPriority attribute a
+      // real browser prioritizes network-fetch scheduling on. Without this, every "priority"
+      // image site-wide (including LCP candidates) loses that scheduling boost.
+      fetchPriority={priority ? "high" : undefined}
       className={className}
       onError={() => setFailed(true)}
     />

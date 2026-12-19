@@ -24,6 +24,7 @@ export function CheckoutHeader() {
             width={1529}
             height={432}
             priority
+            fetchPriority="high"
             className="h-8 w-auto sm:h-9"
           />
         </Link>
