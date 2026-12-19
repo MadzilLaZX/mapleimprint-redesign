@@ -8,6 +8,7 @@ import { QuoteWizard } from "@/components/contact/QuoteWizard";
 import { LocationPanel } from "@/components/contact/LocationPanel";
 import { AppointmentPanel } from "@/components/contact/AppointmentPanel";
 import { cn } from "@/lib/cn";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
 
 export type ContactTab = "location" | "quote" | "general" | "appointment";
 
@@ -146,7 +147,7 @@ function GeneralInquiryForm({ initialMessage = "" }: { initialMessage?: string }
       if (!res.ok) throw new Error(json.error || "Something went wrong.");
       setDone(true);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setSubmitError(friendlyErrorMessage(err, "Something went wrong. Please try again."));
     } finally {
       setSubmitting(false);
     }

@@ -16,6 +16,8 @@ import {
 import { isQuoteError } from "@/lib/houseProducts/pricing/types";
 import { OptionCardGrid, type OptionCardGridItem } from "@/components/products/OptionCardGrid";
 import type { CatalogueProduct } from "@/lib/products";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
+import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
 
 const REFERENCE_QTY: Record<PackagingKind, number> = { "product-box": 100, "mailer-box": 144, "tissue-paper": 100, "packaging-tape": 1 };
 
@@ -93,7 +95,7 @@ export function PackagingConfigurator({ product, kind }: { product: CataloguePro
       if (!res.ok) throw new Error(data.error ?? "Couldn't start your design.");
       router.push(`/studio/${data.id}`);
     } catch (err) {
-      setStudioError(err instanceof Error ? err.message : "Couldn't start your design. Please try again.");
+      setStudioError(friendlyErrorMessage(err, "Couldn't start your design. Please try again."));
       setStartingStudio(false);
     }
   }
@@ -168,7 +170,13 @@ export function PackagingConfigurator({ product, kind }: { product: CataloguePro
         )}
       </div>
 
-      {studioError && <p className="mt-3 rounded-lg bg-crimson/10 px-3 py-2 text-xs font-medium text-crimson">{studioError}</p>}
+      {studioError && (
+        <CustomizeFailurePanel
+          message={studioError}
+          onRetry={handleDesign}
+          quoteSummary={`${product.name}${sizeLabel ? ` (${sizeLabel})` : ""} — qty ${quantity}`}
+        />
+      )}
 
       <button
         type="button"

@@ -18,6 +18,8 @@ import { isQuoteError } from "@/lib/houseProducts/pricing/types";
 import { OptionCardGrid, type OptionCardGridItem } from "@/components/products/OptionCardGrid";
 import { PricingGuideFlyout, type PricingGuideRow } from "@/components/products/PricingGuideFlyout";
 import type { CatalogueProduct } from "@/lib/products";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
+import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
 
 type PaperKind = "business-card" | "flyer" | "postcard";
 
@@ -198,7 +200,7 @@ export function PaperProductConfigurator({
       if (!res.ok) throw new Error(data.error ?? "Couldn't start your design.");
       router.push(`/studio/${data.id}`);
     } catch (err) {
-      setStudioError(err instanceof Error ? err.message : "Couldn't start your design. Please try again.");
+      setStudioError(friendlyErrorMessage(err, "Couldn't start your design. Please try again."));
       setStartingStudio(false);
     }
   }
@@ -272,7 +274,11 @@ export function PaperProductConfigurator({
       </div>
 
       {studioError && (
-        <p className="mt-3 rounded-lg bg-crimson/10 px-3 py-2 text-xs font-medium text-crimson">{studioError}</p>
+        <CustomizeFailurePanel
+          message={studioError}
+          onRetry={handleDesign}
+          quoteSummary={`${product.name} — ${(isCard ? CARD_STOCKS : isPostcard ? POSTCARD_STOCKS : FLYER_STOCKS).find((s) => s.value === stock)?.label ?? stock}, qty ${quantity}`}
+        />
       )}
 
       <button

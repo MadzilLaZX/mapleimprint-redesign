@@ -12,6 +12,11 @@ test("Firefox's network-failure wording is also a TypeError, caught the same way
   assert.equal(friendlyErrorMessage(err, "fallback"), "Couldn't reach the server. Check your internet connection and try again.");
 });
 
+test("a JSON-parse failure (SyntaxError, from res.json() on an empty/malformed body) gets a server-side-problem message, not the raw browser text", () => {
+  const err = new SyntaxError("Unexpected end of JSON input");
+  assert.equal(friendlyErrorMessage(err, "fallback"), "Something went wrong on our end. Please try again in a moment.");
+});
+
 test("a deliberate application error (plain Error, not TypeError) is shown verbatim, never swallowed", () => {
   const err = new Error("Enter a valid email address.");
   assert.equal(friendlyErrorMessage(err, "fallback"), "Enter a valid email address.");

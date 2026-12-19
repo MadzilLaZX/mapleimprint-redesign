@@ -23,6 +23,17 @@ export const BUSINESS = {
 export const BUSINESS_ADDRESS_ONE_LINE = `${BUSINESS.addressLine2}, ${BUSINESS.city}, ${BUSINESS.region} ${BUSINESS.postalCode}`;
 export const BUSINESS_ADDRESS_FULL = `${BUSINESS.addressLine1}, ${BUSINESS.addressLine2}, ${BUSINESS.city}, ${BUSINESS.region} ${BUSINESS.postalCode}`;
 
+/** Single source of truth for every real social profile link shown anywhere on the site (today:
+ *  the footer). `url: null` means no authentic, owner-confirmed account exists yet for that
+ *  platform -- the footer hides that entry entirely rather than linking to the platform's generic
+ *  homepage (found live, 2026-12-19: the Instagram entry pointed at instagram.com itself, not any
+ *  real Maple Imprint profile -- no such URL exists anywhere else in this codebase or its docs, so
+ *  it was never a real link, just an unfilled placeholder). To add a real account once one exists,
+ *  set its `url` here -- no other file needs to change. */
+export const SOCIAL_LINKS = [
+  { id: "instagram", label: "Instagram", url: null as string | null },
+] as const;
+
 export const NAV_LINKS = [
   { label: "Products", href: "/products" },
   { label: "Solutions", href: "/solutions" },

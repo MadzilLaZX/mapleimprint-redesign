@@ -6,6 +6,7 @@ import { CalendarBlank, Check, CaretLeft, CaretRight } from "@phosphor-icons/rea
 import { Button } from "@/components/ui/Button";
 import { CheckboxField, FieldError, FieldLabel, TextArea, TextInput } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
 
 const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 const TIME_SLOTS = ["12:00 PM", "1:00 PM", "2:00 PM", "3:00 PM", "4:00 PM", "5:00 PM"];
@@ -100,7 +101,7 @@ export function AppointmentPanel() {
       if (!res.ok) throw new Error(json.error || "Something went wrong.");
       setReference(json.reference);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setSubmitError(friendlyErrorMessage(err, "Something went wrong. Please try again."));
     } finally {
       setSubmitting(false);
     }

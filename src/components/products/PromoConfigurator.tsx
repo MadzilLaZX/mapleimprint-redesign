@@ -8,6 +8,8 @@ import { PROMO_VARIANTS, quotePromo, type PromoKind } from "@/lib/houseProducts/
 import { isQuoteError } from "@/lib/houseProducts/pricing/types";
 import { OptionCardGrid, type OptionCardGridItem } from "@/components/products/OptionCardGrid";
 import type { CatalogueProduct } from "@/lib/products";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
+import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
 
 /** One configurator shared across every promo-product kind (tote bag/pen/notebook/keychain/
  *  magnet/phone stand) — same `kind`-branch shape as DrinkwareConfigurator. */
@@ -80,7 +82,7 @@ export function PromoConfigurator({ product, kind }: { product: CatalogueProduct
       if (!res.ok) throw new Error(data.error ?? "Couldn't start your design.");
       router.push(`/studio/${data.id}`);
     } catch (err) {
-      setStudioError(err instanceof Error ? err.message : "Couldn't start your design. Please try again.");
+      setStudioError(friendlyErrorMessage(err, "Couldn't start your design. Please try again."));
       setStartingStudio(false);
     }
   }
@@ -127,7 +129,13 @@ export function PromoConfigurator({ product, kind }: { product: CatalogueProduct
         )}
       </div>
 
-      {studioError && <p className="mt-3 rounded-lg bg-crimson/10 px-3 py-2 text-xs font-medium text-crimson">{studioError}</p>}
+      {studioError && (
+        <CustomizeFailurePanel
+          message={studioError}
+          onRetry={handleDesign}
+          quoteSummary={`${product.name} (${variant.label}) — qty ${quantity}`}
+        />
+      )}
 
       <button
         type="button"

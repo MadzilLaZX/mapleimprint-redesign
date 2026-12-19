@@ -17,6 +17,8 @@ import {
 import { isQuoteError } from "@/lib/houseProducts/pricing/types";
 import { OptionCardGrid, type OptionCardGridItem } from "@/components/products/OptionCardGrid";
 import type { CatalogueProduct } from "@/lib/products";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
+import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
 
 const DEFAULT_QTY = 500;
 
@@ -85,7 +87,7 @@ export function LabelConfigurator({ product }: { product: CatalogueProduct }) {
       if (!res.ok) throw new Error(data.error ?? "Couldn't start your design.");
       router.push(`/studio/${data.id}`);
     } catch (err) {
-      setStudioError(err instanceof Error ? err.message : "Couldn't start your design. Please try again.");
+      setStudioError(friendlyErrorMessage(err, "Couldn't start your design. Please try again."));
       setStartingStudio(false);
     }
   }
@@ -152,7 +154,13 @@ export function LabelConfigurator({ product }: { product: CatalogueProduct }) {
         )}
       </div>
 
-      {studioError && <p className="mt-3 rounded-lg bg-crimson/10 px-3 py-2 text-xs font-medium text-crimson">{studioError}</p>}
+      {studioError && (
+        <CustomizeFailurePanel
+          message={studioError}
+          onRetry={handleDesign}
+          quoteSummary={`${LABEL_SHAPES.find((s) => s.value === shape)?.label ?? shape} Paper Labels (${LABEL_MATERIALS.find((m) => m.value === material)?.label ?? material}) — qty ${quantity}`}
+        />
+      )}
 
       <button
         type="button"

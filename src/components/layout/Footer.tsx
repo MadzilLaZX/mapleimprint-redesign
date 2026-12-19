@@ -1,8 +1,13 @@
+import type { ComponentType } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { EnvelopeSimple, InstagramLogo, MapPin, Phone } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
-import { BUSINESS, BUSINESS_ADDRESS_ONE_LINE, PRODUCT_CATEGORIES, SOLUTIONS } from "@/lib/constants";
+import { BUSINESS, BUSINESS_ADDRESS_ONE_LINE, PRODUCT_CATEGORIES, SOCIAL_LINKS, SOLUTIONS } from "@/lib/constants";
+
+const SOCIAL_ICONS: Record<string, ComponentType<{ className?: string }>> = { instagram: InstagramLogo };
+// Only entries with a real, owner-confirmed URL render at all -- see SOCIAL_LINKS's own comment.
+const activeSocialLinks = SOCIAL_LINKS.filter((s): s is typeof s & { url: string } => s.url !== null);
 
 const helpLinks = [
   { label: "How It Works", href: "/how-it-works" },
@@ -117,11 +122,16 @@ export function Footer() {
                 Contact
               </Link>
             </li>
-            <li>
-              <a href="https://instagram.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-white">
-                <InstagramLogo className="size-4" /> Instagram
-              </a>
-            </li>
+            {activeSocialLinks.map((social) => {
+              const SocialIcon = SOCIAL_ICONS[social.id];
+              return (
+                <li key={social.id}>
+                  <a href={social.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-white">
+                    {SocialIcon && <SocialIcon className="size-4" />} {social.label}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       </Container>

@@ -24,6 +24,8 @@ import { SizeReferenceVisualizer } from "@/components/products/SizeReferenceVisu
 import { OptionCardGrid, type OptionCardGridItem } from "@/components/products/OptionCardGrid";
 import { PricingGuideFlyout, type PricingGuideRow } from "@/components/products/PricingGuideFlyout";
 import type { CatalogueProduct } from "@/lib/products";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
+import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
 
 // Checkpoint quantities for the pricing-guide flyout — the same set VistaPrint's own guide steps
 // through. Every figure past qty 1 runs through bannerQuantityMultiplier()'s interpolation (see
@@ -281,7 +283,7 @@ export function BannerConfigurator({ product }: { product: CatalogueProduct }) {
       if (!res.ok) throw new Error(data.error ?? "Couldn't start your design.");
       router.push(`/studio/${data.id}`);
     } catch (err) {
-      setStudioError(err instanceof Error ? err.message : "Couldn't start your design. Please try again.");
+      setStudioError(friendlyErrorMessage(err, "Couldn't start your design. Please try again."));
       setStartingStudio(false);
     }
   }
@@ -393,7 +395,13 @@ export function BannerConfigurator({ product }: { product: CatalogueProduct }) {
         )}
       </div>
 
-      {studioError && <p className="mt-3 rounded-lg bg-crimson/10 px-3 py-2 text-xs font-medium text-crimson">{studioError}</p>}
+      {studioError && (
+        <CustomizeFailurePanel
+          message={studioError}
+          onRetry={handleDesign}
+          quoteSummary={`${product.name} (${BANNER_MATERIALS.find((m) => m.value === material)?.label ?? material}) — qty ${quantity}`}
+        />
+      )}
 
       <button
         type="button"

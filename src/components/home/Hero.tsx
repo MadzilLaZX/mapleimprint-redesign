@@ -43,9 +43,16 @@ export function Hero() {
           </div>
         </motion.div>
 
+        {/* No opacity animation here, deliberately -- this wraps the homepage's LCP element
+            (confirmed via Lighthouse). An opacity:0 initial state delays the moment Chrome
+            registers the image as "rendered" until the fade finishes (~950ms with this
+            transition's duration+delay), which was the dominant remaining chunk of this
+            page's LCP even after fixing fetchPriority (measured live, 2026-12-20: "element
+            render delay" ~1.1-1.3s of the ~5s total). A scale-only entrance keeps the same
+            visual "pop in" feel without ever hiding the image's real pixels. */}
         <motion.div
-          initial={reduce ? false : { opacity: 0, scale: 0.94 }}
-          animate={{ opacity: 1, scale: 1 }}
+          initial={reduce ? false : { scale: 0.94 }}
+          animate={{ scale: 1 }}
           transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1], delay: 0.15 }}
           className="relative mx-auto flex aspect-square w-full max-w-md items-center justify-center lg:max-w-none"
         >

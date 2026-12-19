@@ -22,6 +22,8 @@ import { getOrCreateClientSessionToken } from "@/lib/studio/session";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
 import { standardLocationsFor } from "@/lib/studio/productDecorationProfile";
 import type { CatalogueProduct } from "@/lib/products";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
+import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
 
 /** Sublimation-printed personalized-engraving gifts (coasters, kitchen towels, plaques, etc.) are
  *  a real decoration process this site can offer today, using the same generic "accessory" front
@@ -173,7 +175,7 @@ export function BundleConfigurator({
       if (!res.ok) throw new Error(data.error ?? "Couldn't start your design.");
       router.push(`/studio/${data.id}`);
     } catch (err) {
-      setStudioError(err instanceof Error ? err.message : "Couldn't start your design. Please try again.");
+      setStudioError(friendlyErrorMessage(err, "Couldn't start your design. Please try again."));
       setStartingStudio(false);
     }
   }
@@ -325,7 +327,11 @@ export function BundleConfigurator({
           </button>
           <p className="mt-2 text-center text-xs text-muted">Add your logo, text or artwork in Maple Studio.</p>
           {studioError && (
-            <p className="mt-3 rounded-lg bg-crimson/10 px-3 py-2 text-xs font-medium text-crimson">{studioError}</p>
+            <CustomizeFailurePanel
+              message={studioError}
+              onRetry={handleDesign}
+              quoteSummary={`${product.name}${option ? ` (${option})` : ""} — ${plural(totalItems, "unit")}`}
+            />
           )}
 
           <button
