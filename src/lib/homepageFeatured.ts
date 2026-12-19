@@ -1,4 +1,5 @@
 import { SHOP_PRODUCTS, type ShopProduct } from "@/lib/shopProducts";
+import { sortByImageReliability } from "@/lib/shopQuery";
 
 // Hand-curated homepage Shop Preview rail — deliberately alternates product families (apparel /
 // headwear / workwear / drinkware / print / promo / signage / personalized gifts) rather than
@@ -27,7 +28,15 @@ const MAX_FEATURED = 14;
 
 /** Resolves the curated ID list against the real catalogue, silently dropping anything that no
  *  longer resolves, has no photo, or has no valid price — never renders a broken/missing card
- *  (a product going to draft or losing its photo shouldn't be able to break the homepage). */
+ *  (a product going to draft or losing its photo shouldn't be able to break the homepage).
+ *
+ *  FIX (2026-11-22, carried forward from checkout-square-payments): this curated list previously
+ *  kept its hand-picked order verbatim, which could put a confirmed-blocked-CDN product (S&S/
+ *  SanMar — see shopQuery.ts's KNOWN_UNRELIABLE_IMAGE_HOSTS) ahead of a reliable one, showing
+ *  "Image coming soon" right below the hero before a customer ever saw a real photo. The same
+ *  stable `sortByImageReliability` partition already used by /shop and the static category/
+ *  subcategory pages is applied here too, so the curated family-mix above is preserved (nothing
+ *  added, removed, or reordered within either group) while reliable-photo products surface first. */
 export function getHomepageFeaturedProducts(): ShopProduct[] {
   const byId = new Map(SHOP_PRODUCTS.map((p) => [p.id, p]));
   const resolved: ShopProduct[] = [];
@@ -38,5 +47,5 @@ export function getHomepageFeaturedProducts(): ShopProduct[] {
     resolved.push(product);
     if (resolved.length >= MAX_FEATURED) break;
   }
-  return resolved;
+  return sortByImageReliability(resolved, (p) => p.image);
 }

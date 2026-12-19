@@ -4,6 +4,8 @@ import { useState } from "react";
 import { X, Check, SpinnerGap, UploadSimple } from "@phosphor-icons/react/dist/ssr";
 import { useCart } from "@/components/cart/CartProvider";
 import { heroImageFor } from "@/lib/productVariant";
+import { getOrCreateClientSessionToken } from "@/lib/studio/session";
+import { useModalA11y } from "@/lib/useModalA11y";
 import type { CatalogueProduct } from "@/lib/products";
 
 type Purpose = "business" | "team" | "event" | "gift" | "personal" | "clothing-brand" | "other";
@@ -50,20 +52,27 @@ export function SurpriseMePanel({
   const [includeNotes, setIncludeNotes] = useState("");
   const [avoidNotes, setAvoidNotes] = useState("");
   const [uploadedFileUrl, setUploadedFileUrl] = useState<string | null>(null);
+  const [uploadedAssetId, setUploadedAssetId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const panelRef = useModalA11y(onClose);
 
   async function handleUpload(file: File) {
     setUploading(true);
     setUploadError(null);
     try {
+      // Opening this panel doesn't guarantee the customer has touched Studio yet (no other
+      // product configurator entry point runs first) — same defensive call every configurator
+      // makes before its own first upload.
+      getOrCreateClientSessionToken();
       const formData = new FormData();
       formData.append("file", file);
       const res = await fetch("/api/studio/upload", { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Upload failed.");
       setUploadedFileUrl(data.url);
+      setUploadedAssetId(data.assetId ?? null);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
@@ -84,7 +93,14 @@ export function SurpriseMePanel({
         colourName: selectedColour,
         sizeBreakdown,
         customizationType: "MAPLE_DESIGNER",
-        assistanceBrief: { purpose, vibe, includeNotes, avoidNotes, uploadedFileUrl: uploadedFileUrl ?? undefined },
+        assistanceBrief: {
+          purpose,
+          vibe,
+          includeNotes,
+          avoidNotes,
+          uploadedFileUrl: uploadedFileUrl ?? undefined,
+          uploadedAssetId: uploadedAssetId ?? undefined,
+        },
       },
       totalQuantity,
     );
@@ -93,11 +109,20 @@ export function SurpriseMePanel({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/50 sm:items-center sm:p-6">
-      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-white p-6 sm:rounded-[28px]">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="surprise-me-heading"
+        tabIndex={-1}
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-white p-6 outline-none sm:rounded-[28px]"
+      >
         <div className="flex items-start justify-between">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-widest text-crimson">✦ Designer&apos;s choice</p>
-            <h2 className="mt-1 font-display text-lg font-semibold text-ink-900">Surprise me</h2>
+            <h2 id="surprise-me-heading" className="mt-1 font-display text-lg font-semibold text-ink-900">
+              Surprise me
+            </h2>
             <p className="mt-1 text-sm text-muted">
               Give us the idea. Our design team creates something and sends it for your approval before anything prints.
             </p>

@@ -39,6 +39,12 @@ export function AppointmentPanel() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
+  // Generated once per BOOKING ATTEMPT, not once per component mount -- this component stays
+  // mounted across "Book another appointment," which must start a genuinely NEW attempt, not a
+  // retry of the one that just succeeded (reusing the same key would make the server return the
+  // FIRST appointment's reference again instead of creating the second one). Regenerated in the
+  // "Book another appointment" handler below, alongside every other field reset.
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -60,6 +66,9 @@ export function AppointmentPanel() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Client-side submission lock -- `submitting` already disables the button below, but this
+    // guards the handler itself too against a fast double-Enter before React re-renders.
+    if (submitting || reference) return;
     const nextErrors: Record<string, string> = {};
     if (!selectedDate) nextErrors.date = "Choose a date.";
     if (!selectedSlot) nextErrors.slot = "Choose a time.";
@@ -84,6 +93,7 @@ export function AppointmentPanel() {
           email,
           phone,
           notes,
+          idempotencyKey,
         }),
       });
       const json = await res.json();
@@ -123,6 +133,9 @@ export function AppointmentPanel() {
             setNotes("");
             setConsent(false);
             setReference(null);
+            // A genuinely new booking attempt needs a genuinely new idempotency key -- see this
+            // field's declaration above for why reusing the completed attempt's key would be wrong.
+            setIdempotencyKey(crypto.randomUUID());
           }}
         >
           Book another appointment
@@ -287,7 +300,7 @@ export function AppointmentPanel() {
         </div>
       </div>
 
-      <Button type="submit" className="mt-8" showArrow>
+      <Button type="submit" className="mt-8" showArrow disabled={submitting}>
         {submitting ? "Requesting…" : "Request appointment"}
       </Button>
     </form>

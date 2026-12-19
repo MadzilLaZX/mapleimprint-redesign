@@ -121,8 +121,11 @@ export function LabelConfigurator({ product }: { product: CatalogueProduct }) {
       </div>
 
       <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">Quantity</p>
+        <label htmlFor="label-qty" className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">
+          Quantity
+        </label>
         <input
+          id="label-qty"
           type="number"
           min={50}
           step={50}

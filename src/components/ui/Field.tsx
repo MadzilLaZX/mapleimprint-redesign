@@ -9,14 +9,27 @@ export function FieldLabel({
   htmlFor,
   children,
   optional,
+  required,
 }: {
   htmlFor: string;
   children: React.ReactNode;
   optional?: boolean;
+  /** Renders a small maple-red asterisk after the label, matching the "* Required fields" legend
+   *  shown once near the top of the form (CheckoutClient.tsx) -- only set on fields that are
+   *  genuinely required for the customer's current fulfillment method (e.g. never set on delivery
+   *  address fields while Ottawa pickup is selected). `aria-hidden` on the mark itself since the
+   *  required-ness is also communicated to assistive tech via the input's own `required`/
+   *  `aria-required` attribute, not by this visual glyph alone. */
+  required?: boolean;
 }) {
   return (
     <label htmlFor={htmlFor} className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-ink-900">
       {children}
+      {required && (
+        <span className="text-crimson" aria-hidden="true">
+          *
+        </span>
+      )}
       {optional && <span className="text-xs font-normal text-muted">Optional</span>}
     </label>
   );

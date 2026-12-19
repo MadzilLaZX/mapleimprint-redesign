@@ -3,9 +3,10 @@
 // file has no database/network dependency — it's a static import, same pattern as constants.ts
 // elsewhere in this app. Re-run the export script and rebuild to pick up catalogue changes.
 
-import rawProducts from "./generated/products.json";
+import rawProducts from "./generated/products.json" with { type: "json" };
 import { slugify } from "./slugify";
 import { HOUSE_PRODUCTS } from "./houseProducts/catalogue";
+import { resolveHostedImage } from "./images/resolveHostedImage";
 
 export interface ProductImage {
   url: string;
@@ -128,19 +129,30 @@ export interface CatalogueProduct {
    *  jotoDrinkwareInternalOnly.ts. Its presence routes the product page to BundleConfigurator and
    *  checkout to the bundle branch of priceCartItem (both via houseProducts/pricing/bundles.ts). */
   bundlePricing?: SupplierBundlePricing[];
-  /** Selectable options confirmed on the supplier page (colour/size/finish), shown as choices by
-   *  BundleConfigurator and validated server-side at checkout. */
-  productOptions?: { name: string; values: string[]; note?: string }[];
   /** Set only on bundlePricing products that are a genuine cylindrical sublimation-wrap vessel
    *  (mug/tumbler/bottle/glass — confirmed by the product's own supplier description, e.g.
    *  "requires a mug wrap ... to print"), never on a flat panel/coaster or a laser-engraved item,
    *  whose real print geometry isn't the same shape and isn't modelled anywhere in this app yet.
-   *  Found via the 2026-12-18 catalogue capability audit (scripts/catalogue-capability-audit.ts):
-   *  these products had bundlePricing (-> BundleConfigurator, bundle pricing kept exactly as-is)
-   *  but, unlike catalogue.ts's drinkware-* houseProductKind items, no Studio/Customize path at
-   *  all. This flag turns that path on in BundleConfigurator without changing which configurator
-   *  renders or how the product is priced. */
+   *  Found via a catalogue capability audit: these products had bundlePricing (-> BundleConfigurator,
+   *  bundle pricing kept exactly as-is) but, unlike catalogue.ts's drinkware-* houseProductKind
+   *  items, no Studio/Customize path at all. This flag turns that path on in BundleConfigurator
+   *  without changing which configurator renders or how the product is priced. */
   bundleDesignableAsMugWrap?: boolean;
+  /** Selectable options confirmed on the supplier page (colour/size/finish), shown as choices by
+   *  BundleConfigurator and validated server-side at checkout. */
+  productOptions?: { name: string; values: string[]; note?: string }[];
+  /** Per-unit shipping weight in pounds, for Canada Post rate requests. For supplier (SanMar/S&S)
+   *  products, populated by export-products-for-frontend.mjs's resolveShippingWeightLb() -- null
+   *  until migration 008 is applied AND the backfill script runs (neither has happened as of this
+   *  writing; every supplier product exports null today), and even then only when the winning
+   *  offer's own supplier confirmed the unit (hasAuthoritativeUnitWeight() in normalizeWeight.ts --
+   *  never an 'inferred' value). For house/Joto products, always undefined -- unlike apparel,
+   *  these have no supplier API to source a weight from at all (Maple Imprint produces/decorates
+   *  them in-house), so a real number here can only come from physically weighing a sample.
+   *  Never estimate one from a product's listed dimensions/material; leave it unset (an honest
+   *  "unknown") until a real measurement exists, same "don't fabricate a shipping number" rule as
+   *  canadaPostShippingProvider.ts. */
+  shippingWeightLb?: number | null;
   /** Optional design-template metadata, set only on src/lib/houseProducts/engravingCatalogDraft.ts
    *  entries, carried over from the xTool M1 Developer Catalog's "Design templates" sheet for
    *  whenever the personalization-input UI that sheet describes (character-limited customer text
@@ -159,11 +171,20 @@ export interface CatalogueProduct {
   };
 }
 
+// Supplier-sourced images are resolved through resolveHostedImage() here, once, so every existing
+// consumer (shop grid, product pages, homepage rail) transparently gets our own hosted copy of an
+// image the moment one exists in imageManifest.json — no further changes needed anywhere else.
+// A no-op today (manifest is empty): every URL passes through unchanged.
+const SUPPLIER_PRODUCTS: CatalogueProduct[] = (rawProducts as CatalogueProduct[]).map((p) => ({
+  ...p,
+  images: p.images.map((img) => ({ ...img, url: resolveHostedImage(img.url) })),
+}));
+
 // House-produced (Maple's own) products are merged in alongside the supplier-sourced catalogue —
 // every existing consumer (getProduct, getProductsBySubcategory, the product-detail page's
 // generateStaticParams) picks them up automatically with zero catalogue-engine/supplier-sync
 // changes, since CatalogueProduct's shape has no apparel-specific fields baked in.
-export const PRODUCTS: CatalogueProduct[] = [...(rawProducts as CatalogueProduct[]), ...HOUSE_PRODUCTS];
+export const PRODUCTS: CatalogueProduct[] = [...SUPPLIER_PRODUCTS, ...HOUSE_PRODUCTS];
 
 export function getProductsBySubcategory(categorySlug: string, subcategorySlug: string): CatalogueProduct[] {
   return PRODUCTS.filter(

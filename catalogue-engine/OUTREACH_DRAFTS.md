@@ -5,6 +5,14 @@ adjust names/tone as needed, and send from whoever holds the wholesale account w
 (these questions typically need to come from the account holder, not a third party). Fill in the
 `[brackets]` before sending.
 
+**STATUS (2026-11-22): finalized, NOT sent — awaiting the owner's explicit approval to send.**
+For the image-access problem specifically, **1a** (SanMar) and **2a** (S&S) are the two drafts to
+actually send — both now explicitly ask about (a) whether authorized resellers/wholesale accounts
+may display the supplier's product images on their own e-commerce site at all, and (b) explicit
+permission to cache/rehost those images on Maple's own infrastructure/CDN, so there is no live
+hotlinking dependency going forward either way the supplier answers. See each draft's own header
+for what prompted it and exactly what evidence it cites.
+
 ---
 
 ## 1. SanMar — integration access (send first, per the research findings)
@@ -37,6 +45,51 @@ adjust names/tone as needed, and send from whoever holds the wholesale account w
 
 ---
 
+## 1a. SanMar — product image access (ready to send, NOT yet sent — see STATUS above)
+
+Raised after real browser evidence showed a `media.sanmarcanada.com` product image loading fine
+via direct navigation but returning `403 Forbidden` (CloudFront-generated, `X-Cache: Error from
+cloudfront`) when the exact same URL is requested as an embedded `<img>` from our deployed site —
+a plain, unauthenticated, no-referrer request to the same URL returns `200 OK`. That pattern
+(works with no/foreign referrer, fails when the referrer is our actual site) is the classic
+signature of referer-based hotlink protection on SanMar's CDN. We have **not** tried varying
+request headers ourselves to confirm the exact rule — that would be probing their access control
+rather than asking them about it, so we're asking directly instead. `SUPPLIER_RESEARCH.md` lists
+an "Image Library" among SanMar's offered resources, which may already be the sanctioned path —
+unconfirmed.
+
+**To:** SanMar Canada Support
+**Subject:** Product image access (403 Forbidden on embedded SanMar images)
+
+> Hello SanMar Canada Support,
+>
+> We are developing an e-commerce website for Maple Imprint Ltd., an Ottawa-based custom apparel
+> and promotional products business.
+>
+> We are experiencing an issue displaying SanMar product images on our website. The image URLs
+> load successfully when opened directly, but return HTTP 403 Forbidden from CloudFront when
+> embedded on our website.
+>
+> Could you please confirm:
+>
+> 1. Whether authorized resellers may display SanMar product images on their own e-commerce
+>    websites.
+> 2. Whether there is an approved image library, API, or downloadable product-image catalogue we
+>    can use.
+> 3. **Whether we may cache and rehost SanMar product images on our own infrastructure/CDN** under
+>    our wholesale account, rather than depending on live hotlinking from `media.sanmarcanada.com`
+>    going forward — we're happy to credit/attribute SanMar however required, and to limit this to
+>    products we actually carry.
+> 4. Whether our website domain needs to be allowlisted for image access, if hotlinking is in fact
+>    the intended access pattern once authorized.
+>
+> We would appreciate guidance on the recommended integration method.
+>
+> Thank you,
+> Maple Imprint Website Development Team
+
+---
+
 ## 2. S&S Activewear — API access
 
 **To:** via your S&S account rep, or through the contact options at `ssactivewear.com/marketing/edi`
@@ -59,6 +112,71 @@ the exact contact method)
 >    rights under our wholesale terms (see #4 below)
 >
 > Thanks!
+>
+> [Your name]
+> Maple Imprint Ltd.
+> [phone / email]
+
+---
+
+## 2a. S&S Activewear — consolidated image-access request (ready to send)
+
+Combines #2 and #4 above into one email specifically focused on the image problem (our site's
+Shop/homepage currently shows "Image coming soon" for ~78% of the apparel catalogue because
+`cdn.ssactivewear.com` returns a 403 for our hotlinked requests) — send this instead of #2/#4
+separately if image access is the priority, since it covers the same ground in one message.
+
+**To:** via your S&S account rep, or through the contact options at `ssactivewear.com/marketing/edi`
+(a human should open that page directly — our tooling couldn't fetch it automatically to confirm
+the exact contact method)
+**Subject:** Product image access request — Maple Imprint (S&S wholesale account [account number])
+
+> Hi [rep name / S&S team],
+>
+> We're Maple Imprint Ltd. ([account number]), an Ottawa-based custom printing and promotional
+> products company. We're building our product catalogue on our own website using your product
+> data, and we've run into an access issue specifically with product images: requests to
+> `cdn.ssactivewear.com` from our site are currently being blocked (HTTP 403), so none of your
+> product photos are displaying for our customers.
+>
+> For reference, here's exactly what we're seeing (confirmed again 2026-11-17):
+>
+> ```
+> GET https://cdn.ssactivewear.com/Images/Color/102738_f_fm.jpg
+> → HTTP/1.1 403 Forbidden
+> → Server: cloudflare
+> → Response body: "error code: 1009"
+> ```
+>
+> This reproduces for every product image URL we've tried (same shape, different file names, e.g.
+> `/Images/Color/115024_f_fm.jpg`, `/Images/Color/108084_f_fm.jpg`) — it isn't specific to one
+> product or image. For comparison, the equivalent request to one of our other suppliers'
+> image CDNs returns a normal `200 OK`, so this looks specific to how `cdn.ssactivewear.com`'s
+> Cloudflare configuration is treating our requests (Cloudflare error 1009 is typically an
+> IP/ASN-level or bot-management block, not a per-URL permissions issue, for what that's worth on
+> your end).
+>
+> Could you help us with:
+>
+> 1. **Official image API or media access** — is there a supported way to request product images
+>    (e.g. through the REST API at `api.ssactivewear.com`, a PromoStandards Media Content service,
+>    or another sanctioned endpoint) rather than hotlinking the CDN directly?
+> 2. **An alternative image delivery method**, if hotlinking isn't the intended access pattern —
+>    a referrer allowlist for our domain, a signed-URL approach, or whatever your preferred
+>    integration method is.
+> 3. **Explicit permission to cache and rehost your product images** on our own
+>    infrastructure/CDN under our wholesale account, so we're not dependent on live hotlinking at
+>    all going forward. We'd of course credit/attribute S&S Activewear however you require, and
+>    we're happy to limit this to images for products we actually carry.
+> 4. We've also seen that you offer free, downloadable, distributor-brandable digital catalogs —
+>    are the product photos in those catalogs licensed for us to extract and display per-item on
+>    our own e-commerce product pages (not just as a branded PDF/print piece), or are they intended
+>    for marketing collateral only?
+> 5. While we're in touch — generating an API key for product/pricing/inventory data sync as well
+>    (we understand this is done via "My Account"), if that's a separate step from the above.
+>
+> Happy to hop on a call if that's easier, or to provide our account number/domain for
+> verification. Thanks for your help!
 >
 > [Your name]
 > Maple Imprint Ltd.
@@ -106,6 +224,10 @@ Use this if a supplier's response to the above doesn't already answer it, or sen
 ## Notes for whoever sends these
 
 - These went out as drafts, not sent — nothing has been emailed on your behalf.
+- For S&S specifically: send **2a** (the consolidated image-access version) rather than #2 and #4
+  separately — it covers the same ground in one message and is the one actually referenced as
+  "ready to send" in the launch checklist. #2 and #4 are kept as-is below for reference/reuse with
+  other suppliers, not because they still need sending separately for S&S.
 - Once you get responses (credentials, API docs, confirmed rate limits, image rights answers),
   paste them back and the actual connector implementation can start — see
   `src/integrations/suppliers/_template/README.md` for exactly what happens next once access

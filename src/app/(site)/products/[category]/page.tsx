@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, CheckCircle } from "@phosphor-icons/react/dist/ssr";
@@ -9,10 +8,12 @@ import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { Accordion } from "@/components/ui/Accordion";
 import { Reveal } from "@/components/ui/Reveal";
+import { ProductImage } from "@/components/ui/ProductImage";
 import { FinalCTA } from "@/components/home/FinalCTA";
 import { PRODUCT_CATEGORIES, PRINT_METHODS, SECONDARY_CTA } from "@/lib/constants";
 import { getProductsBySubcategory } from "@/lib/products";
 import { slugify } from "@/lib/slugify";
+import { resolveSubcategoryImage } from "@/lib/subcategoryImage";
 
 const methodsByCategory: Record<string, string[]> = {
   "custom-apparel": ["dtf-dtg"],
@@ -40,6 +41,7 @@ export async function generateMetadata({
   return {
     title: cat.name,
     description: `${cat.blurb} Instant customization for standard runs, guided quotes for bulk and business orders.`,
+    alternates: { canonical: `/products/${cat.slug}` },
   };
 }
 
@@ -86,10 +88,9 @@ export default async function CategoryPage({
               aria-label={`Shop all ${cat.name}`}
               className="group relative block aspect-[21/9] w-full overflow-hidden rounded-[28px]"
             >
-              <Image
+              <ProductImage
                 src={cat.cover}
                 alt=""
-                fill
                 sizes="100vw"
                 priority
                 className="object-cover transition-transform duration-700 ease-[var(--ease-premium)] group-hover:scale-[1.03]"
@@ -119,27 +120,30 @@ export default async function CategoryPage({
           {cat.subcategories.map((sub, i) => {
             const subSlug = slugify(sub);
             const subProducts = getProductsBySubcategory(cat.slug, subSlug);
-            // Real branded photography now exists for every subcategory (see
-            // /public/images/products/subcategories) — always use it as the tile image. Only the
-            // link destination depends on whether real backend product data exists yet: subcategories
-            // with real imported products (e.g. T-shirts) go to the priced product listing; everything
-            // else still goes to the general shop view until it has real catalogue data too.
+            // Branded photography exists for most subcategories (see
+            // /public/images/products/subcategories) but not all yet — resolveSubcategoryImage falls
+            // back to a sibling photo from the same category, or omits the image entirely (plain
+            // tile below) rather than linking to a file that doesn't exist. Only the link destination
+            // depends on whether real backend product data exists yet: subcategories with real
+            // imported products (e.g. T-shirts) go to the priced product listing; everything else
+            // still goes to the general shop view until it has real catalogue data too.
             const href = subProducts.length > 0
               ? `/products/${cat.slug}/${subSlug}`
               : `/shop?category=${cat.slug}&subcategory=${subSlug}`;
+            const image = resolveSubcategoryImage(cat.slug, subSlug);
             return (
               <Reveal key={sub} delay={i * 0.04}>
                 <Link
                   href={href}
-                  className="group relative flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-2xl"
+                  className="group relative flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-2xl bg-sand"
                 >
-                  <Image
-                    src={`/images/products/subcategories/${cat.slug}/${subSlug}.jpg`}
+                  <ProductImage
+                    src={image}
                     alt=""
-                    fill
                     sizes="(min-width: 1024px) 20vw, (min-width: 640px) 33vw, 50vw"
                     priority={i < 5}
                     className="object-cover transition-transform duration-500 ease-[var(--ease-premium)] group-hover:scale-105"
+                    showLabel={false}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-ink-950/85 via-ink-950/10 to-transparent" />
                   <div className="relative p-3">

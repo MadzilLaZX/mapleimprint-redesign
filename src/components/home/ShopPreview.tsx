@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ViewTransition } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, CaretLeft, CaretRight, ImageBroken } from "@phosphor-icons/react/dist/ssr";
+import { ArrowRight, CaretLeft, CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { Reveal, RevealGroup, RevealItem } from "@/components/ui/Reveal";
+import { ProductImage } from "@/components/ui/ProductImage";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
 import type { ShopProduct } from "@/lib/shopProducts";
 
@@ -249,8 +249,6 @@ function ShopPreviewCard({
   reduce: boolean;
   onPrefetch: () => void;
 }) {
-  const [imageFailed, setImageFailed] = useState(false);
-
   // Text lives inside its own solid white card (not floating on the section's dark-to-light
   // gradient) so it stays legible regardless of exactly where that gradient sits behind it.
   return (
@@ -262,25 +260,16 @@ function ShopPreviewCard({
       className="group block select-none overflow-hidden rounded-2xl bg-white shadow-[0_24px_60px_-28px_rgba(0,0,0,0.55)]"
     >
       <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
-        {product.image && !imageFailed ? (
-          <ViewTransition name={`product-${product.id}`}>
-            <Image
-              src={product.image}
-              alt={product.name}
-              fill
-              draggable={false}
-              sizes="(min-width: 1280px) 23vw, (min-width: 1024px) 29vw, (min-width: 640px) 46vw, 82vw"
-              priority={priority}
-              onError={() => setImageFailed(true)}
-              className={`object-cover transition-transform duration-200 ease-[var(--ease-premium)] ${reduce ? "" : "group-hover:scale-[1.02]"}`}
-            />
-          </ViewTransition>
-        ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-muted">
-            <ImageBroken className="size-8" weight="light" />
-            <span className="text-xs">Image coming soon</span>
-          </div>
-        )}
+        <ViewTransition name={`product-${product.id}`}>
+          <ProductImage
+            src={product.image}
+            alt={product.name}
+            sizes="(min-width: 1280px) 23vw, (min-width: 1024px) 29vw, (min-width: 640px) 46vw, 82vw"
+            priority={priority}
+            className={`object-cover transition-transform duration-200 ease-[var(--ease-premium)] ${reduce ? "" : "group-hover:scale-[1.02]"}`}
+            fallbackSubtitle={product.brandName}
+          />
+        </ViewTransition>
       </div>
       <div className="p-4">
         <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">{product.categoryName}</p>
@@ -291,8 +280,10 @@ function ShopPreviewCard({
               From {formatUnitPrice(product.startingPrice)}
               <span className="font-normal text-muted"> / {product.priceUnit}</span>
             </>
-          ) : (
+          ) : product.priceStatus === "quote_required" ? (
             <span className="font-normal text-muted">Quote required</span>
+          ) : (
+            <span className="font-normal text-muted">Price unavailable</span>
           )}
         </p>
         <span className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 transition-transform duration-200 ease-[var(--ease-premium)] group-hover:translate-x-0.5">

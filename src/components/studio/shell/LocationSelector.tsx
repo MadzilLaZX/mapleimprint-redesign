@@ -64,7 +64,7 @@ export function LocationSelector({
       <div
         ref={scrollRef}
         onScroll={updateFade}
-        className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-full border border-sand bg-white p-1"
+        className="no-scrollbar flex items-center gap-2 overflow-x-auto rounded-full border border-sand bg-white p-1"
       >
         {locations.map((loc) => {
           const active = activeSide === loc.id;

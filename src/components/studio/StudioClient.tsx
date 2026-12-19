@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { Check, SpinnerGap, WarningCircle, X } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/cn";
-import { useCart } from "@/components/cart/CartProvider";
+import { useCart, QUOTE_PREFILL_KEY, QUOTE_CART_LINES_KEY, type QuoteCartHandoff } from "@/components/cart/CartProvider";
 import { ReviewPanel } from "@/components/studio/ReviewPanel";
 import { PreviewMode } from "@/components/studio/PreviewMode";
 import { PostCartConfirmation } from "@/components/studio/PostCartConfirmation";
@@ -26,10 +26,12 @@ import { GraphicsPanel } from "@/components/studio/panels/GraphicsPanel";
 import { DesignsPanel } from "@/components/studio/panels/DesignsPanel";
 import { MyStuffPanel } from "@/components/studio/panels/MyStuffPanel";
 import { decorationProfileFor } from "@/lib/studio/productDecorationProfile";
-import { FAMILIES_WITHOUT_3D, drinkwareKindFor, accessoryKindFor } from "@/lib/studio/preview3d";
+import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
+import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
 import { backgroundUrlFor, printAreaPixelBox, printAreaOverrideFor, printAreasOverlap, PRINT_AREAS } from "@/lib/studio/printAreas";
 import { viewGroupFor } from "@/lib/studio/garmentViews";
 import { resolveTemplateAssets, scaleTemplateObjects, type DesignTemplate } from "@/lib/studio/templates";
+import { syncZIndexToOrder } from "@/lib/studio/syncZIndexToOrder";
 import {
   generateQr,
   isLikelyUrl,
@@ -46,6 +48,7 @@ import {
 import { loadQrAssets, saveQrAssets, type QrAsset } from "@/lib/studio/qrAssets";
 import { getOrCreateClientSessionToken } from "@/lib/studio/session";
 import { QRPanel } from "@/components/studio/panels/QRPanel";
+import { useModalA11yWhen } from "@/lib/useModalA11y";
 import type { DesignAsset } from "@/lib/studio/assetProviders";
 import type { StudioToolId } from "@/lib/studio/tools";
 import type { DesignObjectRecord, DesignProjectRecord, DesignSideType, ShapeKind } from "@/lib/studio/types";
@@ -82,6 +85,8 @@ const Flat3DPreview = dynamic(() => import("@/components/studio/Flat3DPreview").
 type SidesState = Partial<Record<DesignSideType, DesignObjectRecord[]>>;
 
 const AUTOSAVE_DELAY_MS = 900;
+// Draft-restoration hardening (Scenario D) — see saveNow's retry loop below.
+const SAVE_RETRY_DELAYS_MS = [1000, 3000, 8000];
 
 
 function emptyObject(type: "text" | "image" | "shape" | "qr", overrides: Partial<DesignObjectRecord>): DesignObjectRecord {
@@ -242,6 +247,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
   // Object ids that failed the pre-Review scan check (Section "QR REVIEW VALIDATION") — non-null
   // means the gate modal is showing instead of switching to Review.
   const [qrReviewGate, setQrReviewGate] = useState<string[] | null>(null);
+  const qrReviewGatePanelRef = useModalA11yWhen(qrReviewGate !== null, () => setQrReviewGate(null));
   const [fixingAllQr, setFixingAllQr] = useState(false);
   // QR ASSET library (Section "CORE UX DECISION") — every reusable generated QR for this browser
   // session, independent of which/how many print areas currently place it. Hydrated synchronously
@@ -269,6 +275,11 @@ export function StudioClient({ projectId }: { projectId: string }) {
     pendingChanges: Partial<QrGenerateInput>;
   } | null>(null);
   const [qrSharedEditBusy, setQrSharedEditBusy] = useState(false);
+  // Escape is a no-op while an update is in flight -- matches the Cancel button's own
+  // disabled={qrSharedEditBusy} below, never lets Escape abandon a write that's already running.
+  const qrSharedEditPanelRef = useModalA11yWhen(qrSharedEditPrompt !== null, () => {
+    if (!qrSharedEditBusy) setQrSharedEditPrompt(null);
+  });
 
   const [history, setHistory] = useState<{ past: SidesState[]; future: SidesState[] }>({ past: [], future: [] });
   // Text toolbar's "Copy style" / "Paste style" — deliberately NOT part of undo history (copying a
@@ -329,7 +340,10 @@ export function StudioClient({ projectId }: { projectId: string }) {
   }, []);
 
   const applySides = useCallback((next: SidesState) => {
-    setSides(next);
+    // See syncZIndexToOrder.ts for why this chokepoint exists -- every reorder/add/delete/patch
+    // call site already routes through applySides, so this is the one place to keep zIndex in
+    // sync with each side's array order.
+    setSides(syncZIndexToOrder(next));
     dirtySinceLoad.current = true;
   }, []);
 
@@ -349,9 +363,25 @@ export function StudioClient({ projectId }: { projectId: string }) {
     dirtySinceLoad.current = true;
   }
 
+  // CanvasStage calls this right after it force-cancels a Konva node drag that a two-finger pinch
+  // gesture interrupted (Konva's stopDrag() unconditionally fires 'dragend', which commits the
+  // node's position via the normal onCommitObject path even though nothing the customer intended
+  // as an edit happened) -- reverses exactly that one commitObjectPatch call: `sides` here is still
+  // the same pre-commit closure value commitObjectPatch's own pushHistory(sides) call just pushed,
+  // so restoring it and popping that entry net out to "as if the commit never happened," without
+  // touching the real undo/redo stack the way a user-visible Undo click would.
+  function cancelSpuriousDragCommit() {
+    setSides(sides);
+    setHistory((h) => ({ ...h, past: h.past.slice(0, -1) }));
+  }
+
   // Extracted so "Back to Product" can flush a pending save immediately instead of either losing
   // it (a plain navigation would abandon the debounce timer) or forcing the customer through a
   // "you have unsaved changes" confirmation modal for something Studio can just finish on its own.
+  // A bare network blip previously set saveStatus to "error" and gave up — the design change the
+  // customer just made was never persisted, and nothing stopped them from closing the tab none
+  // the wiser. Retries with backoff before surfacing an error at all; a 409 (design already
+  // frozen) is never retried since no amount of retrying fixes that.
   const saveNow = useCallback(
     async (sidesToSave: SidesState) => {
       const payload = {
@@ -363,22 +393,55 @@ export function StudioClient({ projectId }: { projectId: string }) {
           }),
         })),
       };
-      try {
-        const res = await fetch(`/api/studio/${projectId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        setSaveStatus(res.ok ? "saved" : "error");
-      } catch {
-        setSaveStatus("error");
+      for (let attempt = 0; attempt <= SAVE_RETRY_DELAYS_MS.length; attempt++) {
+        try {
+          const res = await fetch(`/api/studio/${projectId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) {
+            setSaveStatus("saved");
+            return;
+          }
+          if (res.status === 409) {
+            // Finalized design — retrying can't help, and shouldn't silently keep trying to save
+            // over something the customer already approved.
+            setSaveStatus("error");
+            return;
+          }
+        } catch {
+          // Network failure — fall through to retry below.
+        }
+        if (attempt < SAVE_RETRY_DELAYS_MS.length) {
+          await new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_DELAYS_MS[attempt]));
+        }
       }
+      setSaveStatus("error");
     },
     [projectId],
   );
 
+  // Warn before the tab closes with real unsaved risk — "saving" covers the retry window above
+  // (a request may still be in flight or about to retry), "error" covers exhausted retries. Not
+  // registered for "idle"/"saved", so this never nags on a genuinely clean exit.
   useEffect(() => {
-    if (!project || !dirtySinceLoad.current) return;
+    if (saveStatus !== "saving" && saveStatus !== "error") return;
+    function handleBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [saveStatus]);
+
+  useEffect(() => {
+    // A design that's already ordered is frozen server-side (PATCH .../studio/[id] rejects any
+    // write with 409 once status==="ordered") -- attempting the save here would only ever hit
+    // that 409 and surface the (now locked-aware) error indicator in TopBar for no benefit.
+    // Reopening an ordered design and making a stray edit (e.g. an accidental drag) must never
+    // even try.
+    if (!project || !dirtySinceLoad.current || project.status === "ordered") return;
     setSaveStatus("saving");
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     autosaveTimer.current = setTimeout(() => {
@@ -401,6 +464,21 @@ export function StudioClient({ projectId }: { projectId: string }) {
       await saveNow(sides);
     }
   }, [sides, saveNow]);
+
+  // Mobile-specific gap `beforeunload` above doesn't cover: switching apps/backgrounding a mobile
+  // tab reliably fires `visibilitychange` (hidden) but NOT `beforeunload`, and a backgrounded
+  // tab's JS timers can be throttled/suspended by the OS/browser -- so a pending 900ms-debounced
+  // autosave, or a retry still sitting in SAVE_RETRY_DELAYS_MS's backoff wait, had no guaranteed
+  // flush-on-background path at all. Best-effort only (there's no way to block/await tab
+  // backgrounding the way beforeunload can warn before a close) -- strictly better than the
+  // previous behavior of doing nothing and hoping the timer survives.
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState === "hidden") flushPendingSave();
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [flushPendingSave]);
 
   async function handleBackToProduct(productHref: string) {
     setBackNavigating(true);
@@ -486,6 +564,19 @@ export function StudioClient({ projectId }: { projectId: string }) {
 
   const family = decorationProfile?.family ?? null;
   const can3D = Boolean(family && !FAMILIES_WITHOUT_3D.includes(family) && activeLocation);
+  // Drinkware vessel + quote routing (one resolver shared with the product pages). vesselKind picks
+  // the per-vessel 2D illustration and 3D silhouette; requiresQuote routes a finished design through
+  // Request a Quote rather than instant checkout (no automated drinkware print price — see plan).
+  const drinkwareConfig = project
+    ? drinkwareConfigFor({
+        slug: project.productSlug,
+        name: project.productName,
+        categorySlug: project.categorySlug,
+        subcategorySlug: project.subcategorySlug,
+      })
+    : null;
+  const vesselKind = drinkwareConfig?.vesselKind;
+  const requiresQuote = drinkwareConfig?.requiresQuote ?? false;
   // Banner's real dimensions vary per order (no fixed PRINT_AREAS entry to trust) — reuse the same
   // override lookup the 2D canvas already threads through for it, same reasoning as printAreaPixelBox.
   // "accessory" family (gifts-promo/packaging) reuses the generic "front"/"back" DesignSideType IDs
@@ -629,6 +720,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
       pushHistory(sides);
       const obj = emptyObject("image", {
         assetUrl: data.url,
+        assetId: typeof data.assetId === "string" ? data.assetId : null,
         normalizedWidth: fit.normalizedWidth,
         normalizedHeight: fit.normalizedHeight,
         normalizedX: fit.normalizedX,
@@ -1390,6 +1482,36 @@ export function StudioClient({ projectId }: { projectId: string }) {
       const res = await fetch(`/api/studio/${projectId}/freeze`, { method: "POST" });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? "Couldn't save your approval.");
+
+      if (requiresQuote) {
+        // Drinkware has no automated print price — the frozen design routes to Request a Quote,
+        // carrying its designProjectId so /api/quote captures the snapshot + asset/production/
+        // preview files (the Phase 1/2 pipeline), rather than into the pay-checkout cart. The
+        // design is already saved and frozen server-side; this is just the handoff.
+        const line: QuoteCartHandoff = {
+          cartItemId: `studio-${project.id}`,
+          name: project.productName,
+          quantity: project.totalQuantity,
+          categorySlug: project.categorySlug,
+          categoryName: project.categorySlug,
+          subcategorySlug: project.subcategorySlug,
+          productSlug: project.productSlug,
+          colourName: project.colourName,
+          sizeBreakdown: project.sizeBreakdown,
+          customizationType: "CUSTOM",
+          designProjectId: project.id,
+          designFrozenRevision: data?.frozenRevision,
+        };
+        window.sessionStorage.setItem(
+          QUOTE_PREFILL_KEY,
+          `${project.productName} — custom printed, ${project.totalQuantity} units`,
+        );
+        window.sessionStorage.setItem(QUOTE_CART_LINES_KEY, JSON.stringify([line]));
+        setApproveState("success");
+        router.push("/contact?type=quote");
+        return;
+      }
+
       addItem(
         {
           id: `studio-${project.id}`,
@@ -1447,6 +1569,8 @@ export function StudioClient({ projectId }: { projectId: string }) {
         onBack={() => setMode("edit")}
         onApprove={handleApproveAndAddToCart}
         approveState={approveState}
+        vesselKind={vesselKind}
+        requiresQuote={requiresQuote}
       />
     );
   } else if (mode === "preview") {
@@ -1464,11 +1588,12 @@ export function StudioClient({ projectId }: { projectId: string }) {
         categorySlug={project.categorySlug}
         subcategorySlug={project.subcategorySlug}
         productSlug={project.productSlug}
+        vesselKind={vesselKind}
       />
     );
   } else {
     const mockupUrl = activeLocation
-      ? backgroundUrlFor(activeLocation.viewType, project.mockupImages, project.colourName, activeLocation.usesPlacementPreview)
+      ? backgroundUrlFor(activeLocation.viewType, project.mockupImages, project.colourName, activeLocation.usesPlacementPreview, vesselKind)
       : null;
     const cropTarget = cropTargetId ? activeObjects.find((o) => o.id === cropTargetId) ?? null : null;
 
@@ -1512,6 +1637,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
             onUndo={undo}
             onRedo={redo}
             saveStatus={saveStatus}
+            isLocked={project.status === "ordered"}
             priceTotal={priceBreakdown?.total ?? null}
             canPreview={hasAnyDesign}
             onPreview={() => setMode("preview")}
@@ -1635,7 +1761,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
                 // box shaped like neither of them.
                 <div className="h-full w-full">
                   {family === "mug" ? (
-                    <Mug3DPreview objects={activeObjects} kind={project ? drinkwareKindFor(project.subcategorySlug) : "mug"} />
+                    <Mug3DPreview objects={activeObjects} kind={vesselKind ?? "mug"} />
                   ) : (
                     <Flat3DPreview
                       objects={activeObjects}
@@ -1658,6 +1784,8 @@ export function StudioClient({ projectId }: { projectId: string }) {
                   onSwitchLocation={handleSelectLocation}
                   placementPreview={activeLocation?.usesPlacementPreview ?? false}
                   zoom={zoom}
+                  onZoomChange={setZoom}
+                  onCancelDragCommit={cancelSpuriousDragCommit}
                 />
               )}
 
@@ -1666,14 +1794,27 @@ export function StudioClient({ projectId }: { projectId: string }) {
                   above), so this is just a one-line pointer rather than a gate the customer must
                   clear before touching anything. */}
               {showOnboarding && viewMode === "2d" && (
-                <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-4">
+                <div
+                  className={cn(
+                    "pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4",
+                    // The mobile-only "$price · Details" pill below sits at right-3 top-3 whenever
+                    // priceBreakdown exists -- found this round via a real axe target-size
+                    // "partiallyObscured" failure (confirmed by Playwright's own click-intercept
+                    // error log, not just axe's report): this hint, centered full-width at the same
+                    // top-3, physically overlapped that pill on narrow viewports, which is a real
+                    // tap-target problem for the customer too, not just a test artifact. Dropping
+                    // below it on mobile (lg:top-3, since the price pill is lg:hidden) removes the
+                    // overlap instead of just resizing the already-adequately-sized dismiss button.
+                    priceBreakdown ? "top-14 lg:top-3" : "top-3",
+                  )}
+                >
                   <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-ink-950/90 py-1.5 pl-3.5 pr-1.5 text-xs font-medium text-white shadow-lg">
                     <span>Pick a template to start, or upload/add your own.</span>
                     <button
                       type="button"
                       aria-label="Dismiss hint"
                       onClick={() => setShowOnboarding(false)}
-                      className="rounded-full p-1 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                      className="flex min-h-6 min-w-6 items-center justify-center rounded-full p-1 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
                     >
                       <X className="size-3.5" weight="bold" />
                     </button>
@@ -1815,9 +1956,16 @@ export function StudioClient({ projectId }: { projectId: string }) {
 
         {qrReviewGate && (
           <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/50 p-6">
-            <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-xl">
+            <div
+              ref={qrReviewGatePanelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="qr-review-gate-heading"
+              tabIndex={-1}
+              className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-xl outline-none"
+            >
               <WarningCircle className="mx-auto size-8 text-orange" weight="bold" />
-              <h2 className="mt-3 font-display text-lg font-semibold text-ink-900">
+              <h2 id="qr-review-gate-heading" className="mt-3 font-display text-lg font-semibold text-ink-900">
                 {qrReviewGate.length === 1 ? "One QR code may not scan" : `${qrReviewGate.length} QR codes may not scan`}
               </h2>
               <p className="mt-1.5 text-sm text-muted">
@@ -1849,9 +1997,16 @@ export function StudioClient({ projectId }: { projectId: string }) {
             placement pauses here instead of silently propagating or silently diverging. */}
         {qrSharedEditPrompt && (
           <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink-950/50 p-6">
-            <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-xl">
+            <div
+              ref={qrSharedEditPanelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="qr-shared-edit-heading"
+              tabIndex={-1}
+              className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-xl outline-none"
+            >
               <WarningCircle className="mx-auto size-8 text-orange" weight="bold" />
-              <h2 className="mt-3 font-display text-lg font-semibold text-ink-900">
+              <h2 id="qr-shared-edit-heading" className="mt-3 font-display text-lg font-semibold text-ink-900">
                 This QR is used in {qrSharedEditPrompt.siblingIds.length + 1} places
               </h2>
               <p className="mt-1.5 text-sm text-muted">Update the destination everywhere it&apos;s placed, or split this one off with its own link.</p>

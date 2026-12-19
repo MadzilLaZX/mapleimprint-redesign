@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Minus, Plus, SpinnerGap } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/cn";
-import { useCart, QUOTE_PREFILL_KEY } from "@/components/cart/CartProvider";
+import { useCart, QUOTE_PREFILL_KEY, QUOTE_CART_LINES_KEY, type QuoteCartHandoff } from "@/components/cart/CartProvider";
 import { getOrCreateClientSessionToken } from "@/lib/studio/session";
 import { blankUnitPrice, calculateCustomizePrice } from "@/lib/studio/pricing";
 import { standardLocationsFor } from "@/lib/studio/productDecorationProfile";
@@ -28,6 +28,7 @@ import type { PromoKind } from "@/lib/houseProducts/pricing/promo";
 import type { SignKind } from "@/lib/houseProducts/pricing/signs";
 import type { PackagingKind } from "@/lib/houseProducts/pricing/packaging";
 import type { CatalogueProduct } from "@/lib/products";
+import { resolveProductCapability } from "@/lib/productCapability";
 
 const VISIBLE_COLOUR_COUNT = 8;
 
@@ -44,63 +45,62 @@ export function ProductCustomizer(props: {
 }) {
   const { product } = props;
   const kind = product.houseProductKind;
-  if (kind === "business-card" || kind === "flyer" || kind === "postcard") {
-    return <PaperProductConfigurator product={product} kind={kind} />;
+  // CATALOGUE-WIDE CUSTOMIZATION AUDIT (FULL CUSTOMER JOURNEY RECOVERY round): the "which
+  // purchasing flow" decision itself now lives in resolveProductCapability() (productCapability.ts)
+  // -- a single, independently-tested source of truth -- rather than being re-derived here. This
+  // function only extracts each branch's own sub-kind string (e.g. "drinkware-mug" -> "mug") and
+  // renders the matching configurator; it never makes the routing decision itself.
+  const capability = resolveProductCapability(product);
+  switch (capability.kind) {
+    case "paper-product":
+      return <PaperProductConfigurator product={product} kind={kind as "business-card" | "flyer" | "postcard"} />;
+    case "banner":
+      return <BannerConfigurator product={product} />;
+    case "sticker": {
+      // "Die-Cut Stickers", "Kiss-Cut Stickers" and "Clear Stickers" are three catalogue products
+      // sharing this one configurator, distinguished by which shapes their subcategory allows and
+      // (for Clear) which material starts selected — see StickerConfigurator's own comment.
+      // Clear starts on Oval rather than Square/Circle — those two only ever got a White Plastic
+      // price ladder (see stickers.ts's pricedMaterialsForShape comment), so defaulting to Square
+      // here would silently fall back to White Plastic on load instead of actually showing Clear.
+      const allowedShapes =
+        product.subcategorySlug === "die-cut"
+          ? (["die-cut"] as const)
+          : product.subcategorySlug === "clear"
+            ? (["oval", "rectangle", "square", "circle"] as const)
+            : (["square", "circle", "rectangle", "oval"] as const);
+      const defaultMaterial = product.subcategorySlug === "clear" ? "clear-plastic" : undefined;
+      return <StickerConfigurator product={product} allowedShapes={[...allowedShapes]} defaultMaterial={defaultMaterial} />;
+    }
+    case "label":
+      return <LabelConfigurator product={product} />;
+    case "poster":
+      return <PosterConfigurator product={product} />;
+    case "drinkware":
+      return <DrinkwareConfigurator product={product} kind={kind!.slice("drinkware-".length) as DrinkwareKind} />;
+    case "promo":
+      return <PromoConfigurator product={product} kind={kind!.slice("promo-".length) as PromoKind} />;
+    case "sign":
+      return <SignConfigurator product={product} kind={kind!.slice("sign-".length) as SignKind} />;
+    case "packaging": {
+      const packagingKind = (kind === "packaging-tape" ? "packaging-tape" : kind!.slice("packaging-".length)) as PackagingKind;
+      return <PackagingConfigurator product={product} kind={packagingKind} />;
+    }
+    case "bundle":
+      return <BundleConfigurator product={product} categoryName={props.categoryName} onColourChange={props.onColourChange} />;
+    case "price-list":
+      return <PriceListConfigurator product={product} />;
+    case "quote-only":
+      return (
+        <QuoteOnlyConfigurator
+          product={product}
+          sizes={product.quoteOnlyInfo?.sizes}
+          materials={product.quoteOnlyInfo?.materials}
+        />
+      );
+    case "apparel":
+      return <ApparelCustomizer {...props} />;
   }
-  if (kind === "banner") {
-    return <BannerConfigurator product={product} />;
-  }
-  if (kind === "sticker") {
-    // "Die-Cut Stickers", "Kiss-Cut Stickers" and "Clear Stickers" are three catalogue products
-    // sharing this one configurator, distinguished by which shapes their subcategory allows and
-    // (for Clear) which material starts selected — see StickerConfigurator's own comment.
-    // Clear starts on Oval rather than Square/Circle — those two only ever got a White Plastic
-    // price ladder (see stickers.ts's pricedMaterialsForShape comment), so defaulting to Square
-    // here would silently fall back to White Plastic on load instead of actually showing Clear.
-    const allowedShapes =
-      product.subcategorySlug === "die-cut"
-        ? (["die-cut"] as const)
-        : product.subcategorySlug === "clear"
-          ? (["oval", "rectangle", "square", "circle"] as const)
-          : (["square", "circle", "rectangle", "oval"] as const);
-    const defaultMaterial = product.subcategorySlug === "clear" ? "clear-plastic" : undefined;
-    return <StickerConfigurator product={product} allowedShapes={[...allowedShapes]} defaultMaterial={defaultMaterial} />;
-  }
-  if (kind === "label") {
-    return <LabelConfigurator product={product} />;
-  }
-  if (kind === "poster") {
-    return <PosterConfigurator product={product} />;
-  }
-  if (kind?.startsWith("drinkware-")) {
-    return <DrinkwareConfigurator product={product} kind={kind.slice("drinkware-".length) as DrinkwareKind} />;
-  }
-  if (kind?.startsWith("promo-")) {
-    return <PromoConfigurator product={product} kind={kind.slice("promo-".length) as PromoKind} />;
-  }
-  if (kind === "sign-yard" || kind === "sign-rigid" || kind === "sign-window-cling") {
-    return <SignConfigurator product={product} kind={kind.slice("sign-".length) as SignKind} />;
-  }
-  if (kind === "packaging-product-box" || kind === "packaging-mailer-box" || kind === "packaging-tissue-paper" || kind === "packaging-tape") {
-    const packagingKind = (kind === "packaging-tape" ? "packaging-tape" : kind.slice("packaging-".length)) as PackagingKind;
-    return <PackagingConfigurator product={product} kind={packagingKind} />;
-  }
-  if (product.bundlePricing && product.bundlePricing.length > 0) {
-    return <BundleConfigurator product={product} categoryName={props.categoryName} onColourChange={props.onColourChange} />;
-  }
-  if (kind === "price-list") {
-    return <PriceListConfigurator product={product} />;
-  }
-  if (kind === "quote-only") {
-    return (
-      <QuoteOnlyConfigurator
-        product={product}
-        sizes={product.quoteOnlyInfo?.sizes}
-        materials={product.quoteOnlyInfo?.materials}
-      />
-    );
-  }
-  return <ApparelCustomizer {...props} />;
 }
 
 function ApparelCustomizer({
@@ -255,6 +255,20 @@ function ApparelCustomizer({
   function handleRequestQuote() {
     const summary = `${product.name}${selectedColour ? ` (${selectedColour})` : ""}`;
     window.sessionStorage.setItem(QUOTE_PREFILL_KEY, summary);
+    // No Studio design/pricing exists for this path (apparel with no catalogue pricing) — still
+    // worth a real structured line, same reasoning as QuoteOnlyConfigurator's own fix.
+    const line: QuoteCartHandoff = {
+      cartItemId: `apparel-quote-${product.slug}-${selectedColour}-${crypto.randomUUID()}`,
+      name: product.name,
+      quantity: totalQty || 1,
+      categorySlug: product.categorySlug,
+      categoryName,
+      subcategorySlug: product.subcategorySlug,
+      productSlug: product.slug,
+      colourName: selectedColour,
+      sizeBreakdown,
+    };
+    window.sessionStorage.setItem(QUOTE_CART_LINES_KEY, JSON.stringify([line]));
     router.push("/contact?type=quote");
   }
 
@@ -328,6 +342,7 @@ function ApparelCustomizer({
                     type="number"
                     min={0}
                     inputMode="numeric"
+                    aria-label={`${size} quantity`}
                     value={quantities[size] ?? 0}
                     onChange={(e) => setQty(size, Number(e.target.value) || 0)}
                     className="w-10 bg-transparent text-center text-sm font-semibold text-ink-900 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
@@ -392,7 +407,10 @@ function ApparelCustomizer({
               {startingStudio ? (
                 <SpinnerGap className="size-4 animate-spin" weight="bold" />
               ) : (
-                "Customize This Shirt →"
+                // Generic on purpose -- this component serves every apparel/accessory subcategory
+                // (hoodies, jackets, hats, bags, aprons, etc.), not only shirts; the previous
+                // hardcoded "Customize This Shirt" showed verbatim on every one of those.
+                "Customize This Product →"
               )}
             </button>
             <p className="text-center text-xs text-muted">Add your logo, artwork or text in Maple Studio.</p>

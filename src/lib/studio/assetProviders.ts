@@ -19,7 +19,9 @@
 // only ever sees the combined, already-reviewed set; nothing with an unknown license is reachable
 // from it.
 
-import { OPEN_SOURCE_ICONS } from "./openSourceIcons.generated";
+// Explicit .ts extension -- required for plain `node --test` (this module is now exercised
+// directly by templates.test.ts), matching the convention already used throughout this package.
+import { OPEN_SOURCE_ICONS } from "./openSourceIcons.generated.ts";
 
 export interface DesignAsset {
   id: string;

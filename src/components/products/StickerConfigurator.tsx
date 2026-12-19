@@ -163,8 +163,11 @@ export function StickerConfigurator({
       </div>
 
       <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">Quantity</p>
+        <label htmlFor="sticker-qty" className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">
+          Quantity
+        </label>
         <input
+          id="sticker-qty"
           type="number"
           min={10}
           step={1}

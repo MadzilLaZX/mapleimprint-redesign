@@ -3,6 +3,8 @@ import { getProduct } from "@/lib/products";
 import { blankUnitPrice } from "@/lib/studio/pricing";
 import { bundleEntryFor, bundleUnitPrice, isValidBundleOption } from "@/lib/houseProducts/pricing/bundles";
 import type { DesignProjectRecord } from "@/lib/studio/types";
+import { buildProductId } from "./packagingProfiles";
+import { inventoryProvider as defaultInventoryProvider, type InventoryProvider } from "./inventoryProvider";
 
 /** The subset of CartItem the browser posts to the checkout endpoints — deliberately NOT the
  *  full CartItem type, since price-bearing fields (startingPrice, priceTiers) are read here only
@@ -35,6 +37,24 @@ export interface PricedCartLine {
   designProjectId: string | null;
   designFrozenRevision: number | null;
   designSnapshot: DesignProjectRecord | null;
+  /** Per-unit shipping weight in lb, for estimateParcelWeightLb() (canadaPostShippingProvider.ts).
+   *  Null whenever the underlying CatalogueProduct doesn't carry an authoritative weight yet --
+   *  see lineShippingWeightLb() below, the single source of truth every branch of this function
+   *  uses so a CUSTOM-decorated item and a BLANK purchase of the same product always agree. */
+  unitWeightLb: number | null;
+  /** buildProductId()'s output (packagingProfiles.ts) for the underlying catalogue product, for
+   *  real-packaging-profile lookups -- null only when that product can no longer be resolved
+   *  (e.g. a CUSTOM design frozen against a product since removed from the catalogue), the same
+   *  case lineShippingWeightLb() above already handles by returning null rather than guessing. */
+  productId: string | null;
+}
+
+/** A catalogue product's own shippingWeightLb when known, otherwise null -- never a guess, and
+ *  never derived from the item's price/quantity/customization. Decoration (print/embroidery) is
+ *  treated as adding no meaningful weight over the blank garment -- a documented simplification,
+ *  not an attempt at exact precision. */
+export function lineShippingWeightLb(product: { shippingWeightLb?: number | null } | null | undefined): number | null {
+  return product?.shippingWeightLb ?? null;
 }
 
 export type PriceCartItemResult =
@@ -45,13 +65,36 @@ function toCents(dollars: number): number {
   return Math.round(dollars * 100);
 }
 
+/** Runs the configured InventoryProvider and returns a rejection reason, or null when the item is
+ *  available. Fail-closed by design: a thrown error (e.g. a future live-supplier implementation's
+ *  API call failing) is treated exactly like an explicit `available: false` — this function must
+ *  never let an exception propagate into "the item silently passes." */
+async function checkInventoryOrReject(
+  provider: InventoryProvider,
+  input: Parameters<InventoryProvider["checkAvailability"]>[0],
+): Promise<string | null> {
+  try {
+    const result = await provider.checkAvailability(input);
+    return result.available ? null : result.reason;
+  } catch (err) {
+    console.error("[checkout] inventory availability check failed:", err);
+    return "We couldn't confirm this item is available right now. Please try again.";
+  }
+}
+
 /** Recomputes a single cart line's price entirely server-side — never trusts any price field the
  *  browser sent. Used by both /api/checkout/quote (display) and /api/checkout/pay (the
- *  authoritative recompute immediately before charging), so the two can't drift apart. */
+ *  authoritative recompute immediately before charging), so the two can't drift apart.
+ *
+ *  `inventoryProvider` defaults to the real singleton -- every real caller (both checkout routes)
+ *  omits it and gets today's actual catalogue-variant check. The parameter exists so tests can
+ *  inject a provider that fails/throws to prove the fail-closed contract, without touching
+ *  production wiring. */
 export async function priceCartItem(
   item: CheckoutCartItemInput,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseAdmin: SupabaseClient<any, any, any>,
+  inventoryProvider: InventoryProvider = defaultInventoryProvider,
 ): Promise<PriceCartItemResult> {
   if (item.customizationType === "CUSTOM") {
     if (!item.designProjectId) {
@@ -82,6 +125,20 @@ export async function priceCartItem(
     }
 
     const snapshot = project.designSnapshot as DesignProjectRecord;
+
+    // Drinkware has no automated print-pricing rule — a customized drinkware design is finalized
+    // through Request a Quote, not instant checkout (see the plan; its pricingSnapshot deliberately
+    // carries no print cost). This is a defensive guardrail: the Studio finish flow already routes
+    // drinkware to the quote handoff, so a drinkware CUSTOM line should never reach here — but if
+    // one somehow does, reject it to quote rather than charge a base-only price that omits printing.
+    if (snapshot.categorySlug === "drinkware") {
+      return {
+        ok: false,
+        cartItemId: item.id,
+        reason: "Custom drinkware is priced by quote — please submit it through Request a Quote so we can confirm printing.",
+      };
+    }
+
     const pricing = snapshot.pricingSnapshot;
     if (!pricing || snapshot.totalQuantity < 1) {
       return { ok: false, cartItemId: item.id, reason: "This design has no valid pricing." };
@@ -94,6 +151,27 @@ export async function priceCartItem(
     const blankSubtotal = pricing.unitBasePrice * snapshot.totalQuantity;
     const printingSubtotal = perUnitPrinting * snapshot.totalQuantity;
     const total = blankSubtotal + pricing.designFee + printingSubtotal;
+
+    // The frozen design snapshot carries the same catalogue identity (category/subcategory/slug)
+    // the BLANK branch below looks up directly -- reusing it here means a CUSTOM-decorated item
+    // and a BLANK purchase of the same product always report the same shipping weight.
+    const underlyingProduct = getProduct(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug);
+    // A design frozen against a product since removed from the catalogue -- missing inventory
+    // information is never treated as confirmed available (see inventoryProvider.ts's own
+    // contract), so this can no longer complete checkout, not just lose its shipping weight.
+    if (!underlyingProduct) {
+      return { ok: false, cartItemId: item.id, reason: "This product is no longer available. Please remove it from your cart." };
+    }
+
+    const inventoryRejection = await checkInventoryOrReject(inventoryProvider, {
+      product: underlyingProduct,
+      colourName: snapshot.colourName,
+      sizeBreakdown: snapshot.sizeBreakdown,
+      quantity: snapshot.totalQuantity,
+    });
+    if (inventoryRejection) {
+      return { ok: false, cartItemId: item.id, reason: inventoryRejection };
+    }
 
     return {
       ok: true,
@@ -110,6 +188,8 @@ export async function priceCartItem(
         designProjectId: item.designProjectId,
         designFrozenRevision: project.frozenRevision,
         designSnapshot: snapshot,
+        unitWeightLb: lineShippingWeightLb(underlyingProduct),
+        productId: buildProductId(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug),
       },
     };
   }
@@ -153,6 +233,8 @@ export async function priceCartItem(
           designProjectId: null,
           designFrozenRevision: null,
           designSnapshot: null,
+          unitWeightLb: lineShippingWeightLb(product),
+          productId: buildProductId(product.categorySlug, product.subcategorySlug, product.slug),
         },
       };
     }
@@ -160,6 +242,16 @@ export async function priceCartItem(
     const blank = product.houseProductKind === "price-list" ? null : blankUnitPrice(product);
     if (blank === null) {
       return { ok: false, cartItemId: item.id, reason: "This item requires a custom quote and can't be purchased at checkout yet." };
+    }
+
+    const inventoryRejection = await checkInventoryOrReject(inventoryProvider, {
+      product,
+      colourName: item.colourName ?? null,
+      sizeBreakdown: item.sizeBreakdown ?? null,
+      quantity: item.quantity,
+    });
+    if (inventoryRejection) {
+      return { ok: false, cartItemId: item.id, reason: inventoryRejection };
     }
 
     return {
@@ -177,6 +269,8 @@ export async function priceCartItem(
         designProjectId: null,
         designFrozenRevision: null,
         designSnapshot: null,
+        unitWeightLb: lineShippingWeightLb(product),
+        productId: buildProductId(product.categorySlug, product.subcategorySlug, product.slug),
       },
     };
   }

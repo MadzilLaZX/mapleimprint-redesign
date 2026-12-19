@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { ViewTransition } from "react";
-import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/cn";
+import { ProductImage } from "@/components/ui/ProductImage";
 import type { CatalogueProduct } from "@/lib/products";
 
 export function ProductGallery({
@@ -69,10 +69,9 @@ export function ProductGallery({
                 transition={{ duration: reduce ? 0 : 0.2, ease: "easeOut" }}
                 className="absolute inset-0"
               >
-                <Image
+                <ProductImage
                   src={current.url}
                   alt={hasColour ? `${product.name} in ${selectedColour}` : product.name}
-                  fill
                   sizes="(min-width: 1024px) 50vw, 100vw"
                   priority
                   className="object-cover"
@@ -105,7 +104,9 @@ export function ProductGallery({
                 i === index ? "ring-ink-950" : "ring-transparent hover:ring-sand",
               )}
             >
-              <Image src={img.url} alt="" fill sizes="120px" priority={i < 4} className="object-cover" />
+              {/* Only the first thumbnail is likely visible without the gallery already being in
+                  view -- priority={i < 4} was eager-loading up to four of these unconditionally. */}
+              <ProductImage src={img.url} alt="" sizes="120px" priority={i === 0} className="object-cover" iconClassName="size-4" showLabel={false} />
             </button>
           ))}
         </div>

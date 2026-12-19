@@ -186,3 +186,24 @@ test("FULL CATALOGUE AUDIT: every SHOP_PRODUCTS entry's listing price matches ca
   // "total products inspected / blank-purchasable / print-only" report.
   console.log(`[pricing audit] inspected=${inspected} blank-purchasable=${blankPurchasable} print-only=${printOnly} corrected-from-raw-chart-inclusive=${correctedFromRaw}`);
 });
+
+test("AUTOMATED ORDERING TEST: THE SUPPLIER-PRICING-RECOVERY REFINEMENT -- genuine quote_required products never appear after price_pending ones, on the real catalogue", () => {
+  // A stricter invariant than "priced before unpriced" (already proven above): within the
+  // UNPRICED tail itself, a genuine, permanent quote_required decision must never be sorted after
+  // a price_pending item (a currently-unresolved supplier-data gap) -- conflating the two was
+  // exactly the bug this round's audit found and fixed (resolveProductPriceStatus,
+  // studio/pricing.ts).
+  for (const sort of SORT_MODES) {
+    const sorted = sortProducts(SHOP_PRODUCTS, sort);
+    let sawPricePending = false;
+    let violation: string | null = null;
+    for (const p of sorted) {
+      if (p.priceStatus === "price_pending") sawPricePending = true;
+      else if (p.priceStatus === "quote_required" && sawPricePending) {
+        violation = p.name;
+        break;
+      }
+    }
+    assert.equal(violation, null, `[${sort}]: quote_required product "${violation}" appears after a price_pending product -- the two statuses must never be conflated`);
+  }
+});

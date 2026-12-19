@@ -93,8 +93,11 @@ export function SignConfigurator({ product, kind }: { product: CatalogueProduct;
       )}
 
       <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">Quantity</p>
+        <label htmlFor="sign-qty" className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">
+          Quantity
+        </label>
         <input
+          id="sign-qty"
           type="number"
           min={1}
           step={1}

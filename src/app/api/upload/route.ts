@@ -1,14 +1,35 @@
 import { NextResponse } from "next/server";
-import { uploadToDrive } from "@/lib/automation/drive";
+import { cookies } from "next/headers";
+import { STUDIO_SESSION_COOKIE } from "@/lib/studio/session";
+import { saveUpload, isSaveUploadError } from "@/lib/uploads/saveUpload";
+import { getSignedAssetUrl } from "@/lib/server/signedStorageUrl";
+import { createAdminClient } from "@/lib/server/supabaseAdmin";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 
-const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100MB
-const ALLOWED_EXTENSIONS = new Set(["ai", "eps", "pdf", "svg", "png", "jpg", "jpeg", "psd", "zip"]);
-
-function extensionOf(fileName: string): string {
-  return fileName.split(".").pop()?.toLowerCase() ?? "";
-}
-
+// Quote-wizard / Mystery-Designer's-Choice file attachment. Previously wrote straight to Google
+// Drive with no Supabase row at all — now goes through the same saveUpload() path Studio's own
+// upload route uses (same bucket, a real Asset row), with Drive kept as a best-effort secondary
+// mirror so staff's existing click-to-view-in-Sheets workflow keeps working.
 export async function POST(request: Request) {
+  const admin = createAdminClient();
+  const rateLimit = await checkRateLimit(admin, `upload:${getClientIp(request)}`, RATE_LIMITS.UPLOAD.maxCount, RATE_LIMITS.UPLOAD.windowSeconds);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many uploads. Please wait a moment and try again." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+    );
+  }
+
+  // The client is responsible for calling getOrCreateClientSessionToken() before uploading (same
+  // pattern every product configurator already uses before entering Studio) — this route just
+  // requires the resulting cookie to exist, exactly like /api/studio/upload does, so every Asset
+  // row this produces is owner-scoped the same way regardless of which form uploaded it.
+  const cookieStore = await cookies();
+  const sessionToken = cookieStore.get(STUDIO_SESSION_COOKIE)?.value;
+  if (!sessionToken) {
+    return NextResponse.json({ error: "Missing session. Reload the page and try again." }, { status: 400 });
+  }
+
   let formData: FormData;
   try {
     formData = await request.formData();
@@ -21,34 +42,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No file provided." }, { status: 400 });
   }
 
-  const extension = extensionOf(file.name);
-  if (!ALLOWED_EXTENSIONS.has(extension)) {
-    return NextResponse.json(
-      { error: "Unsupported file type. Allowed: AI, EPS, PDF, SVG, PNG, JPEG, PSD, ZIP." },
-      { status: 422 },
-    );
+  const result = await saveUpload({ sessionToken, file, category: "production-file", mirrorToDrive: true });
+  if (isSaveUploadError(result)) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
   }
 
-  if (file.size > MAX_FILE_SIZE) {
-    return NextResponse.json({ error: "File is too large. Maximum size is 100MB." }, { status: 422 });
-  }
+  // The quote wizard never renders this URL immediately (it only lists the filename until the
+  // file is later reviewed via fileInventory.ts's own fresh signing) -- unlike Studio's own
+  // upload route, a signing failure here isn't fatal to the upload itself; `signedUrl: null`
+  // just means no immediate-use URL is available, never the stored permanent public one. Field
+  // kept as `publicUrl` for response-shape backward compatibility, but it no longer carries a
+  // permanent public URL -- only a short-lived signed one, or null.
+  const signedUrl = await getSignedAssetUrl(admin, result.storageBucket, result.storagePath);
 
-  const bytes = Buffer.from(await file.arrayBuffer());
-
-  let uploaded;
-  try {
-    uploaded = await uploadToDrive(bytes, file.name, file.type || null);
-  } catch (err) {
-    console.error("[automation] Google Drive upload failed:", err);
-    return NextResponse.json({ error: "Upload failed. Please try again." }, { status: 502 });
-  }
-
-  if (!uploaded) {
-    return NextResponse.json(
-      { error: "File uploads aren't configured yet. Describe your files in the notes field instead." },
-      { status: 503 },
-    );
-  }
-
-  return NextResponse.json(uploaded);
+  // Response shape kept backward-compatible with the old Drive-only response (fileId/fileName/
+  // webViewLink) for any caller that only reads those, with assetId/publicUrl added.
+  return NextResponse.json({
+    fileId: result.assetId,
+    fileName: result.fileName,
+    webViewLink: result.driveLink,
+    assetId: result.assetId,
+    publicUrl: signedUrl,
+  });
 }

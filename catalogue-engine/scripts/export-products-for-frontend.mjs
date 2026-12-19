@@ -22,7 +22,7 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { PrismaClient } from '@prisma/client';
-import { APPAREL_PRINT_TIERS, HAT_PRINT_TIERS, PRINT_RULE_VERSION, calculatePrice } from '../dist/index.js';
+import { APPAREL_PRINT_TIERS, HAT_PRINT_TIERS, PRINT_RULE_VERSION, calculatePrice, hasAuthoritativeUnitWeight } from '../dist/index.js';
 import { routeFor, APPAREL_PRODUCT_TYPES, HEADWEAR_PRODUCT_TYPE } from './route-map.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -47,7 +47,16 @@ if (existsSync(envPath)) {
 // catalogue shrink. Pass --force to override deliberately (e.g. a real, intentional mass-hide).
 const MIN_SURVIVING_FRACTION = 0.5;
 
-function stripHtml(html) {
+// Entity list below is not a guess at "common HTML entities" -- it's the complete, exact set
+// found by scanning every live SanMar/S&S fullDescription in the database (2026-11-11), so
+// nothing here is speculative. &reg;/&trade;/&rdquo;/&rsquo; alone accounted for 346/129/99/92
+// occurrences respectively -- before this fix, every one of those rendered as literal entity text
+// (e.g. "WindWall&trade;") to a real customer instead of the intended symbol. &#39; (no leading
+// zero) never matched real data at all -- the supplier's actual encoding is &#39; is written as
+// &#039; (zero-padded); this needs to be a separate, explicit case, not fixed by widening the
+// existing regex, since &amp;#39; sometimes also appears pre-escaped in the wild and the two
+// shouldn't be conflated.
+export function stripHtml(html) {
   if (!html) return '';
   return html
     .replace(/<style[\s\S]*?<\/style>/gi, '')
@@ -55,15 +64,32 @@ function stripHtml(html) {
     .replace(/<\/(p|li|div|br)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&#39;/g, "'")
     .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&rsquo;/g, '’') // '
+    .replace(/&lsquo;/g, '‘') // '
+    .replace(/&rdquo;/g, '”') // "
+    .replace(/&ldquo;/g, '“') // "
+    .replace(/&reg;/g, '®')
+    .replace(/&trade;/g, '™')
+    .replace(/&deg;/g, '°')
+    .replace(/&mdash;/g, '—')
+    .replace(/&ndash;/g, '–')
+    .replace(/&frac14;/g, '¼')
+    .replace(/&frac12;/g, '½')
+    .replace(/&eacute;/g, 'é')
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&amp;/g, '&') // must run last -- decoding this earlier could double-unescape an
+    // already-escaped entity elsewhere in the string (e.g. "&amp;reg;" is itself how a literal,
+    // intentional "&reg;" string would be supplier-escaped; decoding &amp; first would turn that
+    // into "&reg;" and then wrongly decode it again as the registered-trademark symbol).
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
-function chartFor(productType) {
+export function chartFor(productType) {
   if (APPAREL_PRODUCT_TYPES.has(productType)) return { tiers: APPAREL_PRINT_TIERS, engineType: 'apparel' };
   if (productType === HEADWEAR_PRODUCT_TYPE) return { tiers: HAT_PRINT_TIERS, engineType: 'hat' };
   return null; // no chart for this productType (e.g. bags, aprons) — quote-required, not a guess
@@ -75,7 +101,7 @@ function chartFor(productType) {
  *  equals the product's value (or is null, i.e. a wildcard for that field) AND cost falls inside
  *  its min/max cost band if set. This is the resolver the DB schema's override columns were
  *  designed for but that nothing previously implemented. */
-function resolveMarkupRule(rules, { supplierId, brandId, categoryId, productType, cost }) {
+export function resolveMarkupRule(rules, { supplierId, brandId, categoryId, productType, cost }) {
   const candidates = rules.filter(
     (r) =>
       (!r.supplierId || r.supplierId === supplierId) &&
@@ -91,20 +117,44 @@ function resolveMarkupRule(rules, { supplierId, brandId, categoryId, productType
 }
 
 /** Cheapest currently-orderable wholesale offer across a product's variants — "the lowest
- *  legitimate purchasable variant," not just the numerically lowest cost regardless of stock. */
-function cheapestOrderableOffer(variants) {
+ *  legitimate purchasable variant," not just the numerically lowest cost regardless of stock.
+ *  Also carries that SAME offer's supplier weight data through, so a product's shipping weight
+ *  is always sourced from the exact supplier its price was actually computed from, never a
+ *  different/unrelated supplier record when more than one happens to exist. */
+export function cheapestOrderableOffer(variants) {
   let best = null;
   for (const v of variants) {
     for (const offer of v.supplierOffers) {
       if (!offer.isOrderable) continue;
       const cost = Number(offer.wholesaleCost);
-      if (best === null || cost < best.cost) best = { cost, currency: offer.currency, supplierId: offer.supplierProduct.supplierId };
+      if (best === null || cost < best.cost) {
+        best = {
+          cost,
+          currency: offer.currency,
+          supplierId: offer.supplierProduct.supplierId,
+          unitWeightLb: offer.supplierProduct.unitWeightLb === null ? null : Number(offer.supplierProduct.unitWeightLb),
+          weightConfidence: offer.supplierProduct.weightConfidence,
+        };
+      }
     }
   }
   return best;
 }
 
-function buildPriceTiers(chart, engineType, cheapest, markupRule) {
+/** Only ever exports a number when the winning offer's own supplier documented the unit
+ *  (`hasAuthoritativeUnitWeight()` — same gate Canada Post activation itself must pass, see
+ *  normalizeWeight.ts). An 'inferred' or missing weight exports as null, never a guess, exactly
+ *  like startingPrice/priceTiers above. */
+export function resolveShippingWeightLb(cheapest) {
+  if (!cheapest) return null;
+  const authoritative = hasAuthoritativeUnitWeight({
+    unitWeightLb: cheapest.unitWeightLb,
+    unitWeightConfidence: cheapest.weightConfidence,
+  });
+  return authoritative ? cheapest.unitWeightLb : null;
+}
+
+export function buildPriceTiers(chart, engineType, cheapest, markupRule) {
   if (!chart || !cheapest || !markupRule) return null;
   const tiers = [];
   for (const tier of chart.tiers) {
@@ -152,7 +202,12 @@ async function fetchAllPublishedProducts(prisma) {
           include: {
             supplierOffers: {
               where: { isOrderable: true },
-              select: { wholesaleCost: true, currency: true, isOrderable: true, supplierProduct: { select: { supplierId: true } } },
+              select: {
+                wholesaleCost: true,
+                currency: true,
+                isOrderable: true,
+                supplierProduct: { select: { supplierId: true, unitWeightLb: true, weightConfidence: true } },
+              },
             },
           },
         },
@@ -234,6 +289,7 @@ async function main() {
       variants: p.variants.map((v) => ({ colourName: v.colourName, size: v.size })),
       priceTiers,
       startingPrice: priceTiers ? priceTiers[0].pricePerUnit : null,
+      shippingWeightLb: resolveShippingWeightLb(cheapest),
       printRuleVersion: PRINT_RULE_VERSION,
     });
   }
@@ -291,7 +347,12 @@ async function main() {
   await prisma.$disconnect();
 }
 
-main().catch(async (err) => {
-  console.error('Export failed:', err);
-  process.exit(1);
-});
+// Guarded so this file can be imported for its named exports (e.g. stripHtml, for testing)
+// without immediately opening a real Prisma/DB connection -- only runs when invoked directly
+// (`node export-products-for-frontend.mjs`), exactly as it always has been.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch(async (err) => {
+    console.error('Export failed:', err);
+    process.exit(1);
+  });
+}

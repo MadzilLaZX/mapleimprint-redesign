@@ -34,6 +34,16 @@ One service account covers both the spreadsheet and file uploads — set it up o
    `File Links`, `Status`). Rename the tab itself to `Leads` (the default "Sheet1" won't match).
    Click **Share** and add the service account's `client_email` as an **Editor**. Copy the sheet
    ID from the URL (`.../spreadsheets/d/<ID>/edit`) → `GOOGLE_SHEET_ID`.
+5a. **Orders tab (paid-order log, same spreadsheet, no new credential needed).** In that same
+   sheet, add a second tab named exactly `Orders` with a header row matching
+   `src/lib/automation/sheets.ts`'s `ORDER_COLUMNS` (`Timestamp`, `Order Reference`,
+   `Payment Status`, `Customer Name`, `Customer Email`, `Fulfillment Method`, `Products`,
+   `Subtotal (CAD)`, `Tax (CAD)`, `Shipping (CAD)`, `Total (CAD)`). The service account already
+   has Editor access to the whole spreadsheet from step 5, so no extra sharing step is needed —
+   `appendOrderRow()` in `fulfillOrder.ts` writes one row here the moment an order is confirmed
+   PAID (best-effort; a missing tab or Sheets outage only logs a warning, never blocks the real
+   order). Deliberately does not include the shipping address or any design/artwork reference —
+   only a yes/no customization flag per line.
 6. Create a Google Drive folder (e.g. "Maple Imprint — Uploaded Artwork"). Share it with the
    service account's `client_email` as an **Editor**. Copy the folder ID from its URL
    (`drive.google.com/drive/folders/<ID>`) → `GOOGLE_DRIVE_FOLDER_ID`. Files the automation
@@ -47,8 +57,12 @@ One service account covers both the spreadsheet and file uploads — set it up o
    DNS provider). Sending will fail until the domain is verified.
 3. Create an API key under API Keys → `RESEND_API_KEY`.
 4. Set `RESEND_FROM_EMAIL` to an address on the verified domain, e.g. `quotes@mapleimprint.ca`.
-5. Set `OWNER_NOTIFICATION_EMAIL` to whichever inbox should receive new-lead alerts (defaults to
-   `info@mapleimprint.ca` if unset in code, but set it explicitly).
+5. Set `OWNER_NOTIFICATION_EMAIL` to whichever inbox should receive new-lead *and* paid-order
+   alerts. There is no code-level fallback — confirmed by reading `notify.ts` and
+   `fulfillOrder.ts` directly: when this var is unset, the owner-notification branch is simply
+   skipped (`if (!ownerEmail) return;` / `if (ownerEmail) { ... }`), silently and without error.
+   `.env.example`'s `info@mapleimprint.ca` is a documentation placeholder only, not a value the
+   app will use on its own.
 
 ## 3. Telegram (instant owner alerts)
 

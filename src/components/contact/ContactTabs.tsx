@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check } from "@phosphor-icons/react/dist/ssr";
 import { Button } from "@/components/ui/Button";
 import { FieldError, FieldLabel, TextArea, TextInput } from "@/components/ui/Field";
@@ -18,17 +18,63 @@ const TABS: { key: ContactTab; label: string }[] = [
   { key: "general", label: "General Inquiry" },
 ];
 
-export function ContactTabs({ initialTab }: { initialTab: ContactTab }) {
+/** WAI-ARIA Tabs pattern (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/), automatic activation:
+ *  arrow keys move focus AND select in one step (no separate "activate" keypress), matching the
+ *  simplest and most common real-world tabs behavior. Home/End jump to the first/last tab. Only
+ *  the active tab sits in the Tab-key sequence (roving tabindex) -- the others are reached via
+ *  arrow keys once a tab has focus, same as this pattern's reference implementation. */
+export function ContactTabs({ initialTab, initialMessage }: { initialTab: ContactTab; initialMessage?: string }) {
   const [tab, setTab] = useState<ContactTab>(initialTab);
+  const tabRefs = useRef<Record<ContactTab, HTMLButtonElement | null>>({
+    location: null,
+    quote: null,
+    general: null,
+    appointment: null,
+  });
+
+  function selectTab(index: number) {
+    const next = TABS[index];
+    setTab(next.key);
+    tabRefs.current[next.key]?.focus();
+  }
+
+  function onTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      selectTab((index + 1) % TABS.length);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      selectTab((index - 1 + TABS.length) % TABS.length);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      selectTab(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      selectTab(TABS.length - 1);
+    }
+  }
 
   return (
     <div>
-      <div className="flex flex-wrap gap-2 rounded-[28px] bg-canvas p-1.5 sm:inline-flex sm:rounded-full">
-        {TABS.map((t) => (
+      <div
+        role="tablist"
+        aria-label="Contact options"
+        className="flex flex-wrap gap-2 rounded-[28px] bg-canvas p-1.5 sm:inline-flex sm:rounded-full"
+      >
+        {TABS.map((t, i) => (
           <button
             key={t.key}
+            ref={(el) => {
+              tabRefs.current[t.key] = el;
+            }}
+            role="tab"
+            id={`contact-tab-${t.key}`}
+            aria-selected={tab === t.key}
+            aria-controls={`contact-tabpanel-${t.key}`}
+            tabIndex={tab === t.key ? 0 : -1}
             type="button"
             onClick={() => setTab(t.key)}
+            onKeyDown={(e) => onTabKeyDown(e, i)}
             className={cn(
               "whitespace-nowrap rounded-full px-4 py-2.5 text-sm font-semibold transition-colors sm:px-5",
               tab === t.key ? "bg-ink-950 text-white" : "text-ink-900/70 hover:text-ink-900",
@@ -39,27 +85,46 @@ export function ContactTabs({ initialTab }: { initialTab: ContactTab }) {
         ))}
       </div>
 
-      <div className="mt-8">
+      <div
+        role="tabpanel"
+        id={`contact-tabpanel-${tab}`}
+        aria-labelledby={`contact-tab-${tab}`}
+        tabIndex={0}
+        className="mt-8"
+      >
         {tab === "location" && <LocationPanel />}
         {tab === "quote" && <QuoteWizard />}
         {tab === "appointment" && <AppointmentPanel />}
-        {tab === "general" && <GeneralInquiryForm />}
+        {tab === "general" && <GeneralInquiryForm initialMessage={initialMessage} />}
       </div>
     </div>
   );
 }
 
-function GeneralInquiryForm() {
+/** `initialMessage` is only ever real data the customer already entered elsewhere on the site
+ *  (e.g. CheckoutClient.tsx's "Request a Shipping Quote" CTA, which pre-fills cart contents and
+ *  delivery address) -- never invented here, and always still a plain editable textarea, not a
+ *  locked/read-only field, so the customer can edit or clear it before sending. */
+function GeneralInquiryForm({ initialMessage = "" }: { initialMessage?: string }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialMessage);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Generated once per form mount, unchanged across retries of the SAME attempt -- sent to
+  // /api/contact so a double-click or a client network retry is recognized as a resubmission of
+  // this one attempt, not a new submission (formIdempotency.ts). Same pattern QuoteWizard.tsx
+  // already uses for /api/quote.
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Client-side submission lock: `submitting` already disables the button below, but this
+    // guards the handler itself too -- a form's onSubmit can still fire again from a fast
+    // double-Enter before React has re-rendered the disabled button.
+    if (submitting || done) return;
     const nextErrors: Record<string, string> = {};
     if (!name.trim()) nextErrors.name = "Your name is required.";
     if (!/^\S+@\S+\.\S+$/.test(email)) nextErrors.email = "Enter a valid email address.";
@@ -75,7 +140,7 @@ function GeneralInquiryForm() {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, message }),
+        body: JSON.stringify({ name, email, message, idempotencyKey }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Something went wrong.");
@@ -123,7 +188,7 @@ function GeneralInquiryForm() {
         </div>
       </div>
       {submitError && <FieldError>{submitError}</FieldError>}
-      <Button type="submit" className="mt-6" showArrow>
+      <Button type="submit" className="mt-6" showArrow disabled={submitting}>
         {submitting ? "Sending…" : "Send message"}
       </Button>
     </form>

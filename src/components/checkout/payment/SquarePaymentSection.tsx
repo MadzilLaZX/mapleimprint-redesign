@@ -5,6 +5,7 @@ import Script from "next/script";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import type { CheckoutCartItemInput } from "@/lib/checkout/priceCartItem";
 import { ExpressCheckoutButtons } from "@/components/checkout/payment/ExpressCheckoutButtons";
+import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
 
 const ENVIRONMENT = process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT === "production" ? "production" : "sandbox";
 const SQUARE_JS_SRC =
@@ -13,7 +14,8 @@ const SQUARE_JS_SRC =
 interface PayPayload {
   items: CheckoutCartItemInput[];
   contact: { fullName: string; email: string; phone: string };
-  shippingAddress: {
+  /** Absent for pickup -- a pickup order has no delivery address to pass through. */
+  shippingAddress?: {
     addressLine1: string;
     addressLine2?: string;
     city: string;
@@ -21,6 +23,7 @@ interface PayPayload {
     postalCode: string;
     country: string;
   };
+  fulfillmentMethod: "delivery" | "pickup";
 }
 
 export function SquarePaymentSection({
@@ -39,6 +42,11 @@ export function SquarePaymentSection({
   const [error, setError] = useState<string | null>(null);
   const cardRef = useRef<SquareCard | null>(null);
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+  // Stable for this whole checkout session -- unlike idempotencyKeyRef above, deliberately NEVER
+  // reassigned on failure/retry (see docs/payment-idempotency-design.md). This is what lets the
+  // server recognize "this is the same checkout attempt retrying" even though the Square source
+  // token and idempotencyKey are necessarily different on every retry.
+  const checkoutAttemptIdRef = useRef<string>(crypto.randomUUID());
 
   useEffect(() => {
     if (!sdkReady || payments) return;
@@ -61,7 +69,17 @@ export function SquarePaymentSection({
     let cancelled = false;
 
     payments
-      .card({ postalCode: payload.shippingAddress.postalCode })
+      // No postalCode seed here, for either fulfillment method -- found live during UAT: Square's
+      // `card({ postalCode })` option doesn't pre-fill an editable hint the customer can correct,
+      // it DISABLES the zip field and asserts that exact value is the cardholder's real billing
+      // postal code. Seeding it with the pickup location's own address (which isn't the
+      // customer's billing zip at all) left the field disabled and failing Square's own
+      // validation, blocking every pickup order's payment with no way to proceed. The same
+      // mechanism would also silently assert the wrong billing zip for a delivery customer whose
+      // billing address differs from their shipping address. Leaving this unset gives Square's own
+      // default empty, editable, required zip field -- the customer enters their real billing
+      // postal code, same as any other online checkout.
+      .card()
       .then((card) => card.attach("#square-card-container").then(() => card))
       .then((card) => {
         if (cancelled) {
@@ -79,9 +97,6 @@ export function SquarePaymentSection({
     return () => {
       cancelled = true;
     };
-    // postalCode is intentionally read once as a seed value, not tracked — re-running this on
-    // every keystroke would tear down and recreate the whole card element mid-typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payments]);
 
   useEffect(
@@ -101,7 +116,13 @@ export function SquarePaymentSection({
         const res = await fetch("/api/checkout/pay", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...payload, sourceId: token, sourceType, idempotencyKey: idempotencyKeyRef.current }),
+          body: JSON.stringify({
+            ...payload,
+            sourceId: token,
+            sourceType,
+            idempotencyKey: idempotencyKeyRef.current,
+            checkoutAttemptId: checkoutAttemptIdRef.current,
+          }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
@@ -138,13 +159,17 @@ export function SquarePaymentSection({
         familyName: familyNameParts.join(" ") || undefined,
         email: payload.contact.email,
         phone: payload.contact.phone,
-        addressLines: [payload.shippingAddress.addressLine1, payload.shippingAddress.addressLine2].filter(
-          (line): line is string => Boolean(line),
-        ),
-        city: payload.shippingAddress.city,
-        state: payload.shippingAddress.province,
-        countryCode: payload.shippingAddress.country,
-        postalCode: payload.shippingAddress.postalCode,
+        // Pickup has no customer-entered address to use for AVS -- falls back to the pickup
+        // location's own real, confirmed address rather than dropping AVS data entirely or
+        // inventing a billing address field this checkout has never collected.
+        addressLines: [
+          payload.shippingAddress?.addressLine1 ?? PICKUP_LOCATION.addressLine1,
+          payload.shippingAddress?.addressLine2 ?? PICKUP_LOCATION.addressLine2,
+        ].filter((line): line is string => Boolean(line)),
+        city: payload.shippingAddress?.city ?? PICKUP_LOCATION.city,
+        state: payload.shippingAddress?.province ?? PICKUP_LOCATION.province,
+        countryCode: payload.shippingAddress?.country ?? PICKUP_LOCATION.country,
+        postalCode: payload.shippingAddress?.postalCode ?? PICKUP_LOCATION.postalCode,
       },
     });
     if (tokenResult.status !== "OK" || !tokenResult.token) {

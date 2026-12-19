@@ -10,8 +10,8 @@ export const BUSINESS = {
   regionFull: "Ontario",
   postalCode: "K1V 8B9",
   country: "Canada",
-  phoneDisplay: "+1 (613) 981-4329",
-  phoneHref: "tel:+16139814329",
+  phoneDisplay: "+1 613-261-9152",
+  phoneHref: "tel:+16132619152",
   email: "info@mapleimprint.ca",
   hours: [
     { days: "Monday, Wednesday, Thursday", time: "11am to 7pm" },

@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/admin/orders/notifications/retry-sweep",
+      "schedule": "0 * * * *"
+    }
+  ]
+}

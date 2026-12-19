@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, PaperclipHorizontal, PencilSimple } from "@phosphor-icons/react/dist/ssr";
 import { Button } from "@/components/ui/Button";
@@ -13,72 +14,20 @@ import {
   TextInput,
 } from "@/components/ui/Field";
 import { cn } from "@/lib/cn";
-import { QUOTE_PREFILL_KEY } from "@/components/cart/CartProvider";
+import { QUOTE_PREFILL_KEY, QUOTE_CART_LINES_KEY, type QuoteCartHandoff } from "@/components/cart/CartProvider";
+import { getOrCreateClientSessionToken } from "@/lib/studio/session";
+import { projectTypeForHandoff, type ProjectType } from "@/components/contact/quoteProjectType";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
+import {
+  type QuoteData,
+  type UploadedFile,
+  initialQuoteData,
+  loadQuoteDraft,
+  saveQuoteDraft,
+  clearQuoteDraft,
+} from "@/lib/checkout/quoteDraft";
 
-type ProjectType =
-  | "apparel"
-  | "uniforms"
-  | "print"
-  | "signs"
-  | "stickers"
-  | "promo"
-  | "mixed"
-  | "unsure";
-
-type DeliveryMethod = "pickup" | "shipping";
-type ContactMethod = "email" | "phone";
-
-type UploadedFile = { fileId: string; fileName: string; webViewLink: string | null };
-
-type QuoteData = {
-  projectType: ProjectType | null;
-  productDescription: string;
-  quantity: string;
-  sizesVariants: string;
-  budgetRange: string;
-  decorationMethod: string;
-  placements: string;
-  personalization: boolean;
-  designHelp: boolean;
-  fileNotes: string;
-  fileNames: string[];
-  uploadedFiles: UploadedFile[];
-  neededBy: string;
-  eventDate: string;
-  deliveryMethod: DeliveryMethod | null;
-  postalCode: string;
-  name: string;
-  organization: string;
-  email: string;
-  phone: string;
-  preferredContact: ContactMethod | null;
-  consent: boolean;
-};
-
-const initialData: QuoteData = {
-  projectType: null,
-  productDescription: "",
-  quantity: "",
-  sizesVariants: "",
-  budgetRange: "",
-  decorationMethod: "",
-  placements: "",
-  personalization: false,
-  designHelp: false,
-  fileNotes: "",
-  fileNames: [],
-  uploadedFiles: [],
-  neededBy: "",
-  eventDate: "",
-  deliveryMethod: null,
-  postalCode: "",
-  name: "",
-  organization: "",
-  email: "",
-  phone: "",
-  preferredContact: null,
-  consent: false,
-};
+const initialData = initialQuoteData;
 
 const STEP_LABELS = [
   "Project type",
@@ -107,9 +56,32 @@ export function QuoteWizard() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [reference, setReference] = useState<string | null>(null);
+  const [unattachedDesignLines, setUnattachedDesignLines] = useState<string[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [cartLines, setCartLines] = useState<QuoteCartHandoff[]>([]);
+  // Generated once per mount, but overwritten with a resumed draft's own key below -- resuming
+  // must reuse the SAME idempotency key the draft was saved under, or a customer who refreshes
+  // mid-submit and resumes would be able to create a genuine duplicate QuoteRequest.
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  // A resumable draft found on mount, awaiting the customer's own choice -- never auto-applied,
+  // per "Allow customers to discard a saved draft" (silently resuming could also surprise someone
+  // who shares this browser/tab with another person on the same device).
+  const [draftPrompt, setDraftPrompt] = useState<ReturnType<typeof loadQuoteDraft>>(null);
+
+  useEffect(() => {
+    // A fresh "Get a quote" handoff from the cart (below) represents a deliberate action the
+    // customer just took and always wins over an old draft from a previous visit -- checked here,
+    // before the handoff effect consumes (removes) those same sessionStorage keys.
+    const hasFreshHandoff = Boolean(
+      window.sessionStorage.getItem(QUOTE_PREFILL_KEY) || window.sessionStorage.getItem(QUOTE_CART_LINES_KEY),
+    );
+    if (!hasFreshHandoff) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDraftPrompt(loadQuoteDraft());
+    }
+  }, []);
 
   useEffect(() => {
     // One-shot read from a browser-only external store (sessionStorage) on
@@ -120,7 +92,52 @@ export function QuoteWizard() {
       setData((prev) => (prev.productDescription ? prev : { ...prev, productDescription: prefill }));
       window.sessionStorage.removeItem(QUOTE_PREFILL_KEY);
     }
+    // Structured counterpart to the text prefill above — carries real designProjectId/
+    // assistanceBrief/etc. through instead of collapsing the cart into a string (see
+    // CartView.handleGetQuote). Kept separate from the text key since QuoteData.productDescription
+    // still wants a human-readable summary regardless of whether structure is also available.
+    const rawLines = window.sessionStorage.getItem(QUOTE_CART_LINES_KEY);
+    if (rawLines) {
+      try {
+        const lines: QuoteCartHandoff[] = JSON.parse(rawLines);
+        setCartLines(lines);
+        // Pre-select step 1 from the real cart/design category when it maps unambiguously --
+        // never a guess (projectTypeForHandoff returns null rather than picking one for an
+        // unmapped/empty category), and never skips step 1 -- the customer still sees and can
+        // change it there, this just saves re-stating what the site already knows.
+        const inferredType = projectTypeForHandoff(lines);
+        if (inferredType) {
+          setData((prev) => (prev.projectType ? prev : { ...prev, projectType: inferredType }));
+        }
+      } catch {
+        // Malformed/stale sessionStorage value — fail open to an empty array rather than block
+        // the wizard; the free-text prefill above still carries a human-readable summary.
+      }
+      window.sessionStorage.removeItem(QUOTE_CART_LINES_KEY);
+    }
   }, []);
+
+  // Autosaves on every real change -- skipped while an unresolved draftPrompt is showing (so it
+  // can't be clobbered with blank initialData before the customer decides), and after a
+  // successful submission (reference set) so a completed request is never offered as a "resume."
+  useEffect(() => {
+    if (draftPrompt || reference) return;
+    saveQuoteDraft({ step, data, cartLines, idempotencyKey });
+  }, [step, data, cartLines, idempotencyKey, draftPrompt, reference]);
+
+  function resumeDraft() {
+    if (!draftPrompt) return;
+    setStep(draftPrompt.step);
+    setData(draftPrompt.data);
+    setCartLines(draftPrompt.cartLines);
+    setIdempotencyKey(draftPrompt.idempotencyKey);
+    setDraftPrompt(null);
+  }
+
+  function discardDraft() {
+    clearQuoteDraft();
+    setDraftPrompt(null);
+  }
 
   function update<K extends keyof QuoteData>(key: K, value: QuoteData[K]) {
     setData((prev) => ({ ...prev, [key]: value }));
@@ -158,6 +175,11 @@ export function QuoteWizard() {
     setUploadError(null);
     setUploading(true);
     try {
+      // Establishes the shared mi-session cookie if this is the customer's first upload anywhere
+      // on the site (e.g. they landed straight on /contact?type=quote) — /api/upload now requires
+      // it, same as /api/studio/upload, so every Asset row is owner-scoped consistently regardless
+      // of entry point.
+      getOrCreateClientSessionToken();
       const uploaded: UploadedFile[] = [];
       for (const file of Array.from(files)) {
         const formData = new FormData();
@@ -173,7 +195,7 @@ export function QuoteWizard() {
         uploadedFiles: [...prev.uploadedFiles, ...uploaded],
       }));
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed. Please try again.");
+      setUploadError(friendlyErrorMessage(err, "Upload failed. Please try again."));
     } finally {
       setUploading(false);
     }
@@ -193,13 +215,15 @@ export function QuoteWizard() {
       const res = await fetch("/api/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, idempotencyKey, cartLines }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Something went wrong.");
       setReference(json.reference);
+      setUnattachedDesignLines(Array.isArray(json.unattachedDesignLines) ? json.unattachedDesignLines : []);
+      clearQuoteDraft();
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setSubmitError(friendlyErrorMessage(err, "Something went wrong. Please try again."));
     } finally {
       setSubmitting(false);
     }
@@ -216,6 +240,18 @@ export function QuoteWizard() {
           Your reference number is <span className="font-semibold text-ink-900">{reference}</span>. Our team will
           review the details and follow up by email with a scoped quote.
         </p>
+        {unattachedDesignLines.length > 0 && (
+          <div className="mt-4 rounded-2xl border border-orange/30 bg-orange/5 p-4 text-sm text-ink-900">
+            <p className="font-semibold">We couldn&apos;t attach your design for: {unattachedDesignLines.join(", ")}</p>
+            <p className="mt-1 text-ink-900/70">
+              Your request was still submitted. Please reply to our follow-up email with your design link, or{" "}
+              <Link href="/contact" className="underline underline-offset-2">
+                contact us
+              </Link>{" "}
+              so we can attach it manually.
+            </p>
+          </div>
+        )}
         <div className="mt-6 space-y-2 rounded-2xl bg-canvas p-5 text-sm text-ink-900/80">
           <p className="font-semibold text-ink-900">What happens next</p>
           <p>Reviewing → Quote sent → Proof approval → Payment → Production → Ready for pickup or shipped.</p>
@@ -228,6 +264,7 @@ export function QuoteWizard() {
             setData(initialData);
             setStep(0);
             setReference(null);
+            setUnattachedDesignLines([]);
           }}
         >
           Start another request
@@ -238,6 +275,17 @@ export function QuoteWizard() {
 
   return (
     <div className="rounded-[28px] bg-white p-6 lg:p-10">
+      {draftPrompt && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange/30 bg-orange/5 p-4 text-sm text-ink-900">
+          <p>You have an unfinished quote request. Continue where you left off?</p>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" tone="light" onClick={discardDraft}>
+              Discard
+            </Button>
+            <Button onClick={resumeDraft}>Resume</Button>
+          </div>
+        </div>
+      )}
       <ol className="flex flex-wrap gap-x-2 gap-y-2 text-xs font-medium text-muted">
         {STEP_LABELS.map((label, i) => (
           <li key={label} className="flex items-center gap-2">
@@ -549,7 +597,7 @@ export function QuoteWizard() {
             Continue
           </Button>
         ) : (
-          <Button onClick={handleSubmit} showArrow>
+          <Button onClick={handleSubmit} showArrow disabled={submitting}>
             {submitting ? "Submitting…" : "Submit request"}
           </Button>
         )}

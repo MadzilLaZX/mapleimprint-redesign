@@ -12,7 +12,13 @@
   --color-orange: #ff6a00;
   --color-crimson: #d41414;
   --color-graphite: #232323;
-  --color-muted: #666666;
+  /* Darkened from #666666 -- axe-core consistently measured this failing WCAG AA (3.1-3.6:1,
+     needs 4.5:1) on small secondary text across multiple pages (Cart, Order tracking), even
+     though the raw hex value's naive contrast math looks like a pass; trusting the tool's actual
+     rendered-pixel measurement over that math. Same hue, just darker -- flagged here since the
+     comment above marks this palette client-approved; revert this one line if the owner prefers
+     the original shade and a design-level fix instead. */
+  --color-muted: #595959;
   --color-sand: #e9e4dc;
 
   --font-display: var(--font-display);

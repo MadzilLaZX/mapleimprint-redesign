@@ -3,7 +3,8 @@ import { slugify } from "@/lib/slugify";
 import { getProductsBySubcategory } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
-import { catalogueDisplayPrice } from "@/lib/studio/pricing";
+import { resolveSubcategoryImage } from "@/lib/subcategoryImage";
+import { catalogueDisplayPrice, resolveProductPriceStatus, type ProductPriceStatus } from "@/lib/studio/pricing";
 
 export type ShopProduct = {
   id: string;
@@ -12,7 +13,16 @@ export type ShopProduct = {
   categoryName: string;
   subcategorySlug: string;
   subcategoryName: string;
-  image: string;
+  /** Real catalogue brand (e.g. "Gildan", "ATC") — null for the generic subcategory-placeholder
+   *  tile (no single SKU, so no one brand to show). Carried through specifically so a card can
+   *  show truthful, specific product identity when its photo is unavailable (a confirmed-blocked
+   *  supplier CDN, see shopQuery.ts) instead of a bare "Image coming soon" with nothing else to
+   *  distinguish one listing from another — never a substitute for the photo itself, never
+   *  invented when the catalogue doesn't have it. */
+  brandName: string | null;
+  /** Null when no real product photo and no sibling subcategory photo exists yet for this
+   *  category — an honest "no photo yet", not a link to a file that doesn't exist. */
+  image: string | null;
   /** The colour the card's image actually shows — the product page's own initial colour
    *  (ProductDetail.tsx) is computed by calling the exact same defaultColourFor() on the exact
    *  same product record, so this never needs to travel through the URL to "arrive" correctly;
@@ -27,6 +37,10 @@ export type ShopProduct = {
   startingPrice: number | null;
   /** What startingPrice buys — "unit" for most products, e.g. "case of 36" for bundle products. */
   priceUnit: string;
+  /** Why startingPrice is null, when it is — see resolveProductPriceStatus() (studio/pricing.ts)
+   *  for the full distinction between a genuine, permanent quote-required decision and a
+   *  currently-unresolved supplier-data gap. Always "priced" when startingPrice is non-null. */
+  priceStatus: ProductPriceStatus;
 };
 
 // Where real catalogue data exists (currently: T-shirts, imported from S&S — see
@@ -49,11 +63,13 @@ export const SHOP_PRODUCTS: ShopProduct[] = PRODUCT_CATEGORIES.flatMap((cat) =>
           categoryName: cat.name,
           subcategorySlug: subSlug,
           subcategoryName: sub,
-          image: hero?.url ?? `/images/products/subcategories/${cat.slug}/${subSlug}.jpg`,
+          brandName: p.brandName || null,
+          image: hero?.url ?? resolveSubcategoryImage(cat.slug, subSlug),
           defaultColour: defaultColour || null,
           href: `/products/${cat.slug}/${subSlug}/${p.slug}`,
           startingPrice: catalogueDisplayPrice(p),
           priceUnit: priceUnitLabel(p),
+          priceStatus: resolveProductPriceStatus(p),
         };
       });
     }
@@ -66,11 +82,15 @@ export const SHOP_PRODUCTS: ShopProduct[] = PRODUCT_CATEGORIES.flatMap((cat) =>
         categoryName: cat.name,
         subcategorySlug: subSlug,
         subcategoryName: sub,
-        image: `/images/products/subcategories/${cat.slug}/${subSlug}.jpg`,
+        brandName: null,
+        image: resolveSubcategoryImage(cat.slug, subSlug),
         defaultColour: null,
         href: `/products/${cat.slug}`,
         startingPrice: null,
         priceUnit: "unit",
+        // No real catalogue product exists for this subcategory yet at all -- not a quote-required
+        // decision, closer in spirit to "pending real catalogue data."
+        priceStatus: "price_pending",
       },
     ];
   }),

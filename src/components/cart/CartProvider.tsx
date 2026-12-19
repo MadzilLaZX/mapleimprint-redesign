@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { mergeCartItem } from "./mergeCartItem";
 
 export type CartItemPriceTier = { minQty: number; maxQty: number | null; pricePerUnit: number };
 
@@ -50,6 +51,10 @@ export type CartItem = {
     includeNotes: string;
     avoidNotes: string;
     uploadedFileUrl?: string;
+    /** The Asset row (src/lib/uploads/saveUpload.ts) tracking the uploaded file above — needed so
+     *  this brief's file survives a "Get a quote" handoff with a real traceable reference instead
+     *  of just a bare URL. Undefined for briefs submitted before this field existed. */
+    uploadedAssetId?: string;
   };
   previewImageUrl?: string;
 };
@@ -75,6 +80,32 @@ const STORAGE_KEY = "mi-cart";
 // handoff rather than routing state, so it survives the full navigation.
 export const QUOTE_PREFILL_KEY = "mi-quote-prefill";
 
+/** One structured line per cart item, forwarded (not discarded) when a cart needs a quote —
+ *  previously handleGetQuote collapsed the entire cart, including an already-frozen Studio design
+ *  or a Mystery/Designer's Choice brief with its uploaded file, into a single plain-text summary
+ *  string, silently losing everything structured. Field set is deliberately just "everything
+ *  already on CartItem," so every quote-eligible cart item — CUSTOM, BLANK, or MAPLE_DESIGNER —
+ *  can be represented without inventing new shapes per customizationType. */
+export type QuoteCartHandoff = {
+  cartItemId: string;
+  name: string;
+  quantity: number;
+  categorySlug: string;
+  categoryName?: string;
+  colourName?: string;
+  sizeBreakdown?: { size: string; qty: number }[];
+  customizationType?: CartItem["customizationType"];
+  designProjectId?: string;
+  designFrozenRevision?: number;
+  assistanceBrief?: CartItem["assistanceBrief"];
+  productSlug?: string;
+  subcategorySlug?: string;
+};
+
+// Structured counterpart to QUOTE_PREFILL_KEY, written alongside it (not instead of it — the
+// wizard still wants a human-readable text summary regardless of whether structure is available).
+export const QUOTE_CART_LINES_KEY = "mi-quote-cart-lines";
+
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -99,28 +130,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items, hydrated]);
 
   const addItem = useCallback((item: Omit<CartItem, "quantity">, qty = 1) => {
-    setItems((prev) => {
-      const existing = prev.find((i) => i.id === item.id);
-      if (existing) {
-        return prev.map((i) => {
-          if (i.id !== item.id) return i;
-          // Merge per-size quantities (same colour/product re-configured) rather than losing the
-          // original breakdown — sizes in common get summed, new sizes get appended.
-          const mergedSizes = item.sizeBreakdown
-            ? [...(i.sizeBreakdown ?? [])]
-            : i.sizeBreakdown;
-          if (item.sizeBreakdown && mergedSizes) {
-            for (const incoming of item.sizeBreakdown) {
-              const match = mergedSizes.find((s) => s.size === incoming.size);
-              if (match) match.qty += incoming.qty;
-              else mergedSizes.push({ ...incoming });
-            }
-          }
-          return { ...i, quantity: i.quantity + qty, sizeBreakdown: mergedSizes ?? item.sizeBreakdown };
-        });
-      }
-      return [...prev, { ...item, quantity: qty }];
-    });
+    setItems((prev) => mergeCartItem(prev, item, qty));
   }, []);
 
   const removeItem = useCallback((id: string) => {

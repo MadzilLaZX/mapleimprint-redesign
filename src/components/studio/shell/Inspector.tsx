@@ -11,6 +11,8 @@ import {
   Copy,
   Crop as CropIcon,
   Info,
+  Minus,
+  Plus,
   SpinnerGap,
   Stack,
   Target,
@@ -383,6 +385,11 @@ function PositionAlignControl({ obj, onPatch }: { obj: DesignObjectRecord; onPat
   function scaleTo(factor: number) {
     const w = obj.normalizedWidth * factor;
     const h = obj.normalizedHeight * factor;
+    // Guard against a zero/near-zero obj.normalizedWidth or normalizedHeight (e.g. an object
+    // saved before CanvasStage's Transformer gained a minimum-size floor) -- factor would be
+    // Infinity/NaN in that case, and silently no-op-ing beats writing a non-finite size back
+    // into the object's persisted state.
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return;
     onPatch({ normalizedWidth: w, normalizedHeight: h, normalizedX: (1 - w) / 2, normalizedY: (1 - h) / 2 });
   }
   const fit = () => scaleTo(Math.min(1 / obj.normalizedWidth, 1 / obj.normalizedHeight));
@@ -410,6 +417,21 @@ function PositionAlignControl({ obj, onPatch }: { obj: DesignObjectRecord; onPat
       <button type="button" onClick={fill} className={cn(btn, "mt-1.5 w-full")}>
         Fill print area
       </button>
+
+      {/* Size (keyboard-reachable resize) -- the on-canvas Transformer's drag handles are the only
+       *  way to resize freely, which is mouse/touch-only by nature. These two buttons are a real,
+       *  precise, Tab-and-Enter-operable alternative -- same ±1-step pattern already established
+       *  by RotationControl below, not a new interaction idiom to learn. 5% per click: small
+       *  enough for fine adjustment, large enough that a few presses produce a visible change. */}
+      <label className="mt-2 block text-xs font-medium text-ink-900/70">Size</label>
+      <div className="mt-1 grid grid-cols-2 gap-1.5">
+        <button type="button" aria-label="Decrease size" onClick={() => scaleTo(0.95)} className={btn}>
+          <Minus className="size-3.5" weight="bold" /> Smaller
+        </button>
+        <button type="button" aria-label="Increase size" onClick={() => scaleTo(1.05)} className={btn}>
+          <Plus className="size-3.5" weight="bold" /> Larger
+        </button>
+      </div>
     </div>
   );
 }

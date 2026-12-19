@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUUpLeft, ArrowUUpRight, Eye, SpinnerGap } from "@phosphor-icons/react/dist/ssr";
+import { ArrowLeft, ArrowUUpLeft, ArrowUUpRight, Eye, Lock, SpinnerGap, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 
 /** Section 3. PREVIEW and REVIEW are deliberately two different buttons/destinations — Preview
  *  answers "what will this look like," Review is the order-approval step. Never combine them.
@@ -16,6 +16,7 @@ export function TopBar({
   onUndo,
   onRedo,
   saveStatus,
+  isLocked,
   priceTotal,
   canPreview,
   onPreview,
@@ -30,6 +31,12 @@ export function TopBar({
   onUndo: () => void;
   onRedo: () => void;
   saveStatus: "idle" | "saving" | "saved" | "error";
+  /** True once this design has been ordered (DesignProject.status === "ordered") -- takes over
+   *  the saveStatus indicator entirely. Before this, reopening an ordered design and making any
+   *  edit (even an accidental drag) hit the server's 409 and showed "Couldn't save — retrying,"
+   *  which is actively wrong: the save is never retried (see StudioClient.tsx's saveNow), and the
+   *  real reason isn't a transient failure at all, it's that the design is finalized. */
+  isLocked: boolean;
   priceTotal: number | null;
   canPreview: boolean;
   onPreview: () => void;
@@ -53,7 +60,13 @@ export function TopBar({
         </div>
       </div>
 
-      <div className="hidden items-center gap-2 sm:flex">
+      {/* Previously hidden entirely below the sm breakpoint (~640px, i.e. every phone) -- there was
+          no way to undo/redo on mobile at all except a physical-keyboard shortcut, and a save
+          failure that exhausted its retries produced zero visible indication on mobile either.
+          Undo/Redo are now always visible (compact icon-only, same as before); the error state is
+          now always visible too, since a silently-failed autosave is a real data-loss risk --
+          "Saving…"/"Saved ✓" stay desktop-only (cosmetic, not safety-critical). */}
+      <div className="flex items-center gap-1 sm:gap-2">
         <button
           type="button"
           aria-label="Undo"
@@ -72,15 +85,26 @@ export function TopBar({
         >
           <ArrowUUpRight className="size-4" weight="bold" />
         </button>
-        <span className="w-24 text-xs text-muted">
-          {saveStatus === "saving" && (
-            <span className="flex items-center gap-1">
-              <SpinnerGap className="size-3 animate-spin" weight="bold" /> Saving…
-            </span>
-          )}
-          {saveStatus === "saved" && "Saved ✓"}
-          {saveStatus === "error" && "Couldn't save — retrying"}
-        </span>
+        {isLocked ? (
+          <span role="status" aria-live="polite" className="flex items-center gap-1 text-xs font-semibold text-ink-900/70">
+            <Lock className="size-3.5 shrink-0" weight="bold" />
+            <span className="hidden sm:inline">Ordered — design locked</span>
+          </span>
+        ) : saveStatus === "error" ? (
+          <span role="status" aria-live="polite" className="flex items-center gap-1 text-xs font-semibold text-crimson">
+            <WarningCircle className="size-3.5 shrink-0" weight="bold" />
+            <span className="hidden sm:inline">Couldn&apos;t save — retrying</span>
+          </span>
+        ) : (
+          <span role="status" aria-live="polite" className="hidden w-24 text-xs text-muted sm:inline-block">
+            {saveStatus === "saving" && (
+              <span className="flex items-center gap-1">
+                <SpinnerGap className="size-3 animate-spin" weight="bold" /> Saving…
+              </span>
+            )}
+            {saveStatus === "saved" && "Saved ✓"}
+          </span>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -89,12 +113,18 @@ export function TopBar({
         )}
         <button
           type="button"
+          aria-label="Preview"
           disabled={!canPreview}
           onClick={onPreview}
           className="flex items-center gap-1.5 rounded-full border border-ink-950/20 px-3.5 py-2 text-sm font-semibold text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Eye className="size-4" weight="bold" />
-          <span className="hidden sm:inline">Preview</span>
+          {/* aria-label on the button itself (above) carries the real accessible name on every
+              viewport -- found this round via a real, double-scan-confirmed axe violation: below
+              the sm breakpoint this text is hidden and the Eye icon has no name of its own, so
+              the button had NO accessible name at all on mobile (confirmed via the real
+              accessibility-tree snapshot: "button [disabled]", no label). */}
+          <span className="hidden sm:inline" aria-hidden="true">Preview</span>
         </button>
         <button
           type="button"

@@ -14,6 +14,11 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Dev-only QA/tooling scripts, not part of the shipped app.
     "scripts/**",
+    // Generated Playwright output (gitignored, but ESLint doesn't know that) -- its HTML
+    // reporter bundles minified vendor JS that otherwise gets linted as if it were source,
+    // producing thousands of false positives any time these exist locally after a test run.
+    "playwright-report/**",
+    "test-results/**",
   ]),
 ]);
 

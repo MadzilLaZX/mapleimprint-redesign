@@ -30,9 +30,24 @@ export async function generateMetadata({
   const { category, subcategory, product } = await params;
   const p = getProduct(category, subcategory, product);
   if (!p || p.status === "draft") return {};
+  const title = `${p.name} — ${p.brandName}`;
+  const description = p.description
+    ? p.description.replace(/\s+/g, " ").trim().slice(0, 155)
+    : `${p.name} from Maple Imprint, custom decorated.`;
+  const canonicalPath = `/products/${p.categorySlug}/${p.subcategorySlug}/${p.slug}`;
+  const primaryImage = p.images[0]?.url;
   return {
-    title: `${p.name} — ${p.brandName}`,
-    description: p.description ? p.description.slice(0, 155) : `${p.name} from Maple Imprint, custom decorated.`,
+    title,
+    description,
+    alternates: { canonical: canonicalPath },
+    openGraph: {
+      title,
+      description,
+      url: canonicalPath,
+      // Falls back to the site-wide default OG image (layout.tsx) when this product has none --
+      // never fabricates a photo, same rule as the catalogue image audit this round.
+      ...(primaryImage ? { images: [{ url: primaryImage, alt: p.name }] } : {}),
+    },
   };
 }
 

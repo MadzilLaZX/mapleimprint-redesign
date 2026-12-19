@@ -13,6 +13,13 @@
 # testing
 /coverage
 
+# Playwright (e2e) — test-run artifacts, not source; see e2e/README.md
+/test-results/
+/playwright-report/
+/e2e/screenshots/
+/blob-report/
+/playwright/.cache/
+
 # next.js
 /.next/
 /out/
@@ -37,6 +44,13 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Supabase CLI local state (e.g. cli-latest version cache) -- never a real local DB, since Docker
+# isn't available in this environment; see docs/local-test-environment-setup.md
+/supabase/.temp/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Joto import tool: local catalogue cache
+scripts/joto-import/.cache/
