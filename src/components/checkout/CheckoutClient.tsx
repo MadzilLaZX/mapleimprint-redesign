@@ -9,6 +9,7 @@ import { useCart } from "@/components/cart/CartProvider";
 import { FieldLabel, FieldError, TextInput, SelectInput } from "@/components/ui/Field";
 import { OrderSummary, type CheckoutQuote } from "@/components/checkout/OrderSummary";
 import { SquarePaymentSection } from "@/components/checkout/payment/SquarePaymentSection";
+import { CheckoutDisabledPanel } from "@/components/checkout/payment/CheckoutDisabledPanel";
 import { CANADIAN_PROVINCES } from "@/lib/checkout/provinces";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
 import {
@@ -79,7 +80,7 @@ function ProgressIndicator({ steps }: { steps: { label: string; status: StepStat
   );
 }
 
-export function CheckoutClient() {
+export function CheckoutClient({ checkoutDisabled = false }: { checkoutDisabled?: boolean } = {}) {
   const { items, clearCart } = useCart();
   const router = useRouter();
 
@@ -555,7 +556,16 @@ export function CheckoutClient() {
           <section className="rounded-[24px] bg-white p-6 transition-opacity">
             <h2 className="font-display text-sm font-semibold uppercase tracking-wide text-muted">Payment</h2>
             <AnimatePresence mode="wait">
-              {canShowPayment && quote ? (
+              {checkoutDisabled ? (
+                // Shown immediately, before the customer fills in anything further -- no reason to
+                // make them complete the whole form and click Pay just to discover this. The exact
+                // same panel SquarePaymentSection falls back to on a real payment attempt (kept in
+                // sync by both reading the one CHECKOUT_DISABLED flag) shows here proactively,
+                // using whatever cart items the quote step has already resolved.
+                <motion.div key="disabled" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="mt-4">
+                  <CheckoutDisabledPanel items={quoteItems} />
+                </motion.div>
+              ) : canShowPayment && quote ? (
                 <motion.div
                   key="ready"
                   initial={{ opacity: 0, y: 6 }}

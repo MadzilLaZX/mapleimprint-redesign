@@ -5,6 +5,8 @@ import Script from "next/script";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import type { CheckoutCartItemInput } from "@/lib/checkout/priceCartItem";
 import { ExpressCheckoutButtons } from "@/components/checkout/payment/ExpressCheckoutButtons";
+import { CheckoutDisabledPanel } from "@/components/checkout/payment/CheckoutDisabledPanel";
+import { CHECKOUT_DISABLED_MESSAGE } from "@/lib/checkout/checkoutKillSwitch";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
 
 const ENVIRONMENT = process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT === "production" ? "production" : "sandbox";
@@ -197,11 +199,15 @@ export function SquarePaymentSection({
       <div id="square-card-container" className="min-h-[90px] rounded-2xl border border-sand p-4" />
       {!cardReady && !error && <p className="mt-2 text-xs text-muted">Loading payment form…</p>}
 
-      {error && (
-        <p className="mt-3 flex items-start gap-1.5 text-sm text-crimson" role="alert" aria-live="assertive">
-          <WarningCircle className="mt-0.5 size-4 shrink-0" weight="bold" />
-          {error}
-        </p>
+      {error && error === CHECKOUT_DISABLED_MESSAGE ? (
+        <CheckoutDisabledPanel items={payload.items} />
+      ) : (
+        error && (
+          <p className="mt-3 flex items-start gap-1.5 text-sm text-crimson" role="alert" aria-live="assertive">
+            <WarningCircle className="mt-0.5 size-4 shrink-0" weight="bold" />
+            {error}
+          </p>
+        )
       )}
 
       <button

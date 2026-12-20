@@ -6,7 +6,7 @@
 // not glossed over as a live toggle.
 
 export const CHECKOUT_DISABLED_MESSAGE =
-  "Checkout is temporarily unavailable. Please try again shortly, or contact us if this persists.";
+  "Online checkout is temporarily unavailable. You can still customize your products and request a personalized quote from our team.";
 
 // Case/whitespace-tolerant on purpose: this is set by hand in Vercel's dashboard, often under
 // incident pressure -- "TRUE", "True", or a trailing space pasted in should still disable
