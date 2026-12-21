@@ -1,7 +1,22 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 
 export async function POST(request: Request) {
+  const admin = createAdminClient();
+  const rateLimit = await checkRateLimit(
+    admin,
+    `track:${getClientIp(request)}`,
+    RATE_LIMITS.REFERENCE_LOOKUP.maxCount,
+    RATE_LIMITS.REFERENCE_LOOKUP.windowSeconds,
+  );
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many lookups. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = await request.json();
@@ -23,8 +38,7 @@ export async function POST(request: Request) {
   // guesser and someone else's order.
   const escapedEmail = email.replace(/[%_]/g, (c) => `\\${c}`);
 
-  const supabaseAdmin = createAdminClient();
-  const { data: order } = await supabaseAdmin
+  const { data: order } = await admin
     .from("MapleOrder")
     .select("reference")
     .eq("reference", orderNumber)

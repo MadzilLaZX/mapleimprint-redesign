@@ -37,6 +37,29 @@ const EXTENSION_FOR: Record<DetectedFileType, string> = {
   unknown: "bin",
 };
 
+// Stored as the Storage object's REAL Content-Type -- derived from `detected` (real magic-byte
+// sniffing, already verified above), never from the browser-supplied `file.type`. A client fully
+// controls that header value independent of the bytes it actually sends; trusting it here would
+// let an uploaded SVG (allowed for production-file, and SVG is plain executable XML/script when a
+// browser navigates to it directly, unlike when used via <img>) be served with whatever
+// Content-Type the client chose, undermining the one thing standing between "this renders as an
+// image" and "this executes as a live document" for a type this codebase already agreed to allow.
+// octet-stream for SVG specifically (not image/svg+xml) means a direct navigation downloads/treats
+// it as an opaque binary rather than rendering -- every current caller already treats the asset's
+// `url` as a plain download link (`<a href target="_blank">`), never an `<img src>`, for exactly
+// this file type, so this changes no legitimate current behavior.
+const STORED_CONTENT_TYPE_FOR: Record<DetectedFileType, string> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  pdf: "application/pdf",
+  zip: "application/zip",
+  psd: "image/vnd.adobe.photoshop",
+  eps: "application/postscript",
+  ai: "application/postscript",
+  svg: "application/octet-stream",
+  unknown: "application/octet-stream",
+};
+
 export interface SaveUploadResult {
   assetId: string;
   /** Kept for internal bookkeeping/legacy reads (the Asset row still stores it) -- callers must
@@ -106,7 +129,7 @@ export async function saveUpload(opts: {
 
   const { error: uploadError } = await supabase.storage
     .from(DESIGN_UPLOADS_BUCKET)
-    .upload(storagePath, bytes, { contentType: opts.file.type || undefined, upsert: false });
+    .upload(storagePath, bytes, { contentType: STORED_CONTENT_TYPE_FOR[detected], upsert: false });
   if (uploadError) {
     console.error("[uploads] storage upload failed:", uploadError);
     return { error: "We couldn't save this file. Try again, or let Maple Imprint help prepare it.", status: 502 };

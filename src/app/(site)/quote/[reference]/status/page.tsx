@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Container } from "@/components/ui/Container";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { buildFileInventory } from "@/lib/admin/fileInventory";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 
 /**
  * `reference` is a high-entropy, non-sequential token (see generateQuoteReference.ts) — it IS the
@@ -15,6 +17,11 @@ import { buildFileInventory } from "@/lib/admin/fileInventory";
  * info and artwork). Fixed in generateQuoteReference.ts to use a random base32 suffix instead;
  * this page's code was already correct, only the generator needed to change.
  *
+ * SECURITY FIX (2026-12-22): the reference's entropy (~30 bits, 6 base32 characters) makes it
+ * hard to guess ONE specific quote, but nothing stopped a script from guessing at network speed
+ * until it hit a real one — this page had no rate limiting at all, unlike every other
+ * abuse-sensitive route in this codebase. Added below, same per-IP posture as the API routes.
+ *
  * Customer-facing, so only ever shows the customer's own uploaded originals and the composited
  * preview image — never the 300dpi production files (those are for the print shop, not the
  * customer) and never a fabricated design for a line that's genuinely design-less (Designer's
@@ -23,6 +30,21 @@ import { buildFileInventory } from "@/lib/admin/fileInventory";
 export default async function QuoteStatusPage({ params }: { params: Promise<{ reference: string }> }) {
   const { reference } = await params;
   const supabaseAdmin = createAdminClient();
+
+  const rateLimit = await checkRateLimit(
+    supabaseAdmin,
+    `quote-status:${getClientIp(await headers())}`,
+    RATE_LIMITS.REFERENCE_LOOKUP.maxCount,
+    RATE_LIMITS.REFERENCE_LOOKUP.windowSeconds,
+  );
+  if (!rateLimit.allowed) {
+    return (
+      <Container className="max-w-lg py-24 text-center">
+        <h1 className="font-display text-2xl font-semibold text-ink-900">Too many requests</h1>
+        <p className="mt-3 text-sm text-muted">Please wait a few minutes and try this link again.</p>
+      </Container>
+    );
+  }
 
   const { data: quote } = await supabaseAdmin
     .from("QuoteRequest")
