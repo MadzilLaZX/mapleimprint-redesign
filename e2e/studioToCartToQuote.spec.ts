@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { installStudioMocks } from "./studioMocks";
 import { installQuoteMocks } from "./quoteMocks";
-import { trackConsoleErrors, shot, completeQuoteWizard } from "./helpers";
+import { trackConsoleErrors, shot, completeQuoteWizard, installCheckoutQuoteMock } from "./helpers";
 
 /** Verifies a customized design actually survives Studio -> Cart -> Checkout (for a priced
  *  apparel product -- a real resolvable price means the cart's real next step is checkout, not a
@@ -11,6 +11,7 @@ import { trackConsoleErrors, shot, completeQuoteWizard } from "./helpers";
 
 test("apparel: Studio design -> real cart (correct name/qty/price) -> real checkout order summary", async ({ page }, testInfo) => {
   const errors = trackConsoleErrors(page);
+  await installCheckoutQuoteMock(page);
   await installStudioMocks(page, {
     sideType: "front",
     productSlug: "allpro-men-s-pro-lock-performance-t-shirt",

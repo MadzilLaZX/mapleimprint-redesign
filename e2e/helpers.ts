@@ -22,6 +22,43 @@ export function trackConsoleErrors(page: Page): string[] {
   return errors;
 }
 
+/** Mocks POST /api/checkout/quote with a realistic SUCCESS response -- mid-form, address not yet
+ *  complete (computeQuote.ts's "delivery selected but address not complete enough to attempt a
+ *  real quote yet -- stays fully unresolved, with no error" branch). Needed by every test that
+ *  navigates as far as the Checkout page without this codebase's own real SUPABASE_SERVICE_ROLE_KEY
+ *  configured: that route calls createAdminClient() unconditionally, which throws (by design,
+ *  fail-closed) on an empty key -- the documented local-dev default per
+ *  docs/environment-configuration.md. Without this mock, reaching Checkout in that environment
+ *  intermittently 500s (a debounced fetch that may or may not have resolved by the time the test's
+ *  own assertions run) -- a real, found gap: studioToCartToQuote.spec.ts and
+ *  studioHeadwearJourney.spec.ts both reached Checkout with no mock for this endpoint at all,
+ *  unlike checkoutOrderSummaryQuoteFailed.spec.ts, which already mocked it for its own (different)
+ *  scenario. Register before `page.goto()`, same as every other route mock in this suite. */
+export async function installCheckoutQuoteMock(page: Page): Promise<void> {
+  await page.route("**/api/checkout/quote", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        lines: [],
+        subtotalCents: 0,
+        fulfillmentMethod: "delivery",
+        shippingResolved: false,
+        shippingCents: null,
+        shippingOption: null,
+        shippingUnavailable: false,
+        shippingError: null,
+        taxCents: null,
+        taxProvisional: false,
+        taxBreakdown: [],
+        totalCents: null,
+        estimatedTotalBeforeShippingCents: null,
+        currency: "CAD",
+      }),
+    }),
+  );
+}
+
 /** Saves a named screenshot under e2e/screenshots/ (gitignored -- these are run artifacts, not
  *  source) and attaches it to the HTML report for the specific test that captured it. */
 export async function shot(page: Page, name: string, testInfo?: TestInfo): Promise<void> {

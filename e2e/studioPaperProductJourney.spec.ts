@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { installStudioMocks } from "./studioMocks";
-import { trackConsoleErrors, shot } from "./helpers";
+import { trackConsoleErrors, shot, installCheckoutQuoteMock } from "./helpers";
 
 /** Verifies Studio customization for a real, self-service-priced HOUSE product (business cards --
  *  houseProductKind "business-card") going through PaperProductConfigurator -> Studio -> cart ->
@@ -24,6 +24,7 @@ import { trackConsoleErrors, shot } from "./helpers";
 
 test("business cards (house product, real self-service pricing): configure -> Studio -> text -> real cart -> real checkout order summary", async ({ page }, testInfo) => {
   const errors = trackConsoleErrors(page);
+  await installCheckoutQuoteMock(page);
   await installStudioMocks(page, {
     sideType: "front",
     productSlug: "business-cards",

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { installStudioMocks } from "./studioMocks";
-import { trackConsoleErrors, shot } from "./helpers";
+import { trackConsoleErrors, shot, installCheckoutQuoteMock } from "./helpers";
 
 /** Verifies Studio customization for the "headwear" decoration family (caps/beanies) -- genuinely
  *  new coverage, since every prior Studio journey test in this repo exercises apparel ("tee"/
@@ -12,6 +12,7 @@ import { trackConsoleErrors, shot } from "./helpers";
 
 test("headwear: Studio design on a real cap -> text edit -> save -> real cart -> real checkout order summary", async ({ page }, testInfo) => {
   const errors = trackConsoleErrors(page);
+  await installCheckoutQuoteMock(page);
   await installStudioMocks(page, {
     sideType: "front",
     productSlug: "columbia-bora-bora-booney",
