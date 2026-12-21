@@ -48,6 +48,11 @@ yarn-error.log*
 # isn't available in this environment; see docs/local-test-environment-setup.md
 /supabase/.temp/
 
+# Manual backup output (scripts/backup/) -- real dumps land here when an owner actually runs them
+# against Production; may contain customer data, must never be committed or leave this machine
+# except to the owner's own off-site encrypted storage, per docs/backup-and-restore.md
+/backups/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
