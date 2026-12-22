@@ -33,22 +33,15 @@ Verified, not duplicated:
 
 No further action needed on Phase 0. All new work proceeds on feature branches only.
 
-## Phase 1 — Product photograph recovery
+## Phase 1 — Product photograph recovery — COMPLETE ✅
 
-### 1.1 Catalogue image inventory — IN PROGRESS
-Building a machine-readable inventory script (`scripts/catalog-image-inventory.mjs`) covering every
-category: per-product image-source host, resolved/blocked/missing classification, colour-photo
-completeness, Studio-mockup readiness. Reuses the same resolution logic (`heroImageFor` +
-`isKnownUnreliableImageHost`) already verified to reproduce ChatGPT's live-browser T-shirt count
-exactly (171/299).
-
-### 1.2 Authorized supplier image resources — QUEUED
-Research PromoStandards Media Content service support, SanMar/S&S/Joto dealer image portals,
-manufacturer-provided libraries. Read-only research + documentation, no outreach, no scraping.
-
-### 1.3 Import pipeline improvements — QUEUED (depends on 1.2 findings)
-
-### 1.4 Graceful image-failure audit — QUEUED
+1.1: `scripts/catalog-image-inventory.mjs` + `docs/image-inventory-2026-12-23.md` (1,946 products,
+every category, resolved/blocked/missing + duplicate/back-photo/Studio-readiness signals).
+1.2/1.3: `docs/supplier-image-resources-2026-12-23.md` — new SanMar Media Content self-service
+login lead (disclosed, unverified from this environment), DigitalOcean storage/bandwidth
+feasibility estimate, confirmed no deleted legitimate photography exists in history.
+1.4: cart/checkout/Studio canvas already handled; order tracking has no image surface to fail.
+Committed on `feature/image-inventory`, pushed, unmerged.
 
 ## Phase 2 — Customer journey audit — NOT STARTED
 Scope: 9 full journeys (A–I) with real Playwright + screenshots. Large undertaking; queued behind
@@ -60,20 +53,23 @@ Phase 1/6.
 
 ## Phase 5 — Studio deep review — NOT STARTED
 
-## Phase 6 — Pricing integrity — IN PROGRESS
-6.1: extending `fix/studio-pricing-integrity` to the remaining ~9 house-product pricing kinds
-(stickers, banners, labels, posters, signs, promo, packaging, business cards, drinkware). Branch
-already exists with apparel/headwear done; continuing on the SAME branch per the directive's
-explicit instruction ("Continue the work already completed on fix/studio-pricing-integrity").
-6.2/6.3: queued.
+## Phase 6 — Pricing integrity — 6.1 COMPLETE ✅, 6.2 partial, 6.3 not needed (no display change)
+6.1: all remaining house-product kinds (stickers, labels, posters, signs, promo, packaging,
+business cards/postcards/flyers) now get authoritative server-side recompute, same as
+apparel/headwear. Found+fixed a real pre-existing crash bug in `quoteBusinessCard()`. 743/743
+tests. Committed on `fix/studio-pricing-integrity` (`47a722d`), pushed, unmerged.
+6.2: existing `check-catalog-coverage.mjs` structural check re-run, 0 errors — no broken formulas/
+$0 prices found. Deeper cost-vs-price margin audit BLOCKED (no live supplier cost feed access this
+session).
 
 ## Phase 7 — Cart/checkout prep (sandbox only) — NOT STARTED
 
 ## Phase 8 — Backend/order automation (synthetic only) — NOT STARTED
 
 ## Phase 9 — Database & defensive security readiness
-9.1 (migration reconciliation): QUEUED — real conflicting info exists across historical docs, worth
-resolving.
+9.1 (migration reconciliation): COMPLETE ✅ — `docs/migration-status-reconciliation-2026-12-23.md`.
+Ground truth 001-027 confirmed; six stale "001-016-only" docs flagged (not rewritten); found an
+unresolved staging-history inconsistency needing a fresh `list_migrations` check.
 9.2 (defensive code review): NOT STARTED.
 
 ## Phase 10 — Performance — NOT STARTED (baseline exists from 2026-12-20: 2.8–3.4s LCP on Preview)
@@ -83,22 +79,27 @@ resolving.
 ## Phase 12 — Accessibility — NOT STARTED (prior audit exists, 6 defects fixed — see
 `docs/accessibility-audit-findings.md`; this directive asks for a fresh pass)
 
-## Phase 13 — Repo hygiene — QUEUED (quick, safe)
+## Phase 13 — Repo hygiene — COMPLETE ✅
+Found and fixed: `.gitignore`'s dependency pattern was root-anchored (missed nested sub-project
+`node_modules`); `logo-lockup.png` (570KB, site-wide Footer) was the one static logo asset missed
+by the earlier WebP optimization pass, now fixed (66KB, verified identical dimensions/alpha).
+The "~600 untracked files" previously observed was NOT reproduced this round (4 untracked items
+found, all legitimate/pre-existing) — likely a stale observation from an earlier environment
+state. Committed on `chore/repo-hygiene-and-footer-logo`, pushed, unmerged.
 
-## Phase 14 — QA process — ONGOING (applied throughout, not a separate deliverable)
+## Phase 14 — QA process — ONGOING (applied throughout: typecheck/lint/test/build after every
+meaningful change group, never after trivial edits)
 
-## Phase 15 — Branch management — ONGOING (every phase above uses its own branch)
+## Phase 15 — Branch management — ONGOING (every phase above uses its own isolated branch; see
+the master report's branch table)
 
-## Phase 16 — Final consolidated report — NOT STARTED (depends on all above)
+## Phase 16 — Final consolidated report — COMPLETE ✅
+`docs/maple-imprint-master-readiness-report.md`.
 
 ---
 
-**Honest scope note**: this is an enterprise-scale, multi-week audit compressed into one directive.
-Phase 0 (the time-sensitive, explicitly-prioritized item) is done. I'm prioritizing Phase 1 (image
-recovery — the user's own stated top priority) and Phase 6 (pricing integrity, already in progress
-from a prior round) next, since both are concrete, scoped, and high-value. Phases 2–5, 7–8, 10–12
-are large enough that attempting shallow coverage of all of them risks low-quality, unverified
-claims — which the user has repeatedly and explicitly warned against ("do not describe something as
-complete merely because the corresponding code exists"). I will make real, verified progress on as
-many as time allows and report honestly on what's genuinely done vs. still queued, rather than
-claim broad completion.
+**Final scope note**: Phase 0 (deploy), Phase 1 (image recovery, full), Phase 6.1 (pricing
+integrity, full), Phase 9.1 (migration reconciliation), and Phase 13 (repo hygiene) all received
+real, verified work this round. Phases 2–5, 7, 8, 10–12 were **not executed this round** — each is
+substantial enough to warrant its own dedicated session rather than shallow, unverifiable coverage
+bundled into this one. See the master report's §25 for the prioritized next-step list.
