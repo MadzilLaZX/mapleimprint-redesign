@@ -2,14 +2,15 @@
 
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const DURATION = 0.24;
 
 export function PageTransition({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
 
   const [displayed, setDisplayed] = useState(children);
   const [displayedPath, setDisplayedPath] = useState(pathname);

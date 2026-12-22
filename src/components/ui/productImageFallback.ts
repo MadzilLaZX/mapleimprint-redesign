@@ -12,16 +12,18 @@ import { isKnownUnreliableImageHost } from "@/lib/shopQuery";
  * productImageFallback.test.ts, and ProductImage.tsx's own header for how this was manually
  * verified against a real dev server instead.
  *
- * ALSO proactively skips the real image attempt for a host already CONFIRMED to reject embedded
- * requests (shopQuery.ts's `isKnownUnreliableImageHost` -- same list `sortByImageReliability`
- * uses). Added 2026-11-22: with 98% of the generated catalogue now on one of those two confirmed-
- * blocked hosts, waiting for `next/image`'s `onError` to fire (a real DNS+TLS+403 round trip) on
- * nearly every product image was pure wasted load time with a predictable outcome -- this isn't
- * skipping a *maybe*, it's not bothering to repeat a request already known to fail. Doesn't touch
- * how the request would be made if attempted, doesn't change anything for a host not on that
- * list, and the moment a host is resolved (removed from that list, or `resolveHostedImage()`
- * starts returning a real rehosted URL) it's indistinguishable from any other real photo again,
- * no code change needed here.
+ * ALSO proactively skips the real image attempt for a host with evidence of a geography-
+ * INDEPENDENT block (shopQuery.ts's `isKnownUnreliableImageHost` -- same list
+ * `sortByImageReliability` uses; see that list's own header for the full reasoning). As of
+ * 2026-12-23 that's `media.sanmarcanada.com` only -- `cdn.ssactivewear.com` was removed after
+ * discovering its "confirmed block" evidence was gathered entirely from non-Canadian testing
+ * environments, and the specific error involved (Cloudflare 1009) is documented as a country/
+ * region block, not a universal one. A real customer's browser now always attempts that host for
+ * itself; the `onError` fallback below still degrades gracefully, per-request, for whichever
+ * customers it genuinely fails for. Doesn't touch how the request is made for a host that IS on
+ * the list, and the moment a host is resolved (removed from the list, or `resolveHostedImage()`
+ * starts returning a real rehosted URL) it's indistinguishable from any other real photo again, no
+ * code change needed here.
  */
 export function shouldShowImageFallback(src: string | null | undefined, failed: boolean): boolean {
   return !src || failed || isKnownUnreliableImageHost(src);

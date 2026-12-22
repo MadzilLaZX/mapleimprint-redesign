@@ -3,39 +3,51 @@ import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/ui/Reveal";
 import { PRIMARY_CTA, SECONDARY_CTA } from "@/lib/constants";
+import { isCheckoutDisabled } from "@/lib/checkout/checkoutKillSwitch";
 
-const paths = [
-  {
-    icon: Package,
-    title: "Customize & buy",
-    description:
-      "For standard products with predictable decoration. Pick, personalize and check out in one visit.",
-    steps: [
-      "Select product, colour and size",
-      "Customize or upload your artwork",
-      "See total price and delivery estimate",
-      "Checkout as a guest, no account needed",
-    ],
-    cta: PRIMARY_CTA,
-    dark: false,
-  },
-  {
-    icon: Truck,
-    title: "Plan a bulk order",
-    description:
-      "For laser engraving, mixed garments, rush jobs and corporate packages that need a scoped quote.",
-    steps: [
-      "Describe the project and quantities",
-      "Upload files or request design help",
-      "Approve a scoped quote and digital proof",
-      "Pay and track production to delivery",
-    ],
-    cta: SECONDARY_CTA,
-    dark: true,
-  },
-];
+// Reads the SAME flag /api/checkout/pay itself checks (checkoutKillSwitch.ts) -- found 2026-12-23
+// via live re-inspection: this homepage copy unconditionally promised "check out in one visit" /
+// "Checkout as a guest" regardless of CHECKOUT_DISABLED's actual state, which currently gates the
+// real payment step. Deliberately flag-aware (not just permanently toned down) so this stays
+// accurate in both states and self-corrects the moment the owner lifts the flag, rather than
+// needing someone to remember to revert marketing copy later.
+function buildPaths() {
+  const checkoutDisabled = isCheckoutDisabled();
+  return [
+    {
+      icon: Package,
+      title: "Customize & buy",
+      description: checkoutDisabled
+        ? "For standard products with predictable decoration. Pick, personalize and get your exact total instantly."
+        : "For standard products with predictable decoration. Pick, personalize and check out in one visit.",
+      steps: [
+        "Select product, colour and size",
+        "Customize or upload your artwork",
+        "See total price and delivery estimate",
+        checkoutDisabled ? "Submit your order request -- no account needed" : "Checkout as a guest, no account needed",
+      ],
+      cta: PRIMARY_CTA,
+      dark: false,
+    },
+    {
+      icon: Truck,
+      title: "Plan a bulk order",
+      description:
+        "For laser engraving, mixed garments, rush jobs and corporate packages that need a scoped quote.",
+      steps: [
+        "Describe the project and quantities",
+        "Upload files or request design help",
+        "Approve a scoped quote and digital proof",
+        checkoutDisabled ? "Confirm and track production to delivery" : "Pay and track production to delivery",
+      ],
+      cta: SECONDARY_CTA,
+      dark: true,
+    },
+  ];
+}
 
 export function TwoPaths() {
+  const paths = buildPaths();
   return (
     <section className="bg-white py-20 md:py-28 lg:py-32">
       <Container>

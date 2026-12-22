@@ -171,13 +171,34 @@ export interface CatalogueProduct {
   };
 }
 
+// Found 2026-12-23 via a reported gallery bug ("Men's Pro-Lock Performance T-Shirt" in Carolina
+// Blue showed 6 thumbnails for only 4 unique photos): the raw generated catalogue genuinely
+// contains duplicate image rows for the exact same URL (confirmed directly -- 115024_f_fm.jpg and
+// 115024_b_fm.jpg each appear twice, verbatim, for that one product/colour; 12 products across the
+// whole catalogue have this, 176 duplicate rows total). The supplier connector's own dedupeImages()
+// (SSActivewearConnector.ts) already dedupes by colour at ingestion time, so this duplication
+// enters somewhere later in catalogue-engine's own export/merge step -- not something fixable from
+// this frontend-only repo without re-running that pipeline against live supplier data. Deduplicated
+// here instead, at the single point every CatalogueProduct is constructed, so every consumer
+// (ProductGallery's thumbnail strip, heroImageFor, Studio's asset list, Shop/homepage cards) gets a
+// clean image list automatically -- no per-consumer special-casing, and legitimate front/back/side/
+// detail views (genuinely different URLs) are completely unaffected.
+function dedupeProductImages(images: ProductImage[]): ProductImage[] {
+  const seen = new Set<string>();
+  return images.filter((img) => {
+    if (seen.has(img.url)) return false;
+    seen.add(img.url);
+    return true;
+  });
+}
+
 // Supplier-sourced images are resolved through resolveHostedImage() here, once, so every existing
 // consumer (shop grid, product pages, homepage rail) transparently gets our own hosted copy of an
 // image the moment one exists in imageManifest.json — no further changes needed anywhere else.
 // A no-op today (manifest is empty): every URL passes through unchanged.
 const SUPPLIER_PRODUCTS: CatalogueProduct[] = (rawProducts as CatalogueProduct[]).map((p) => ({
   ...p,
-  images: p.images.map((img) => ({ ...img, url: resolveHostedImage(img.url) })),
+  images: dedupeProductImages(p.images.map((img) => ({ ...img, url: resolveHostedImage(img.url) }))),
 }));
 
 // House-produced (Maple's own) products are merged in alongside the supplier-sourced catalogue —

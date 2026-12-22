@@ -5,15 +5,35 @@ import Link from "next/link";
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
 import { ProductImage } from "@/components/ui/ProductImage";
+import { isKnownUnreliableImageHost } from "@/lib/shopQuery";
+import { CompactProductCard } from "@/components/shop/CompactProductCard";
 import type { ShopProduct } from "@/lib/shopProducts";
 
 export function ProductCard({ product }: { product: ShopProduct }) {
+  // A confirmed-blocked-CDN image always renders ProductImage's fallback -- an empty image frame
+  // pretending to be a photo slot. Added 2026-12-22: the shared CompactProductCard (no image area
+  // at all, real colour/size info instead) for exactly this state -- the same component the
+  // static category pages use, so the two surfaces can never visually drift apart. The moment this
+  // product's image resolves to something reliable, this branch stops being taken automatically.
+  if (isKnownUnreliableImageHost(product.image)) {
+    return (
+      <CompactProductCard
+        href={product.href}
+        eyebrow={product.brandName ?? product.categoryName}
+        name={product.name}
+        startingPrice={product.startingPrice}
+        priceUnit={product.priceUnit}
+        priceStatus={product.priceStatus}
+        isBlankPurchasable={product.isBlankPurchasable}
+        colours={product.colours}
+        sizes={product.sizes}
+      />
+    );
+  }
+
   return (
     <div className="group flex h-full flex-col overflow-hidden rounded-2xl bg-white">
-      <Link
-        href={product.href}
-        className="relative block aspect-[4/5] w-full shrink-0 overflow-hidden bg-white"
-      >
+      <Link href={product.href} className="relative block aspect-[4/5] w-full shrink-0 overflow-hidden bg-white">
         {/* Shares its identity with the homepage Shop Preview card (same product.id) and the
             product detail page's own gallery frame, so the browser morphs this photo between
             whichever two of those three happen to be the old/new page for a given navigation. */}
@@ -31,7 +51,7 @@ export function ProductCard({ product }: { product: ShopProduct }) {
         <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">
           {product.categoryName}
         </p>
-        <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] font-display font-semibold text-ink-900">
+        <h3 className="mt-1 line-clamp-2 h-[3rem] font-display font-semibold text-ink-900">
           <Link href={product.href} className="hover:underline">
             {product.name}
           </Link>
@@ -39,7 +59,7 @@ export function ProductCard({ product }: { product: ShopProduct }) {
         <p className="mt-1 text-sm font-semibold text-ink-900">
           {product.startingPrice !== null ? (
             <>
-              From {formatUnitPrice(product.startingPrice)}
+              {product.isBlankPurchasable ? "Blank from" : "From"} {formatUnitPrice(product.startingPrice)}
               <span className="font-normal text-muted"> / {product.priceUnit}</span>
             </>
           ) : product.priceStatus === "quote_required" ? (

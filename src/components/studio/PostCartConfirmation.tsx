@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 import { Check, X } from "@phosphor-icons/react/dist/ssr";
 import { Header } from "@/components/layout/Header";
 import { LAST_SHOP_URL_KEY } from "@/components/shop/ShopUrlMemory";
@@ -25,7 +26,7 @@ export function PostCartConfirmation({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
   const [exiting, setExiting] = useState<"cart" | "shop" | null>(null);
 
   const previewImage = project.mockupImages.front ?? project.mockupImages.back ?? null;

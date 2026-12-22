@@ -26,8 +26,8 @@ test("a missing URL AND a failed flag together still correctly show the fallback
   assert.equal(shouldShowImageFallback(null, true), true);
 });
 
-test("CONFIRMED-blocked host (S&S, Cloudflare 403) shows the fallback immediately, even before onError fires", () => {
-  assert.equal(shouldShowImageFallback("https://cdn.ssactivewear.com/a.jpg", false), true);
+test("S&S (cdn.ssactivewear.com) is NO LONGER proactively skipped -- its Cloudflare 403 turned out to be a country/region block (error 1009), evidenced entirely from non-Canadian testing; a real customer's browser now gets a real attempt, with onError as the per-request fallback", () => {
+  assert.equal(shouldShowImageFallback("https://cdn.ssactivewear.com/a.jpg", false), false);
 });
 
 test("CONFIRMED-blocked host (SanMar, real embedded-request CloudFront 403 -- see shopQuery.ts) shows the fallback immediately, even before onError fires", () => {

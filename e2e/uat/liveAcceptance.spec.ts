@@ -334,6 +334,15 @@ test.describe("UAT journey — live Preview", () => {
     await page.waitForTimeout(500);
     const zipField = cardFrame.getByRole("textbox", { name: "Postal code" }).or(cardFrame.getByPlaceholder("ZIP"));
     await expect(zipField).toHaveCount(1, { timeout: 10_000 }); // this Sandbox card DOES require a postal code at all
+    // ROOT-CAUSED this round (was an intermittent Mobile-Chrome-only failure: empty string
+    // instead of "189"): toHaveCount(1) only confirms the field EXISTS in the iframe's DOM, not
+    // that Square's SDK has finished wiring it up for real input yet -- on a mobile viewport,
+    // pressSequentially could start (and have its keystrokes silently dropped) in that gap.
+    // UAT-11 above already waits on toBeEnabled() before its own fill() into this same iframe and
+    // has never shown this flake; adopting the identical wait here closes a genuine race-condition
+    // gap in THIS TEST, not a change to the real assertion below (still exactly "189", still the
+    // real Sandbox limitation) -- a test-robustness fix, not a weakened one.
+    await expect(zipField).toBeEnabled({ timeout: 10_000 });
     await zipField.pressSequentially("K1V 8B9", { delay: 50 });
     const value = await zipField.inputValue();
     console.log(`UAT-13 Sandbox-limitation canary: typed "K1V 8B9", field now contains ${JSON.stringify(value)}`);

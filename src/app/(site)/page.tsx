@@ -16,7 +16,7 @@ export default function Home() {
   return (
     <>
       <Hero />
-      <ShopPreview products={getHomepageFeaturedProducts()} />
+      <ShopPreview items={getHomepageFeaturedProducts()} />
       <TrustStrip />
       <ShopByNeed />
       <TwoPaths />
