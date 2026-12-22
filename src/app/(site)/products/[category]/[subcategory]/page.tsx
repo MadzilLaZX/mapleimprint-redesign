@@ -12,7 +12,7 @@ import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { getProductsBySubcategory, subcategorySlugify } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
-import { isKnownUnreliableImageHost, partitionByPriceStatus, sortByImageReliability } from "@/lib/shopQuery";
+import { isKnownUnreliableImageHost, partitionByPriceStatus, pickCheapestRepresentative, sortByImageReliability } from "@/lib/shopQuery";
 import { catalogueDisplayPrice, resolveProductPriceStatus } from "@/lib/studio/pricing";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
@@ -81,15 +81,20 @@ export default async function SubcategoryPage({
   // the same catalogueDisplayPrice() every card below uses, never hardcoded, and never shown unless
   // a real priced product backs it. Tracks the actual PRODUCT (not just the price number) so the
   // banner can link straight to its card via an anchor -- "directly actionable," not just a sort
-  // link to a different page (2026-12-23 follow-up).
-  const cheapestProduct = priced.reduce<(typeof priced)[number] | null>((min, p) => {
-    const price = catalogueDisplayPrice(p);
-    if (price === null) return min;
-    const minPrice = min ? catalogueDisplayPrice(min) : null;
-    return min === null || minPrice === null || price < minPrice ? p : min;
-  }, null);
-  const cheapestPrice = cheapestProduct ? catalogueDisplayPrice(cheapestProduct) : null;
+  // link to a different page (2026-12-23 follow-up). Prefers an adult/unisex product when several
+  // tie at the lowest price (pickCheapestRepresentative, shopQuery.ts) -- a general apparel
+  // collection's "cheapest" shouldn't anchor on a youth-only SKU if a same-priced adult one exists.
+  const pricedWithPrice = priced
+    .map((p) => ({ product: p, price: catalogueDisplayPrice(p) }))
+    .filter((x): x is { product: (typeof priced)[number]; price: number } => x.price !== null);
+  const cheapestEntry = pickCheapestRepresentative(pricedWithPrice, (x) => x.price, (x) => x.product.name);
+  const cheapestProduct = cheapestEntry?.product ?? null;
+  const cheapestPrice = cheapestEntry?.price ?? null;
   const cheapestPriceUnit = cheapestProduct ? priceUnitLabel(cheapestProduct) : null;
+  // Business Printing, stickers, signs etc. have no "blank, unprinted" version at all -- their
+  // price already includes printing. "Blanks from" only when genuinely true (2026-12-23, found
+  // via "Blanks from $0.35" on a business card).
+  const cheapestIsBlankPurchasable = !!cheapestProduct && !cheapestProduct.houseProductKind;
 
   // Same catalogue data /shop already sorts/filters over -- linking there instead of rebuilding
   // sort controls on this static page reuses tested functionality rather than duplicating it.
@@ -116,7 +121,7 @@ export default async function SubcategoryPage({
              *  native in-page anchor jump is plain browser behavior with nothing for a router to
              *  get involved in, and is the more correct tool for this regardless. */}
             <a href={`#${cheapestProduct.slug}`} className="group inline-flex items-center gap-1.5 font-display text-lg font-semibold text-ink-900 hover:text-orange">
-              Blanks from {formatUnitPrice(cheapestPrice)}
+              {cheapestIsBlankPurchasable ? "Blanks from" : "Prices from"} {formatUnitPrice(cheapestPrice)}
               <span className="font-normal text-muted"> / {cheapestPriceUnit}</span>
               <ArrowUpRight className="size-4 text-muted transition-colors group-hover:text-orange" weight="bold" />
             </a>
@@ -139,6 +144,16 @@ export default async function SubcategoryPage({
         ) : (
           <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
             {products.map((product, i) => {
+              // Capped, not i * 0.04 unbounded -- found directly, not assumed: this subcategory
+              // page shows every product on one page (up to 306 for some categories), and
+              // Reveal's own transition delay is ADDITIVE to its viewport-entry trigger. An
+              // uncapped per-index delay meant jumping straight to the ~145th product (the price
+              // banner's anchor link) landed the viewport there instantly, but that product's own
+              // reveal animation still had a ~5.8s delay queued (145 * 0.04) before it even started
+              // fading in -- a real, multi-second blank viewport, not a rendering glitch. Capping
+              // the stagger at the first screenful's worth of items preserves the polish for
+              // normal scrolling while eliminating unbounded delay for anything further down.
+              const revealDelay = Math.min(i, 8) * 0.04;
               // Same resolver ProductDetail.tsx uses for its initial colour — this grid links
               // straight into the product page, so its cover photo must show the same colour the
               // product page will open on (previously both independently guessed from array
@@ -155,7 +170,7 @@ export default async function SubcategoryPage({
               const hasReliableImage = !!cover?.url && !isKnownUnreliableImageHost(cover.url);
               if (!hasReliableImage) {
                 return (
-                  <Reveal key={product.slug} delay={i * 0.04}>
+                  <Reveal key={product.slug} delay={revealDelay}>
                     <CompactProductCard
                       href={productHref}
                       id={product.slug}
@@ -171,8 +186,12 @@ export default async function SubcategoryPage({
                 );
               }
               return (
-                <Reveal key={product.slug} delay={i * 0.04}>
-                  <Link id={product.slug} href={productHref} className="group flex h-full scroll-mt-28 flex-col overflow-hidden rounded-2xl bg-white">
+                <Reveal key={product.slug} delay={revealDelay}>
+                  <Link
+                  id={product.slug}
+                  href={productHref}
+                  className="group flex h-full scroll-mt-28 flex-col overflow-hidden rounded-2xl bg-white ring-0 ring-orange/50 ring-offset-4 transition-shadow duration-700 [&:target]:ring-4"
+                >
                     <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
                       <ProductImage
                         src={cover?.url ?? null}

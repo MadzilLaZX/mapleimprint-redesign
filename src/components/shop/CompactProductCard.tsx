@@ -36,7 +36,11 @@ export function CompactProductCard({ href, id, eyebrow, name, startingPrice, pri
   const sizeRange = sizes.length > 0 ? (sizes.length === 1 ? sizes[0] : `${sizes[0]}–${sizes[sizes.length - 1]}`) : null;
 
   return (
-    <Link id={id} href={href} className="group flex h-full scroll-mt-28 flex-col rounded-2xl bg-white p-5">
+    <Link
+      id={id}
+      href={href}
+      className="group flex h-full scroll-mt-28 flex-col rounded-2xl bg-white p-5 ring-0 ring-orange/50 ring-offset-4 transition-shadow duration-700 [&:target]:ring-4"
+    >
       {eyebrow && <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">{eyebrow}</p>}
       <h3 className="mt-1 line-clamp-2 h-[3rem] font-display font-semibold text-ink-900">{name}</h3>
 

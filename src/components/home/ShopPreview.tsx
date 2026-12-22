@@ -349,10 +349,11 @@ function ShopPreviewCollectionCard({
         <p className="mt-1 text-sm font-semibold text-ink-900">
           {item.startingPrice !== null ? (
             <>
-              {/* "Blank from" (not just "From") -- added 2026-12-23 so a customer can't mistake
-               *  this for a fully-customized price before ever reaching the product page, matching
-               *  the same wording the subcategory listing banner already uses. */}
-              Blank from {formatUnitPrice(item.startingPrice)}
+              {/* "Blank from" only when genuinely true (item.isBlankPurchasable) -- added
+               *  2026-12-23 after "Blank from $0.35" was found on Business Printing, which has no
+               *  unprinted version to sell at all. Plain "From $X" for a print-inclusive
+               *  category's price, matching the subcategory listing banner's own same logic. */}
+              {item.isBlankPurchasable ? "Blank from" : "From"} {formatUnitPrice(item.startingPrice)}
               <span className="font-normal text-muted"> / {item.priceUnit}</span>
             </>
           ) : (

@@ -7,13 +7,29 @@ import { isKnownUnreliableImageHost } from "./shopQuery.ts";
 // reliable-image-first ordering, accepting a collection card (never an individual placeholder)
 // wherever apparel has no genuine per-product photo yet. The curated order itself is fixed and
 // must never be reshuffled by image reliability.
+//
+// UPDATED (2026-12-23): comparing by categorySlug/subcategorySlug rather than by label/name text --
+// since S&S was removed from KNOWN_UNRELIABLE_IMAGE_HOSTS (see shopQuery.ts), the T-Shirts,
+// Hoodies, Polos and Workwear flagship products (all S&S-sourced) now correctly auto-upgrade from
+// collection cards to real product cards, each with its own product name/label text -- the
+// category/subcategory identity is the actual invariant this test cares about, not which kind of
+// card currently renders it.
 test("getHomepageFeaturedProducts: apparel leads the rail, in the owner's specified category order", () => {
   const items = getHomepageFeaturedProducts();
   assert.ok(items.length > 0, "expected at least one resolved featured item against the real catalogue");
 
-  const labels = items.map((item) => (item.kind === "collection" ? item.label : item.product.subcategoryName));
-  const expectedLeadOrder = ["T-Shirts", "Hoodies & Sweatshirts", "Polos", "Workwear & Quarter-Zips"];
-  assert.deepEqual(labels.slice(0, expectedLeadOrder.length), expectedLeadOrder);
+  const slugs = items.map((item) =>
+    item.kind === "collection" ? null : `${item.product.categorySlug}/${item.product.subcategorySlug}`,
+  );
+  const collectionLabels = items.map((item) => (item.kind === "collection" ? item.label : null));
+  const expectedLeadOrder = [
+    "custom-apparel/t-shirts",
+    "custom-apparel/hoodies-sweatshirts",
+    "custom-apparel/polos",
+    "workwear-uniforms/construction",
+  ];
+  const actualLeadOrder = items.slice(0, 4).map((item, i) => slugs[i] ?? collectionLabels[i]);
+  assert.deepEqual(actualLeadOrder, expectedLeadOrder);
 });
 
 test("getHomepageFeaturedProducts: every resolved item has a real, non-null image (never a broken/missing card)", () => {

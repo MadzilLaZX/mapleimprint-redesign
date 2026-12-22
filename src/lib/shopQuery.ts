@@ -24,60 +24,51 @@ export type ShopSearchParams = {
   page?: string;
 };
 
-/** Hosts CONFIRMED (not assumed) to reject direct/hotlinked image requests -- verified via a
- *  live, read-only request returning `HTTP 403` / Cloudflare error code 1009 from
- *  cdn.ssactivewear.com on 2026-11-17, the same supplier-side block documented in
- *  `docs/launch-checklist-final-2026-11-12.md` and `next.config.ts`'s own `images.unoptimized`
- *  comment. Used ONLY to influence /shop's default "featured" sort order (see
- *  `isKnownUnreliableImageHost` below) -- it does not skip rendering the real image, fake a
- *  substitute photo, or touch anything about how the request is actually made. The catalogue's
- *  natural import order happens to cluster this supplier's products together, which meant the
- *  entire first page of `/shop?category=custom-apparel` could be 100% S&S-sourced images with
- *  zero chance of a real photo loading -- confirmed by rendering that exact page locally and
- *  finding 24/24 first-page images on this host. Surfacing products with a likely-to-load image
- *  first means a customer sees at least some real photos before any placeholder, without ever
- *  pretending the blocked ones have loaded.
+/** Hosts this application proactively treats as unreliable -- skips the real network request
+ *  entirely (shouldShowImageFallback(), productImageFallback.ts) and sorts the product behind
+ *  ones with a likely-to-load image (sortByImageReliability() below). Kept intentionally short:
+ *  only a host with evidence that a REAL CUSTOMER'S browser, not just this testing environment,
+ *  would see the same failure belongs here.
  *
- *  IMPORTANT CORRECTION (2026-11-18) -- read before assuming a host missing from this list is
- *  actually reliable: this list was built from plain, unauthenticated, no-referrer requests
- *  (curl/direct navigation), which do NOT replicate how a real browser requests an image once
- *  it's embedded on this site (a real embedded request carries this site's own origin as
- *  Referer). Real browser evidence (2026-11-18, see next.config.ts's media.sanmarcanada.com
- *  comment) shows that host returning 403 ("Error from cloudfront") for an embedded request from
- *  this site's actual deployed domain, despite returning 200 for the exact same URL requested
- *  without a referrer -- the classic signature of referer-based hotlink protection that a plain
- *  curl check cannot detect. In other words: **absence from this list is not confirmation of
- *  real-world reliability** -- it only reflects what a no-referrer request returns. Deliberately
- *  NOT adding `media.sanmarcanada.com` here without further evidence (testing Referer variations
- *  against a supplier's CDN to pin down the exact rule would itself be probing for a bypass, not
- *  diagnosing one) -- see `docs/production-deployment-checklist.md` for the current, honest
- *  status and `catalogue-engine/OUTREACH_DRAFTS.md` for the question now posed to SanMar
- *  directly about authorized image access.
+ *  `cdn.ssactivewear.com` REMOVED (2026-12-23) -- re-investigated after the owner noticed the
+ *  original evidence (2026-11-17) already recorded "Cloudflare error code 1009" without anyone
+ *  connecting what that code specifically means. Checked Cloudflare's own documentation directly:
+ *  1009 is documented as EXCLUSIVELY "Access Denied: Country or region banned" -- not hotlinking,
+ *  not bot management, not a WAF rule. Re-confirmed live, today: this environment's outbound IP
+ *  resolves to Dhaka, Bangladesh (confirmed via ipinfo.io), and the CF-RAY header on a fresh 403
+ *  from cdn.ssactivewear.com ends in `-DAC` -- Cloudflare's own airport code for the Dhaka point of
+ *  presence that evaluated the block. Every prior "confirmed blocked" test against this host, by
+ *  any session, was run from outside North America -- none from an actual Canadian vantage point,
+ *  which is what would represent Maple Imprint's real customers. It is very plausible S&S's
+ *  Cloudflare configuration permits Canada (a wholesale supplier blocking its own home market would
+ *  be strange) while blocking a broader set of other countries. This is a genuine, disclosed
+ *  unknown, not a confirmed "safe" verdict -- but continuing to treat it as confirmed-blocked for
+ *  EVERY customer, worldwide, based on evidence that may only reflect a geography-specific block,
+ *  is the more clearly wrong of the two uncertain choices. The fix: stop pre-judging it. Let the
+ *  real customer's own browser attempt the real request every time; the existing onError fallback
+ *  (ProductImage.tsx) already degrades gracefully, per-request, for whichever customers it
+ *  genuinely fails for -- which is the correct place for this decision to be made, not a blanket
+ *  site-wide assumption baked in ahead of time.
+ *
+ *  `media.sanmarcanada.com` STAYS -- its block has a fundamentally different, geography-
+ *  INDEPENDENT signature: a direct, un-referred request returns 200, but the exact same URL
+ *  requested with `Referer: https://mapleimprint.ca/` returns 403 -- from the SAME source location
+ *  both times. A pure geographic/IP-based block cannot distinguish two requests by their Referer
+ *  header alone; only something that actually inspects the Referer can. Re-confirmed live, today:
+ *  still reproduces exactly, served by Amazon CloudFront (not Cloudflare at all -- a completely
+ *  different vendor and mechanism from S&S's block, confirmed by the response headers), with a
+ *  generic "Request blocked" CloudFront page, no country-specific error code anywhere. A real
+ *  customer's browser sends the same real Referer header SanMar's CDN is reacting to regardless of
+ *  which country that customer is in, so this one single-origin differential test is actually
+ *  sufficient evidence here -- unlike S&S, more vantage points would not change this conclusion.
  *
  *  Remove an entry once that supplier's CDN access is actually resolved -- don't leave it here
  *  "just in case." An individual image gets treated as reliable automatically, with no code
  *  change needed here, the moment `resolveHostedImage()` resolves it to a real rehosted override
  *  in `imageManifest.json` (that resolution already happens before `ShopProduct.image` is ever
  *  set -- see `shopProducts.ts`), since this function only ever sees the final, already-resolved
- *  URL.
- *
- *  `media.sanmarcanada.com` ADDED (2026-11-22) -- the "IMPORTANT CORRECTION" above was written
- *  while that evidence was still being gathered; it's since been captured directly (real DevTools
- *  Network tab, documented in next.config.ts's own hostname comment and
- *  docs/production-deployment-checklist.md): a real embedded request from this site's actual
- *  deployed domain gets 403 from CloudFront itself, not just a theoretical risk. Measured against
- *  the generated catalogue this round: 1065 products (60%) are S&S-sourced, 669 (38%) are
- *  SanMar-sourced (this also covers every ATC-branded item -- ATC is a brand SanMar distributes,
- *  not a separate host) -- together 98% of the 1769-product catalogue has no confirmed-working
- *  image host left at all. This list no longer has a genuinely "reliable" tier to promote ahead
- *  of -- see `shouldShowImageFallback()` (productImageFallback.ts), which now uses this same list
- *  to skip the doomed network request entirely rather than wait for it to fail, since for 98% of
- *  products that wait is pure wasted load time with a predictable outcome. Still NOT attempting a
- *  `referrerPolicy="no-referrer"` workaround (which the referer-based signature suggests might
- *  technically succeed) -- that would be circumventing a supplier's access control, not fixing an
- *  application bug, and was deliberately rejected on those same grounds the first time this came
- *  up. */
-const KNOWN_UNRELIABLE_IMAGE_HOSTS = ["cdn.ssactivewear.com", "media.sanmarcanada.com"];
+ *  URL. */
+const KNOWN_UNRELIABLE_IMAGE_HOSTS = ["media.sanmarcanada.com"];
 
 export function isKnownUnreliableImageHost(url: string | null): boolean {
   if (!url) return false;
@@ -96,6 +87,26 @@ export function sortByImageReliability<T>(items: T[], getImageUrl: (item: T) => 
 
 export function parseSort(value: string | undefined): ShopSort {
   return value === "price-asc" || value === "price-desc" ? value : "featured";
+}
+
+/** Keyword match for a product name that's specifically a YOUTH/kids/toddler item -- NOT a
+ *  judgment about adult gendered naming ("Men's"/"Women's" products are still adult, and pass this
+ *  check fine). Deliberately narrow and name-based, same spirit as resolveProductType()'s own
+ *  keyword matchers elsewhere in this codebase -- no separate "age group" field exists on
+ *  CatalogueProduct to check instead. */
+const YOUTH_NAME_PATTERN = /\b(youth|kids?|toddler|infant)\b/i;
+
+/** Picks the cheapest item by `getPrice`, preferring a genuinely adult/unisex product when
+ *  multiple items tie at the same lowest price -- added 2026-12-23 after a general apparel
+ *  collection's "cheapest" representative turned out to be a youth-only SKU, which isn't what a
+ *  shopper comparing general sizing/fit expects to anchor on. Falls back to the first tied item
+ *  (not a crash) if every tied option happens to be youth-specific -- never leaves the collection
+ *  unpriced just because of this preference. */
+export function pickCheapestRepresentative<T>(items: T[], getPrice: (item: T) => number, getName: (item: T) => string): T | null {
+  if (items.length === 0) return null;
+  const minPrice = Math.min(...items.map(getPrice));
+  const tied = items.filter((item) => getPrice(item) === minPrice);
+  return tied.find((item) => !YOUTH_NAME_PATTERN.test(getName(item))) ?? tied[0];
 }
 
 /** Three-way catalogue ordering: PRICED, then genuine QUOTE_REQUIRED (a permanent business/

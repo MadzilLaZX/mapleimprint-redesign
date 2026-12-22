@@ -1,5 +1,5 @@
 import { SHOP_PRODUCTS, type ShopProduct } from "@/lib/shopProducts";
-import { isKnownUnreliableImageHost } from "@/lib/shopQuery";
+import { isKnownUnreliableImageHost, pickCheapestRepresentative } from "@/lib/shopQuery";
 import { resolveSubcategoryImage } from "@/lib/subcategoryImage";
 
 export type HomepageCollectionCard = {
@@ -12,6 +12,10 @@ export type HomepageCollectionCard = {
    *  Null means "show the Explore Collection CTA with no price claim," never a guess. */
   startingPrice: number | null;
   priceUnit: string | null;
+  /** Whether startingPrice represents a genuine BLANK product price -- see ShopProduct's own
+   *  field of the same name. Callers must show "Blank from $X" only when this is true; otherwise
+   *  plain "From $X" (e.g. Business Printing, where the price already includes printing). */
+  isBlankPurchasable: boolean;
 };
 
 export type HomepageFeaturedItem = { kind: "product"; product: ShopProduct } | HomepageCollectionCard;
@@ -51,12 +55,15 @@ type CuratedSlot =
  *  (see resolveSubcategoryImage) -- never a fabricated image, never a different product
  *  masquerading as this one.
  *
- *  Every apparel/workwear/hats-accessories slot below currently resolves to a collection card: a
- *  live, direct catalogue check (2026-12-22) found zero products in any of those categories with a
- *  genuinely unique, reliable per-garment photo -- every supplier-sourced image is on one of the
- *  two confirmed-blocked CDN hosts (see shopQuery.ts's KNOWN_UNRELIABLE_IMAGE_HOSTS), and the
- *  handful of "reliable" exceptions turned out to be the same generic subcategory stock photo
- *  reused across multiple unrelated SKUs, not real per-product photography worth a product card. */
+ *  UPDATE (2026-12-23): `cdn.ssactivewear.com` (S&S) was removed from
+ *  shopQuery.ts's KNOWN_UNRELIABLE_IMAGE_HOSTS -- its "confirmed block" evidence turned out to be
+ *  a Cloudflare country/region-ban signature (error 1009), gathered entirely from non-Canadian
+ *  testing environments, not something that necessarily affects a real Canadian customer. Any slot
+ *  below whose flagshipProductId happens to be S&S-sourced will now auto-upgrade to a real product
+ *  card the moment this file runs, with no further change needed here -- that's the whole point of
+ *  flagshipProductId existing. Slots whose flagship is SanMar-sourced (still a confirmed,
+ *  geography-independent referer block) remain collection cards until that one is actually
+ *  resolved with the supplier. */
 const CURATED_SLOTS: CuratedSlot[] = [
   {
     kind: "collection",
@@ -124,7 +131,7 @@ function resolveCollectionCard(slot: Extract<CuratedSlot, { kind: "collection" }
     (p) => p.categorySlug === slot.categorySlug && (scope === "category" || p.subcategorySlug === slot.subcategorySlug),
   );
   const priced = siblings.filter((p): p is ShopProduct & { startingPrice: number } => p.priceStatus === "priced" && p.startingPrice !== null);
-  const cheapest = priced.length > 0 ? priced.reduce((min, p) => (p.startingPrice < min.startingPrice ? p : min)) : null;
+  const cheapest = pickCheapestRepresentative(priced, (p) => p.startingPrice, (p) => p.name);
 
   return {
     kind: "collection",
@@ -133,6 +140,7 @@ function resolveCollectionCard(slot: Extract<CuratedSlot, { kind: "collection" }
     image,
     startingPrice: cheapest?.startingPrice ?? null,
     priceUnit: cheapest?.priceUnit ?? null,
+    isBlankPurchasable: cheapest?.isBlankPurchasable ?? false,
   };
 }
 
