@@ -1,7 +1,8 @@
 "use client";
 
-import { motion, useReducedMotion, type Variants } from "framer-motion";
+import { motion, type Variants } from "framer-motion";
 import { cn } from "@/lib/cn";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 
 export function Reveal({
   children,
@@ -16,7 +17,7 @@ export function Reveal({
   y?: number;
   once?: boolean;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
 
   return (
     <motion.div
@@ -40,7 +41,7 @@ export function RevealGroup({
   className?: string;
   stagger?: number;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
   const container: Variants = {
     hidden: {},
     show: {
@@ -70,7 +71,7 @@ export function RevealItem({
   className?: string;
   y?: number;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
   const item: Variants = {
     hidden: reduce ? {} : { opacity: 0, y },
     show: { opacity: 1, y: 0, transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] } },

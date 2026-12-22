@@ -168,7 +168,19 @@ function MockupImageLayer({ url }: { url: string | null }) {
   if (!url) return null;
 
   return (
-    <div className="absolute inset-0">
+    // z-10 only once `status === "failed"` -- the Konva <Stage> below is a sibling absolutely
+    // positioned over this whole area (so artwork stays draggable/interactive everywhere) with no
+    // z-index of its own, so it painted on top purely by DOM order -- confirmed directly via a
+    // real Playwright click: the Retry button was genuinely visible yet completely unclickable,
+    // Konva's canvas silently ate the pointer event first. Deliberately NOT raised any higher
+    // than this: on a mobile viewport the Studio shell's own tool dock (ToolRail/SecondaryPanel,
+    // z-20) is SUPPOSED to cover the lower portion of the canvas while a tool panel is genuinely
+    // open (the same bottom-sheet-over-content pattern as any mobile drawer) -- a customer closes
+    // the panel to reach Retry underneath, exactly like reaching anything else behind an open
+    // bottom sheet; that's correct, not a bug, and this fix must not fight it. Only raised during
+    // the failed state specifically, never unconditionally, so the Stage/artwork interaction
+    // underneath is never fought over while the photo itself is loading or showing.
+    <div className={cn("absolute inset-0", status === "failed" && "z-10")}>
       {/* eslint-disable-next-line @next/next/no-img-element -- deliberately a plain <img>, not
           next/image: this needs zero crossOrigin/optimization behavior, just the most reliable
           possible load of an already-approved supplier/product photo. See this component's own
@@ -1362,7 +1374,11 @@ export function CanvasStage({
           onTouchMove={handleStageTouchMove}
           onTouchEnd={handleStageTouchEnd}
           onTouchCancel={handleStageTouchEnd}
-          className="absolute inset-0 overflow-hidden rounded-3xl"
+          // z-0: an explicit baseline so MockupImageLayer's conditional z-10 (shown only once its
+          // photo fails, to make its Retry button actually clickable -- see that component's own
+          // comment) reliably wins the stacking comparison, rather than relying on implicit
+          // DOM-order stacking that happened to put this canvas on top.
+          className="absolute inset-0 z-0 overflow-hidden rounded-3xl"
         >
           <Layer>
             {preparedLayers.map(({ layer, box, groupCenterX, groupCenterY, rotationDeg, shouldClip, interactive, renderObjects }) => {

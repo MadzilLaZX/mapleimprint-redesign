@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { ImageBroken } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/cn";
@@ -30,6 +30,13 @@ export interface ProductImageProps {
    *  placeholder, without ever substituting for the actual photo. Never rendered once a real
    *  image is showing. Ignored when `showLabel` is false (same small-thumbnail reasoning). */
   fallbackSubtitle?: string | null;
+  /** Called once, the moment this component decides to render the fallback state for any reason
+   *  (missing src, known-unreliable host, or a genuine runtime load failure) -- lets a caller that
+   *  has a richer fallback than this component's own icon (e.g. the homepage's "morph into the
+   *  category's collection card" behavior, ShopPreview.tsx) react to the failure instead of
+   *  duplicating shouldShowImageFallback()'s own decision logic. Never called more than once per
+   *  mount; irrelevant (and never called) once a real image is showing. */
+  onFail?: () => void;
 }
 
 /**
@@ -69,15 +76,25 @@ export function ProductImage({
   iconClassName = "size-8",
   showLabel = true,
   fallbackSubtitle,
+  onFail,
 }: ProductImageProps) {
   const [failed, setFailed] = useState(false);
+  const showFallback = shouldShowImageFallback(src, failed) || !src;
+
+  // Fires onFail exactly once, the render after the fallback decision first becomes true --
+  // never during render itself (that would be a side effect inside render, which can double-fire
+  // under React Strict Mode/concurrent rendering and surprise a caller expecting "once").
+  useEffect(() => {
+    if (showFallback) onFail?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showFallback]);
 
   // The `|| !src` repeats part of shouldShowImageFallback()'s own condition -- deliberately, so
   // TypeScript can narrow `src` to a definite `string` below without a non-null assertion. The
   // shared function is still the single source of truth for the actual decision (and what's
   // under test); this is just satisfying the type checker for the one branch where `src` must be
   // real.
-  if (shouldShowImageFallback(src, failed) || !src) {
+  if (showFallback) {
     return (
       <div className={cn("flex h-full w-full flex-col items-center justify-center gap-2 bg-canvas text-muted", fallbackClassName)}>
         <ImageBroken className={iconClassName} weight="light" />

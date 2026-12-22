@@ -1,14 +1,15 @@
 "use client";
 
 import Image from "next/image";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
 import { CheckCircle } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { PRIMARY_CTA, SECONDARY_CTA } from "@/lib/constants";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 
 export function Hero() {
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
 
   return (
     <section className="relative overflow-hidden bg-ink-950 pt-16 pb-20 text-white lg:pt-24 lg:pb-28">

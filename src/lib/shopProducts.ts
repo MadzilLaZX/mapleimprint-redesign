@@ -41,6 +41,21 @@ export type ShopProduct = {
    *  for the full distinction between a genuine, permanent quote-required decision and a
    *  currently-unresolved supplier-data gap. Always "priced" when startingPrice is non-null. */
   priceStatus: ProductPriceStatus;
+  /** Real catalogue colour/size names -- empty arrays for the generic subcategory-placeholder tile
+   *  (no single SKU). Added 2026-12-22 so a card whose photo is unavailable can show genuinely
+   *  useful product info (colour count/swatches, size range) instead of empty space, the same
+   *  info the static category pages already show -- see CompactProductCard.tsx. */
+  colours: string[];
+  sizes: string[];
+  /** True when startingPrice is a genuine BLANK garment/product price (catalogueDisplayPrice()
+   *  subtracted a real print-cost-chart first-location charge -- see blankUnitPrice(),
+   *  studio/pricing.ts). False for any `houseProductKind` product (business cards, stickers,
+   *  mugs, promo items, signs, packaging, ...) -- these have no "blank, unprinted" version to
+   *  sell at all; their startingPrice already IS the complete, purchasable price. Added
+   *  2026-12-23 after "Blank from $0.35" was found on Business Printing, which is inherently
+   *  print-only -- callers must use this to decide "Blank from $X" vs plain "From $X" wording,
+   *  never assume every collection is blank-purchasable. */
+  isBlankPurchasable: boolean;
 };
 
 // Where real catalogue data exists (currently: T-shirts, imported from S&S — see
@@ -70,6 +85,9 @@ export const SHOP_PRODUCTS: ShopProduct[] = PRODUCT_CATEGORIES.flatMap((cat) =>
           startingPrice: catalogueDisplayPrice(p),
           priceUnit: priceUnitLabel(p),
           priceStatus: resolveProductPriceStatus(p),
+          colours: p.colours,
+          sizes: p.sizes,
+          isBlankPurchasable: !p.houseProductKind,
         };
       });
     }
@@ -91,6 +109,9 @@ export const SHOP_PRODUCTS: ShopProduct[] = PRODUCT_CATEGORIES.flatMap((cat) =>
         // No real catalogue product exists for this subcategory yet at all -- not a quote-required
         // decision, closer in spirit to "pending real catalogue data."
         priceStatus: "price_pending",
+        colours: [],
+        sizes: [],
+        isBlankPurchasable: false,
       },
     ];
   }),

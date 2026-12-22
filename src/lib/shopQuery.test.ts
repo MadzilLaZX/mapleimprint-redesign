@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sortProducts, isKnownUnreliableImageHost, sortByImageReliability, partitionByPriceStatus, searchProducts, buildShopUrl } from "./shopQuery.ts";
+import { sortProducts, isKnownUnreliableImageHost, sortByImageReliability, partitionByPriceStatus, pickCheapestRepresentative, searchProducts, buildShopUrl } from "./shopQuery.ts";
 import type { ShopProduct } from "./shopProducts.ts";
 import type { ProductPriceStatus } from "./studio/pricing.ts";
 
@@ -34,6 +34,9 @@ function fixtureProduct(overrides: Partial<ShopProduct> = {}): ShopProduct {
     startingPrice: 10,
     priceUnit: "unit",
     priceStatus: defaultStatus,
+    colours: [],
+    sizes: [],
+    isBlankPurchasable: true,
     ...overrides,
   };
 }
@@ -61,8 +64,12 @@ test("INVESTIGATION (2026-11-18): ATC Group apparel is SanMar-sourced, not S&S -
   }
 });
 
-test("isKnownUnreliableImageHost: true for both confirmed-blocked CDN hosts (S&S, SanMar/ATC), false for local/null/other hosts", () => {
-  assert.equal(isKnownUnreliableImageHost("https://cdn.ssactivewear.com/Images/Color/102738_f_fm.jpg"), true);
+test("isKnownUnreliableImageHost: true for SanMar/ATC (geography-independent referer block), false for S&S and other hosts", () => {
+  // S&S REMOVED from the list 2026-12-23 -- its "confirmed block" evidence (Cloudflare error 1009)
+  // turned out to be a country/region-ban signature, gathered entirely from non-Canadian testing
+  // environments (see shopQuery.ts's own KNOWN_UNRELIABLE_IMAGE_HOSTS header for the full
+  // investigation). A real customer's browser now always gets to attempt this host for itself.
+  assert.equal(isKnownUnreliableImageHost("https://cdn.ssactivewear.com/Images/Color/102738_f_fm.jpg"), false);
   assert.equal(isKnownUnreliableImageHost("https://media.sanmarcanada.com/catalog/product/1/0/108085_black.jpg"), true);
   assert.equal(isKnownUnreliableImageHost("/images/subcategory/t-shirts.jpg"), false);
   assert.equal(isKnownUnreliableImageHost("https://example-other-supplier.test/a.jpg"), false);
@@ -71,7 +78,7 @@ test("isKnownUnreliableImageHost: true for both confirmed-blocked CDN hosts (S&S
 
 test("REGRESSION: 'featured' sort surfaces products with a reliable image before known-unreliable ones, without reordering within either group", () => {
   const reliable1 = fixtureProduct({ id: "reliable-1", image: "https://example-other-supplier.test/a.jpg" });
-  const unreliable1 = fixtureProduct({ id: "unreliable-1", image: "https://cdn.ssactivewear.com/a.jpg" });
+  const unreliable1 = fixtureProduct({ id: "unreliable-1", image: "https://media.sanmarcanada.com/a.jpg" });
   const unreliable2 = fixtureProduct({ id: "unreliable-2", image: "https://media.sanmarcanada.com/b.jpg" });
   const reliable2 = fixtureProduct({ id: "reliable-2", image: "https://example-other-supplier.test/b.jpg" });
   const noImage = fixtureProduct({ id: "no-image", image: null });
@@ -88,7 +95,7 @@ test("REGRESSION: 'featured' sort surfaces products with a reliable image before
 });
 
 test("REGRESSION: price-asc/price-desc sorts are NOT affected by image reliability -- an explicit price sort stays exactly price order", () => {
-  const cheapButUnreliable = fixtureProduct({ id: "cheap-unreliable", image: "https://cdn.ssactivewear.com/a.jpg", startingPrice: 5 });
+  const cheapButUnreliable = fixtureProduct({ id: "cheap-unreliable", image: "https://media.sanmarcanada.com/a.jpg", startingPrice: 5 });
   const expensiveButReliable = fixtureProduct({ id: "expensive-reliable", image: "https://example-other-supplier.test/a.jpg", startingPrice: 50 });
 
   const ascending = sortProducts([expensiveButReliable, cheapButUnreliable], "price-asc");
@@ -100,7 +107,7 @@ test("REGRESSION: price-asc/price-desc sorts are NOT affected by image reliabili
 
 test("quote-required (unpriced) products still always come after every priced product, regardless of image reliability", () => {
   const quoteRequired = fixtureProduct({ id: "quote-required", startingPrice: null, image: "https://example-other-supplier.test/a.jpg" });
-  const pricedButUnreliableImage = fixtureProduct({ id: "priced-unreliable", startingPrice: 10, image: "https://cdn.ssactivewear.com/a.jpg" });
+  const pricedButUnreliableImage = fixtureProduct({ id: "priced-unreliable", startingPrice: 10, image: "https://media.sanmarcanada.com/a.jpg" });
 
   const result = sortProducts([quoteRequired, pricedButUnreliableImage], "featured");
   assert.deepEqual(result.map((p) => p.id), ["priced-unreliable", "quote-required"]);
@@ -135,7 +142,7 @@ test("sortProducts: THE SUPPLIER-PRICING-RECOVERY ORDERING FIX -- priced, then g
 
 test("sortByImageReliability: works over any shape via its getImageUrl accessor, not just ShopProduct -- used by the static /products/[category]/[subcategory] pages, which have a different item shape (CatalogueProduct)", () => {
   const items = [
-    { id: "unreliable", coverUrl: "https://cdn.ssactivewear.com/a.jpg" },
+    { id: "unreliable", coverUrl: "https://media.sanmarcanada.com/a.jpg" },
     { id: "reliable", coverUrl: "https://example-other-supplier.test/a.jpg" },
     { id: "no-cover", coverUrl: null },
   ];
@@ -144,8 +151,38 @@ test("sortByImageReliability: works over any shape via its getImageUrl accessor,
 });
 
 test("sortByImageReliability: does not mutate the input array", () => {
-  const items = [{ id: "a", img: "https://cdn.ssactivewear.com/a.jpg" }, { id: "b", img: null }];
+  const items = [{ id: "a", img: "https://media.sanmarcanada.com/a.jpg" }, { id: "b", img: null }];
   const original = [...items];
   sortByImageReliability(items, (x) => x.img);
   assert.deepEqual(items, original);
+});
+
+test("pickCheapestRepresentative: excludes a youth/infant item UP FRONT, not just as a tiebreaker -- found via a real 'Infant Fleece Bodysuit' being the single cheapest reliable-photo Hoodie with nothing tied against it", () => {
+  const items = [
+    { name: "Infant Fleece Bodysuit", price: 17.99 },
+    { name: "Unisex Crewneck Fleece", price: 19.99 },
+    { name: "Toddler Pullover Fleece Hoodie", price: 25.99 },
+  ];
+  const result = pickCheapestRepresentative(items, (x) => x.price, (x) => x.name);
+  assert.equal(result?.name, "Unisex Crewneck Fleece");
+});
+
+test("pickCheapestRepresentative: still picks the plain cheapest when multiple adult items tie", () => {
+  const items = [
+    { name: "Men's Polo", price: 11.99 },
+    { name: "Women's Polo", price: 11.99 },
+    { name: "Youth Polo", price: 9.99 },
+  ];
+  const result = pickCheapestRepresentative(items, (x) => x.price, (x) => x.name);
+  assert.equal(result?.price, 11.99);
+});
+
+test("pickCheapestRepresentative: falls back to the youth-only pool if literally nothing adult exists, rather than returning null", () => {
+  const items = [{ name: "Toddler Tee", price: 5.99 }];
+  const result = pickCheapestRepresentative(items, (x) => x.price, (x) => x.name);
+  assert.equal(result?.name, "Toddler Tee");
+});
+
+test("pickCheapestRepresentative: null for an empty list", () => {
+  assert.equal(pickCheapestRepresentative([], (x) => x, (x) => String(x)), null);
 });

@@ -7,12 +7,15 @@ import { Section } from "@/components/ui/Section";
 import { Reveal } from "@/components/ui/Reveal";
 import { ProductImage } from "@/components/ui/ProductImage";
 import { FinalCTA } from "@/components/home/FinalCTA";
+import { CompactProductCard } from "@/components/shop/CompactProductCard";
 import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { getProductsBySubcategory, subcategorySlugify } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
-import { partitionByPriceStatus, sortByImageReliability } from "@/lib/shopQuery";
+import { isKnownUnreliableImageHost, partitionByPriceStatus, pickCheapestRepresentative, sortByImageReliability } from "@/lib/shopQuery";
 import { catalogueDisplayPrice, resolveProductPriceStatus } from "@/lib/studio/pricing";
+import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
+import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 
 function findSubcategory(categorySlug: string, subcategorySlug: string) {
   const cat = PRODUCT_CATEGORIES.find((c) => c.slug === categorySlug);
@@ -72,6 +75,31 @@ export default async function SubcategoryPage({
   const sortedPriced = sortByImageReliability(priced, (p) => resolveCover(p)?.url ?? null);
   const products = [...sortedPriced, ...quoteRequired, ...pricePending];
 
+  // The cheapest genuinely-purchasable blank product in this subcategory, surfaced right under the
+  // title -- added 2026-12-22 after the owner found a real $3.99 blank tee that customers would
+  // otherwise have had to scroll to position ~145 to discover on its own card. Computed fresh from
+  // the same catalogueDisplayPrice() every card below uses, never hardcoded, and never shown unless
+  // a real priced product backs it. Tracks the actual PRODUCT (not just the price number) so the
+  // banner can link straight to its card via an anchor -- "directly actionable," not just a sort
+  // link to a different page (2026-12-23 follow-up). Prefers an adult/unisex product when several
+  // tie at the lowest price (pickCheapestRepresentative, shopQuery.ts) -- a general apparel
+  // collection's "cheapest" shouldn't anchor on a youth-only SKU if a same-priced adult one exists.
+  const pricedWithPrice = priced
+    .map((p) => ({ product: p, price: catalogueDisplayPrice(p) }))
+    .filter((x): x is { product: (typeof priced)[number]; price: number } => x.price !== null);
+  const cheapestEntry = pickCheapestRepresentative(pricedWithPrice, (x) => x.price, (x) => x.product.name);
+  const cheapestProduct = cheapestEntry?.product ?? null;
+  const cheapestPrice = cheapestEntry?.price ?? null;
+  const cheapestPriceUnit = cheapestProduct ? priceUnitLabel(cheapestProduct) : null;
+  // Business Printing, stickers, signs etc. have no "blank, unprinted" version at all -- their
+  // price already includes printing. "Blanks from" only when genuinely true (2026-12-23, found
+  // via "Blanks from $0.35" on a business card).
+  const cheapestIsBlankPurchasable = !!cheapestProduct && !cheapestProduct.houseProductKind;
+
+  // Same catalogue data /shop already sorts/filters over -- linking there instead of rebuilding
+  // sort controls on this static page reuses tested functionality rather than duplicating it.
+  const sortByPriceHref = `/shop?category=${category}&subcategory=${subcategory}&sort=price-asc`;
+
   return (
     <>
       <PageHeader
@@ -84,6 +112,27 @@ export default async function SubcategoryPage({
         }
       />
 
+      {cheapestPrice !== null && cheapestProduct && (
+        <div className="border-y border-line bg-white">
+          <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-3 px-6 py-4 sm:flex-row sm:items-center lg:px-8">
+            {/* A plain <a>, not next/link -- found directly, not assumed: next/link's hash-click
+             *  handling for a same-page anchor was landing far past the real target (confirmed via
+             *  Playwright, scrollY off by thousands of px from the element's actual position). A
+             *  native in-page anchor jump is plain browser behavior with nothing for a router to
+             *  get involved in, and is the more correct tool for this regardless. */}
+            <a href={`#${cheapestProduct.slug}`} className="group inline-flex items-center gap-1.5 font-display text-lg font-semibold text-ink-900 hover:text-orange">
+              {cheapestIsBlankPurchasable ? "Blanks from" : "Prices from"} {formatUnitPrice(cheapestPrice)}
+              <span className="font-normal text-muted"> / {cheapestPriceUnit}</span>
+              <ArrowUpRight className="size-4 text-muted transition-colors group-hover:text-orange" weight="bold" />
+            </a>
+            <Link href={sortByPriceHref} className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 hover:text-orange">
+              Sort by price & filter
+              <ArrowUpRight className="size-3.5" weight="bold" />
+            </Link>
+          </div>
+        </div>
+      )}
+
       <Section tone="canvas">
         {products.length === 0 ? (
           <Reveal className="rounded-2xl bg-white p-10 text-center">
@@ -95,6 +144,16 @@ export default async function SubcategoryPage({
         ) : (
           <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
             {products.map((product, i) => {
+              // Capped, not i * 0.04 unbounded -- found directly, not assumed: this subcategory
+              // page shows every product on one page (up to 306 for some categories), and
+              // Reveal's own transition delay is ADDITIVE to its viewport-entry trigger. An
+              // uncapped per-index delay meant jumping straight to the ~145th product (the price
+              // banner's anchor link) landed the viewport there instantly, but that product's own
+              // reveal animation still had a ~5.8s delay queued (145 * 0.04) before it even started
+              // fading in -- a real, multi-second blank viewport, not a rendering glitch. Capping
+              // the stagger at the first screenful's worth of items preserves the polish for
+              // normal scrolling while eliminating unbounded delay for anything further down.
+              const revealDelay = Math.min(i, 8) * 0.04;
               // Same resolver ProductDetail.tsx uses for its initial colour — this grid links
               // straight into the product page, so its cover photo must show the same colour the
               // product page will open on (previously both independently guessed from array
@@ -102,12 +161,38 @@ export default async function SubcategoryPage({
               // sort above used, so order and displayed image can never disagree.
               const cover = resolveCover(product);
               const displayPrice = catalogueDisplayPrice(product);
+              const productHref = `/products/${category}/${subcategory}/${product.slug}`;
+              // A product whose cover is on a confirmed-blocked supplier CDN will always render
+              // ProductImage's fallback -- an empty image frame pretending to be a photo slot.
+              // Uses the SAME CompactProductCard /shop uses for exactly this state, so the two
+              // surfaces can never visually drift apart (Phase 3, 2026-12-22). Every product,
+              // price and link is unchanged -- only how this specific state is presented.
+              const hasReliableImage = !!cover?.url && !isKnownUnreliableImageHost(cover.url);
+              if (!hasReliableImage) {
+                return (
+                  <Reveal key={product.slug} delay={revealDelay}>
+                    <CompactProductCard
+                      href={productHref}
+                      id={product.slug}
+                      eyebrow={product.brandName}
+                      name={product.name}
+                      startingPrice={displayPrice}
+                      priceUnit={priceUnitLabel(product)}
+                      priceStatus={resolveProductPriceStatus(product)}
+                      isBlankPurchasable={!product.houseProductKind}
+                      colours={product.colours}
+                      sizes={product.sizes}
+                    />
+                  </Reveal>
+                );
+              }
               return (
-                <Reveal key={product.slug} delay={i * 0.04}>
+                <Reveal key={product.slug} delay={revealDelay}>
                   <Link
-                    href={`/products/${category}/${subcategory}/${product.slug}`}
-                    className="group flex h-full flex-col overflow-hidden rounded-2xl bg-white"
-                  >
+                  id={product.slug}
+                  href={productHref}
+                  className="group flex h-full scroll-mt-28 flex-col overflow-hidden rounded-2xl bg-white ring-0 ring-orange/50 ring-offset-4 transition-shadow duration-700 [&:target]:ring-4"
+                >
                     <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
                       <ProductImage
                         src={cover?.url ?? null}
@@ -121,18 +206,21 @@ export default async function SubcategoryPage({
                       <p className="text-xs font-medium uppercase tracking-wide text-muted">
                         {product.brandName}
                       </p>
-                      <div className="mt-1 flex items-start justify-between gap-2">
-                        <h3 className="font-display text-sm font-semibold leading-snug text-ink-900">
-                          {product.name}
-                        </h3>
-                        <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-muted transition-colors group-hover:text-orange" weight="bold" />
+                      <h3 className="mt-1 line-clamp-2 h-[2.5rem] font-display text-sm font-semibold leading-snug text-ink-900">
+                        {product.name}
+                      </h3>
+                      <div className="mt-auto pt-2">
+                        {displayPrice !== null && (
+                          <p className="text-sm font-semibold text-ink-900">
+                            {!product.houseProductKind ? "Blank from" : "From"} ${displayPrice.toFixed(2)}
+                            <span className="font-normal text-muted"> / {priceUnitLabel(product)}</span>
+                          </p>
+                        )}
+                        <span className="group/cta mt-3 inline-flex items-center justify-center gap-2 rounded-full bg-ink-950 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-200 ease-[var(--ease-premium)] hover:bg-maple-gradient hover:text-ink-950">
+                          View Item
+                          <ArrowRight className="size-3.5 transition-transform duration-200 ease-[var(--ease-premium)] group-hover/cta:translate-x-0.5" weight="bold" />
+                        </span>
                       </div>
-                      {displayPrice !== null && (
-                        <p className="mt-2 text-sm font-semibold text-ink-900">
-                          From ${displayPrice.toFixed(2)}
-                          <span className="font-normal text-muted"> / {priceUnitLabel(product)}</span>
-                        </p>
-                      )}
                     </div>
                   </Link>
                 </Reveal>

@@ -1,12 +1,13 @@
 "use client";
 
 import { X } from "@phosphor-icons/react/dist/ssr";
-import { motion, useReducedMotion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 
 /** Collapsible panel beside the tool rail (Section 1/2). Fixed width on desktop so the canvas never
  *  gets crushed; a full-height overlay on mobile so it doesn't fight the canvas for space. */
 export function SecondaryPanel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
   return (
     <AnimatePresence>
       <motion.div

@@ -7,27 +7,51 @@ import { test, expect } from "@playwright/test";
  *  forever even after the main panel had already shown the customer a clear error and a "Request a
  *  Shipping Quote" CTA.
  *
- *  Mocks the network response for POST /api/checkout/quote directly (exact shape confirmed from
- *  that route's own code: `{ error, shippingUnavailable: true }` at 422, CheckoutClient.tsx's own
- *  consumption of it) rather than relying on the real backend path actually producing that
- *  response. This is a deliberate fix, this round, for a genuinely deterministic local-only
- *  failure: /api/checkout/quote calls createAdminClient() unconditionally, which throws (by
- *  design, fail-closed) if SUPABASE_SERVICE_ROLE_KEY is empty -- the deliberate local default per
- *  docs/environment-configuration.md ("leave it unset" when staging's key isn't available
- *  locally) -- so this test could never reach the shippingUnavailable path on a plain local
- *  checkout (it had to be verified against the real deployed Preview instead). Mocking the
- *  response is also a MORE PRECISE regression test for what this spec actually claims to cover:
- *  the frontend's reaction to a resolved-but-failed quote, isolated from whatever the real backend
- *  (Supabase, Chit Chats, packaging profiles) happens to currently do. */
+ *  CORRECTED (2026-12-23, release-candidate pass): this mock previously simulated a 422 error
+ *  response with `shippingUnavailable` inside the error body -- that was the real contract at the
+ *  time this test was written, but computeQuote.ts (src/lib/checkout/computeQuote.ts) has since
+ *  moved to a "progressive resolution" design: a failed shipping-rate ATTEMPT is never an HTTP
+ *  error at all -- it's a perfectly normal 200 response whose `shippingUnavailable` field is
+ *  `true` alongside the rest of a successfully-computed quote (subtotal, tax, lines). Confirmed
+ *  directly by reading that function's real current body (`return { ok: true, body: { ...,
+ *  shippingUnavailable, shippingError, ... } }` -- never `ok: false` for this case, only for an
+ *  empty cart or unresolvable cart items) and OrderSummary.tsx's own `CheckoutQuote` interface/
+ *  comment ("a resolved quote that simply has shippingUnavailable:true, which still renders
+ *  normally"). The OLD mock was asserting a response shape the real server has never produced
+ *  under the current contract -- this was a stale test, not an app bug: CheckoutClient.tsx's own
+ *  `shippingUnavailable = quote?.shippingUnavailable ?? false` already reads exactly this field
+ *  from exactly this (200, resolved) response shape; a 422 mock set `quote` to `null` via the
+ *  error branch (`setQuote(null)`), which is why `shippingUnavailable` was always false and the
+ *  richer messaging never appeared. Mocking the network response at all (rather than relying on
+ *  the real backend producing this path) remains correct and necessary: /api/checkout/quote calls
+ *  createAdminClient() unconditionally, which throws (by design, fail-closed) if
+ *  SUPABASE_SERVICE_ROLE_KEY is empty -- the deliberate local default per
+ *  docs/environment-configuration.md -- so this path could never be reached on a plain local
+ *  checkout without mocking it. */
 
-test("checkout sidebar shows a clear 'quote pending' message, not a stuck loading skeleton, once the shipping quote fails", async ({ page }) => {
+test("checkout sidebar shows the real resolved breakdown (shipping honestly 'To be confirmed', never free/$0, never a stuck loading skeleton) once a shipping-rate attempt genuinely fails", async ({ page }) => {
+  const SHIPPING_ERROR_MESSAGE = "We couldn't get a shipping rate for this address right now. Please try again or contact us.";
   await page.route("**/api/checkout/quote", (route) =>
     route.fulfill({
-      status: 422,
+      status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        error: "We couldn't get a shipping rate for this address right now. Please try again or contact us.",
+        lines: [],
+        subtotalCents: 1399,
+        fulfillmentMethod: "delivery",
+        shippingResolved: false,
+        shippingCents: null,
+        shippingOption: null,
         shippingUnavailable: true,
+        shippingError: SHIPPING_ERROR_MESSAGE,
+        taxCents: 182,
+        taxProvisional: true,
+        taxBreakdown: [{ label: "HST", cents: 182, ratePercent: "13%" }],
+        // Never a confirmed final total while shipping is unresolved -- computeQuote.ts's own
+        // invariant ("never includes an unconfirmed shipping amount in a final payable total").
+        totalCents: null,
+        estimatedTotalBeforeShippingCents: 1581,
+        currency: "CAD",
       }),
     }),
   );
@@ -65,11 +89,24 @@ test("checkout sidebar shows a clear 'quote pending' message, not a stuck loadin
   const mobileToggle = page.getByRole("button", { name: /Order Summary/ });
   if (await mobileToggle.isVisible().catch(() => false)) await mobileToggle.click();
 
-  // Sidebar: must show the new clear "pending" message, never the loading skeleton frozen forever.
+  // Sidebar: a shipping-unavailable response is still a REAL, resolved quote (not a request
+  // failure, see this file's own header) -- OrderSummary.tsx's `quoteFailed` prop
+  // (`Boolean(quoteError) && !unresolvedItems.length`) is false here, so the sidebar shows the
+  // real Subtotal/Shipping/Tax breakdown (SummaryLines' `quote ?` branch), never the generic
+  // "Shipping & tax will be confirmed..." fallback (that's reserved for a genuine request
+  // failure) and never the loading skeleton frozen forever.
   // filter({ visible: true }), not a plain getByText -- SummaryLines is mounted twice (the
   // desktop panel, CSS-hidden on mobile; the mobile accordion, only mounted once expanded above),
-  // so on Mobile Chrome after expanding, two identical <p> elements exist and a plain text locator
-  // is a strict-mode violation. Only one of the two is ever actually visible at a time.
-  await expect(page.getByText(/Shipping & tax will be confirmed once we have a shipping quote/).filter({ visible: true })).toBeVisible();
-  await expect(page.getByText("Calculating shipping and tax…")).not.toBeVisible();
+  // so on Mobile Chrome after expanding, two identical elements exist and a plain text locator is
+  // a strict-mode violation. Only one of the two is ever actually visible at a time.
+  await expect(page.getByText("Subtotal").filter({ visible: true })).toBeVisible();
+  // THE CORE INVARIANT this test exists to protect (explicit per the release-candidate task):
+  // unavailable shipping must never be represented as free shipping or a confirmed $0.00 charge.
+  // "To be confirmed" is the only honest value here -- never "Free" (which this same Row would
+  // show for a genuinely resolved $0 rate) and never a literal "$0.00".
+  const shippingRow = page.getByText("Shipping", { exact: true }).locator("..").filter({ visible: true }).first();
+  await expect(shippingRow).toContainText("To be confirmed");
+  await expect(shippingRow).not.toContainText("Free");
+  await expect(shippingRow).not.toContainText("$0.00");
+  await expect(page.getByText("Calculating your total…")).not.toBeVisible();
 });

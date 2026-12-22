@@ -1,6 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion, type Variants } from "framer-motion";
+import { motion, type Variants } from "framer-motion";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 import Link from "next/link";
 import type { ShopProduct } from "@/lib/shopProducts";
 import { ProductCard } from "@/components/shop/ProductCard";
@@ -16,7 +17,7 @@ const itemVariants: Variants = {
 };
 
 export function ShopGrid({ products, gridKey }: { products: ShopProduct[]; gridKey: string }) {
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
 
   if (products.length === 0) {
     return (
