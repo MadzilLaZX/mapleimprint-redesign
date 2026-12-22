@@ -203,6 +203,16 @@ export interface PricingSnapshot {
    *  the design changes; this is what gets frozen into the cart line at Review/Add to cart. */
   total: number;
   printRuleVersion: string;
+  /** Set only by the non-apparel/headwear house-product configurators (stickers, labels, posters,
+   *  signs, promo, packaging, business cards/postcards/flyers) — the exact structured input object
+   *  each one's own quoteX() pricing function takes (shape/sizeKey/material/quantity, etc.). Lets
+   *  priceCartItem.ts re-run that same authoritative pricing function server-side instead of
+   *  trusting unitBasePrice/total above, which the browser/RLS otherwise lets a session set
+   *  directly. Undefined/null on every apparel/headwear design (calculateCustomizePrice() already
+   *  covers those from the real product + quantity + decorated-location count alone) and on any
+   *  design created before this field existed -- both keep working exactly as before, falling
+   *  back to trusting the fields above unchanged, since there is nothing new to recompute from. */
+  houseProductQuoteInput?: Record<string, unknown> | null;
 }
 
 export interface SizeQty {

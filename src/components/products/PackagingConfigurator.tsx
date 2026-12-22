@@ -86,6 +86,13 @@ export function PackagingConfigurator({ product, kind }: { product: CataloguePro
             quantity,
             total: quote.totalCents / 100,
             printRuleVersion: product.printRuleVersion,
+            houseProductQuoteInput: {
+              kind,
+              sizeKey: sizeKey || undefined,
+              rollKey: isTape ? rollKey : undefined,
+              weight: isTissue ? weight : undefined,
+              quantity,
+            },
           },
           mockupImages: {},
           sides: [{ type: "front" }],

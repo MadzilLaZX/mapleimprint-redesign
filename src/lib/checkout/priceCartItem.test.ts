@@ -5,6 +5,9 @@ import type { DesignProjectRecord } from "@/lib/studio/types";
 import type { InventoryCheckInput, InventoryCheckResult, InventoryProvider } from "./inventoryProvider.ts";
 import { getProduct } from "@/lib/products.ts";
 import { calculateCustomizePrice } from "@/lib/studio/pricing.ts";
+import { quoteSticker } from "@/lib/houseProducts/pricing/stickers.ts";
+import { quoteBusinessCard } from "@/lib/houseProducts/pricing/businessCards.ts";
+import { isQuoteError } from "@/lib/houseProducts/pricing/types.ts";
 
 // This is the ONE function both /api/checkout/quote and /api/checkout/pay call to compute what a
 // customer is actually charged -- it never reads a price off the client-sent CheckoutCartItemInput
@@ -202,11 +205,13 @@ test("CUSTOM / SECURITY: a design frozen against a product since unpublished bac
   if (!result.ok) assert.match(result.reason, /isn't available yet/i);
 });
 
-test("CUSTOM / NON-APPAREL FALLBACK: a decorated house-product family with no chart-priced recompute yet (business cards) still uses its stored pricingSnapshot, unchanged -- a documented, not silently-covered, gap", async () => {
+test("CUSTOM / LEGACY FALLBACK: a design frozen before houseProductQuoteInput existed (business cards, no stored input) still uses its stored pricingSnapshot, unchanged -- a documented, not silently-covered, gap", async () => {
   const businessCardSnapshot = frozenApparelSnapshot({
     categorySlug: "business-printing",
     subcategorySlug: "business-cards",
     productSlug: "business-cards",
+    // Deliberately no pricingSnapshot.houseProductQuoteInput -- simulates a design created before
+    // that field existed; recomputeHouseProductTotalCents() must return null for it, not guess.
   });
   assert.equal(
     calculateCustomizePrice(getProduct("business-printing", "business-cards", "business-cards")!, 24, 1),
@@ -217,8 +222,101 @@ test("CUSTOM / NON-APPAREL FALLBACK: a decorated house-product family with no ch
   const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
   assert.equal(result.ok, true);
   // Same formula as before this fix: (unitBasePrice=10 + chartFirstLocationCost=4) * 24, straight
-  // from the fixture's own pricingSnapshot -- unchanged, since this family isn't covered yet.
+  // from the fixture's own pricingSnapshot -- unchanged, since no houseProductQuoteInput exists.
   if (result.ok) assert.equal(result.line.lineTotalCents, (10 + 4) * 24 * 100);
+});
+
+// --- CUSTOM branch: house-product kinds (stickers, labels, posters, signs, promo, packaging,
+//     business cards/postcards/flyers) -- authoritative recompute via each kind's own quoteX() ---
+
+test("CUSTOM / HOUSE PRODUCT (sticker): a fabricated pricingSnapshot is ignored -- the real quoteSticker() formula is charged instead", async () => {
+  const stickerProduct = getProduct("stickers-labels", "die-cut", "die-cut-stickers")!;
+  assert.ok(stickerProduct, "expected a real die-cut-stickers product in the catalogue");
+  const houseInput = { shape: "square", sizeKey: "2x2", material: "white-plastic", quantity: 200 };
+  const expected = quoteSticker(houseInput as never);
+  assert.ok(!isQuoteError(expected), "expected this shape/size/material/quantity combo to be a real, priced sticker option");
+
+  const snapshot = frozenApparelSnapshot({
+    categorySlug: "stickers-labels",
+    subcategorySlug: "die-cut",
+    productSlug: "die-cut-stickers",
+    totalQuantity: 200,
+    pricingSnapshot: {
+      // Fabricated numbers -- $0.01 total -- that must NOT be what gets charged.
+      unitBasePrice: 0.01,
+      designFee: 0,
+      chartFirstLocationCost: 0,
+      chartAdditionalLocationCost: 0,
+      quantity: 200,
+      total: 0.01,
+      printRuleVersion: "test",
+      houseProductQuoteInput: houseInput,
+    },
+  });
+  const frozen = { frozenAt: new Date().toISOString(), frozenRevision: 1, designSnapshot: snapshot };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.line.lineTotalCents, (expected as { totalCents: number }).totalCents);
+    assert.notEqual(result.line.lineTotalCents, 1, "the fabricated $0.01 must not be what's charged");
+  }
+});
+
+test("CUSTOM / HOUSE PRODUCT (business card): once houseProductQuoteInput is present, the stored total is ignored in favour of the real quoteBusinessCard() recompute", async () => {
+  const houseInput = { stock: "matte", quantity: 250, sides: "single" };
+  const expected = quoteBusinessCard(houseInput as never);
+  assert.ok(!isQuoteError(expected), "expected matte/250/single-sided to be a real, priced business-card option");
+
+  const snapshot = frozenApparelSnapshot({
+    categorySlug: "business-printing",
+    subcategorySlug: "business-cards",
+    productSlug: "business-cards",
+    totalQuantity: 250,
+    pricingSnapshot: {
+      unitBasePrice: 10, // the old fixture's fake numbers -- must be ignored now that input is stored
+      designFee: 0,
+      chartFirstLocationCost: 4,
+      chartAdditionalLocationCost: 2,
+      quantity: 250,
+      total: (10 + 4) * 250,
+      printRuleVersion: "test",
+      houseProductQuoteInput: houseInput,
+    },
+  });
+  const frozen = { frozenAt: new Date().toISOString(), frozenRevision: 1, designSnapshot: snapshot };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.line.lineTotalCents, (expected as { totalCents: number }).totalCents);
+    assert.notEqual(result.line.lineTotalCents, (10 + 4) * 250 * 100, "the fixture's old fake-snapshot total must not be what's charged");
+  }
+});
+
+test("CUSTOM / HOUSE PRODUCT, DEFENSIVE: a malformed/tampered houseProductQuoteInput (invalid stock key) fails safely -- falls back to the stored snapshot rather than throwing", async () => {
+  // Regression for a real bug found while wiring this up: quoteBusinessCard()'s single-sided
+  // branch indexed CARD_SINGLE_SIDED[stock] without optional chaining, so an unrecognized stock
+  // key threw instead of returning a clean QuoteError. Fixed in businessCards.ts; this proves
+  // priceCartItem's dispatcher never lets that (or any other) throw escape to the caller either.
+  const snapshot = frozenApparelSnapshot({
+    categorySlug: "business-printing",
+    subcategorySlug: "business-cards",
+    productSlug: "business-cards",
+    totalQuantity: 250,
+    pricingSnapshot: {
+      unitBasePrice: 10,
+      designFee: 0,
+      chartFirstLocationCost: 4,
+      chartAdditionalLocationCost: 2,
+      quantity: 250,
+      total: (10 + 4) * 250,
+      printRuleVersion: "test",
+      houseProductQuoteInput: { stock: "not-a-real-stock", quantity: 250, sides: "single" },
+    },
+  });
+  const frozen = { frozenAt: new Date().toISOString(), frozenRevision: 1, designSnapshot: snapshot };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, true, "a bad stock key must fail safely (fallback), never throw/crash the whole request");
+  if (result.ok) assert.equal(result.line.lineTotalCents, (10 + 4) * 250 * 100);
 });
 
 // --- BLANK branch: priced from the real static catalogue, never from client-sent fields ---
