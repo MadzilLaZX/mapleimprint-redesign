@@ -88,6 +88,20 @@ Both outreach drafts below are rewritten accordingly: shorter, nothing asked for
 held, and the S&S draft now asks directly whether the block is geography-related and whether the
 existing dealer API key already covers the Media Content service, rather than assuming either way.
 
+**UPDATE 5 (2026-12-23) — a possible shortcut worth trying BEFORE sending draft 1:** SanMar's own
+public Web Services Integration Guide (search-engine-indexed text; the guide PDF itself and
+`sanmar.com/signup/webuser` both return 403 from this environment, so this is disclosed, not
+independently confirmed) states that `getMediaContent` authenticates with an ordinary **SanMar.com
+username and password** — the same kind of account created via a self-service signup page — not
+necessarily a special EDI-issued secret as this file previously assumed. **Exact action for the
+owner, zero risk, before sending anything**: log into `sanmar.com` with the existing wholesale
+account (or create a `sanmar.com` web-user account via its signup page if that's separate from the
+Bulk Data/EDI credentials — `SanMarConnector.ts`'s header says it is), and try reaching
+`https://ws.sanmar.com:8080/promostandards/MediaContentServiceBinding?wsdl` with those exact
+credentials. If that works, SanMar images could be unblocked without waiting on a support ticket
+at all. If it doesn't, draft 1 below is still the right fallback question. See
+`docs/supplier-image-resources-2026-12-23.md` for the full writeup.
+
 ---
 
 ## 1. SanMar — product image access (ready to send — see STATUS above)
