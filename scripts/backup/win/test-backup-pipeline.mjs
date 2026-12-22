@@ -18,6 +18,11 @@ async function startServer(port) {
   const db = new PGlite();
   const server = new PGLiteSocketServer({ db, port, host: "127.0.0.1" });
   await server.start();
+  // Standing in for Supabase's always-present platform roles (anon/authenticated/service_role) --
+  // real Production always has these; restoring INTO an already-existing Supabase project means
+  // they already exist there too, same as every other pglite-based test harness in this repo
+  // creates them before applying real migrations.
+  await db.exec(`create role "svc_role"; create role "anon_role";`);
   return { db, server, connectionString: `postgres://postgres@127.0.0.1:${port}/postgres` };
 }
 
@@ -41,6 +46,9 @@ async function main() {
         label text not null
       );
       create function widget_count() returns bigint language sql as $$ select count(*) from "Widget"; $$;
+      revoke all on function widget_count() from public;
+      revoke all on function widget_count() from "anon_role";
+      grant execute on function widget_count() to "svc_role";
       alter table "Widget" enable row level security;
       create policy "deny_all_widget" on "Widget" for select to public using (false);
 
@@ -96,6 +104,15 @@ async function main() {
       `select relrowsecurity from pg_class where relname = 'Widget'`,
     );
     if (rlsCheck[0].relrowsecurity !== true) throw new Error("RLS was not re-enabled on the restored table");
+
+    console.log("[test] verifying function grants survived restore correctly (not reverted to default-public)...");
+    const { rows: grantCheck } = await target.db.query(
+      `select grantee from information_schema.routine_privileges where routine_name = 'widget_count' and grantee <> 'postgres' order by grantee`,
+    );
+    const grantees = grantCheck.map((r) => r.grantee).sort();
+    if (JSON.stringify(grantees) !== JSON.stringify(["svc_role"])) {
+      throw new Error(`expected widget_count() to be executable by svc_role ONLY after restore, got: ${JSON.stringify(grantees)} -- a restore that silently re-opens this to PUBLIC/anon would reintroduce a real, previously-fixed permission gap`);
+    }
 
     await rm(tmpDir, { recursive: true, force: true });
     console.log("\n[test] ALL CHECKS PASSED -- dump/restore pipeline proven against synthetic data, zero real connections used.");

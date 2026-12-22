@@ -76,14 +76,49 @@ export async function dumpFunctionDDL(client, schema = "public") {
 }
 
 /** @param {import('pg').Client} client */
-export async function dumpGrants(client, schema = "public") {
+export async function dumpFunctionGrants(client, schema = "public") {
+  // Real, executable statements -- a prior version of this file only wrote these as `--` comments,
+  // which meant a restore recreated every function with Postgres's default EXECUTE-to-PUBLIC
+  // grant, silently reintroducing the exact permission gap this codebase's own migrations
+  // (009/013/014/016/017/020/021/023/026/027) each had to fix for real, live functions.
+  //
+  // pg_proc.proacl is the authoritative source (not information_schema.routine_privileges, whose
+  // grantee column can't distinguish a function from a same-named overload) -- read directly and
+  // turn each ACL entry into a real GRANT. A null proacl means default privileges (owner-only,
+  // nothing to PUBLIC) -- same meaning confirmed empirically this round via a live pg_namespace
+  // probe -- so those functions need no statement at all, not an empty/no-op one.
   const { rows } = await client.query(
-    `select routine_name, grantee, privilege_type from information_schema.routine_privileges
-     where routine_schema = $1 and grantee <> 'postgres' order by routine_name, grantee`,
+    `select p.proname, pg_get_function_identity_arguments(p.oid) as args, p.proacl
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = $1 and p.proacl is not null order by p.proname`,
     [schema],
   );
   const statements = [];
-  for (const r of rows) statements.push(`-- grant ${r.privilege_type} on function ${r.routine_name} to ${r.grantee};`);
+  for (const fn of rows) {
+    const signature = `"${schema}"."${fn.proname}"(${fn.args})`;
+    // Explicit, unconditional revoke-from-public FIRST for every function that has any ACL at
+    // all, matching this codebase's own migrations' own posture ("revoke explicitly rather than
+    // trust it was never granted") -- cheap, and correct even if PUBLIC genuinely has no grant
+    // (revoking a privilege that was never granted is a documented no-op in Postgres, not an
+    // error), so this is safe to emit once per function regardless of what its real ACL contains.
+    statements.push(`revoke all on function ${signature} from public;`);
+    // `node-postgres` has no built-in parser for the exotic `aclitem[]` type -- confirmed
+    // directly, not assumed (a first version of this code iterated `for (const x of fn.proacl)`
+    // assuming an array, which actually iterated individual CHARACTERS of the raw text Postgres
+    // array literal `pg` returns instead, silently capturing zero real grants). Parsed here by
+    // hand: strip the enclosing {}, split on commas (safe for this exact use -- role names here
+    // are plain identifiers, never containing a literal comma), then each aclitem's text form is
+    // "grantee=privileges/grantor" (e.g. "service_role=X/postgres"); a blank grantee before the
+    // "=" means PUBLIC itself holds a grant (already handled by the revoke above, so skipped here
+    // rather than re-granting what was just revoked). "X" is EXECUTE for a function -- the only
+    // privilege type that applies to one, so no privilege-letter parsing beyond presence is needed.
+    const aclText = fn.proacl.replace(/^\{|\}$/g, "");
+    for (const aclitem of aclText.split(",")) {
+      const [, grantee] = aclitem.match(/^([^=]*)=/) ?? [];
+      if (!grantee) continue;
+      statements.push(`grant execute on function ${signature} to "${grantee}";`);
+    }
+  }
   return statements.join("\n");
 }
 
@@ -117,11 +152,25 @@ export async function dumpRlsEnabled(client, schema = "public") {
 
 /** @param {import('pg').Client} client */
 export async function dumpMigrationHistory(client) {
+  // Wrapped in its own SAVEPOINT, not just a JS try/catch -- found directly, not assumed: when
+  // this ran inside the shared backup transaction without one, a missing supabase_migrations
+  // schema (true for a non-Supabase target, e.g. this file's own synthetic-data test) left the
+  // FAILED statement's error caught here in JS, but the underlying Postgres transaction itself
+  // stayed poisoned ("current transaction is aborted") for every query after this one, even
+  // though nothing in this function's own return value looked wrong. A JS catch block can
+  // recover from an error; it cannot un-abort a Postgres transaction -- only a SAVEPOINT can
+  // scope that failure to just this one optional, allowed-to-fail step.
+  await client.query("SAVEPOINT before_migration_history");
   try {
     const { rows } = await client.query(`select version, name from supabase_migrations.schema_migrations order by version`);
+    await client.query("RELEASE SAVEPOINT before_migration_history");
     return rows;
   } catch {
-    return null; // not a Supabase project, or the schema genuinely doesn't exist -- not fatal.
+    // Not a Supabase project, or the schema genuinely doesn't exist -- not fatal. Rolling back to
+    // the savepoint (not the whole transaction) discards only this failed statement's effect on
+    // transaction state, leaving every query before and after it on the same shared snapshot.
+    await client.query("ROLLBACK TO SAVEPOINT before_migration_history");
+    return null;
   }
 }
 

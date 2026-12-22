@@ -24,7 +24,26 @@ const BATCH_SIZE = 500;
  * acceptable trade for being able to prove this file correct end-to-end against synthetic data
  * before it ever touches a real connection string.
  */
+// The known Production Supabase project reference for this app, checked unconditionally below --
+// not an opt-in/configurable parameter, because there is no legitimate call site anywhere in this
+// toolchain today that should ever restore INTO Production (the isolated verification path
+// always targets a fresh local PGlite instance; a real disaster-recovery restore is its own
+// separate, deliberate, never-automatic decision). Defense in depth: this check exists even
+// though every current caller already passes a safe target by construction, specifically so a
+// future bug in a caller -- or a connection string typo -- can't silently turn this into a
+// Production overwrite. Same escape-hatch convention this codebase already uses elsewhere
+// (ALLOW_PRODUCTION_DB_WRITES, src/lib/checkout/fulfillOrder.integration.test.ts) for the one
+// legitimate case this would ever need to be bypassed.
+const KNOWN_PRODUCTION_REF = "ovqkwedpwmuusnijbxro";
+
 export async function runRestore({ connectionString, inDir, schema = "public", ssl = { rejectUnauthorized: true } }) {
+  if (connectionString.includes(KNOWN_PRODUCTION_REF) && process.env.ALLOW_PRODUCTION_DB_WRITES !== "i-understand-this-writes-to-production") {
+    throw new Error(
+      `Refusing: this connection string references the known Production project (${KNOWN_PRODUCTION_REF}). ` +
+        `runRestore() must never target Production by accident. If a real disaster-recovery restore into ` +
+        `Production is genuinely intended, set ALLOW_PRODUCTION_DB_WRITES=i-understand-this-writes-to-production explicitly.`,
+    );
+  }
   const client = new pg.Client({ connectionString, ssl });
   await client.connect();
   try {
