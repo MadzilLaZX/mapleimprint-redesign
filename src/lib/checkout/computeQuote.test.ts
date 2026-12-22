@@ -5,6 +5,8 @@ import { ShippingRateUnavailableError } from "@/lib/checkout/canadaPostShippingP
 import type { ShippingQuoteProvider } from "@/lib/checkout/shippingProvider";
 import type { TaxProvider } from "@/lib/checkout/taxProvider";
 import { CanadianSalesTaxProvider } from "@/lib/checkout/taxProvider";
+import { getProduct } from "@/lib/products.ts";
+import { calculateCustomizePrice } from "@/lib/studio/pricing.ts";
 
 // MAPLE IMPRINT | FULL CUSTOMER JOURNEY RECOVERY -- Priority 6. No SUPABASE_SERVICE_ROLE_KEY value
 // exists in this sandbox's .env.local (confirmed intentional/documented fail-closed behavior, see
@@ -213,6 +215,12 @@ test("TAX CALCULATION: an unresolvable destination country leaves tax at null (n
 
 // --- CUSTOM items (needs the fake Supabase DesignProject lookup, not just BLANK) ---
 
+// SECURITY (priceCartItem.ts, fix/studio-pricing-integrity): a real apparel product's CUSTOM price
+// is now recomputed authoritatively from the catalogue rather than trusted off pricingSnapshot, so
+// this fixture's unitBasePrice=10/chartFirstLocationCost=4/chartAdditionalLocationCost=2 numbers
+// are deliberately fake-looking (never what the real product/quantity/tier actually resolves to) --
+// the expected total below is derived independently from calculateCustomizePrice(), not copied
+// from priceCartItem.ts, so this test still fails if that recompute ever regresses.
 test("CUSTOM items: a frozen design snapshot prices correctly through the same progressive quote path", async () => {
   const frozen = {
     frozenAt: new Date().toISOString(),
@@ -258,5 +266,13 @@ test("CUSTOM items: a frozen design snapshot prices correctly through the same p
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.equal(result.body.lines.length, 1);
-  assert.equal(result.body.lines[0].lineTotalCents, 14000); // (10+4)*10 = $140.00
+  const expected = calculateCustomizePrice(
+    getProduct("custom-apparel", "t-shirts", "allpro-men-s-pro-lock-performance-t-shirt")!,
+    10,
+    1,
+  );
+  assert.ok(expected, "expected the real allpro tee to be chart-priced");
+  assert.equal(result.body.lines[0].lineTotalCents, Math.round(expected!.total * 100));
+  // The fixture's fake $140.00 ((10 + 4) * 10) must NOT be what the quote shows.
+  assert.notEqual(result.body.lines[0].lineTotalCents, 14000);
 });

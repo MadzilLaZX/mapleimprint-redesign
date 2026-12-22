@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { priceCartItem, lineShippingWeightLb, type CheckoutCartItemInput } from "./priceCartItem.ts";
 import type { DesignProjectRecord } from "@/lib/studio/types";
 import type { InventoryCheckInput, InventoryCheckResult, InventoryProvider } from "./inventoryProvider.ts";
+import { getProduct } from "@/lib/products.ts";
+import { calculateCustomizePrice } from "@/lib/studio/pricing.ts";
 
 // This is the ONE function both /api/checkout/quote and /api/checkout/pay call to compute what a
 // customer is actually charged -- it never reads a price off the client-sent CheckoutCartItemInput
@@ -137,27 +139,38 @@ test("CUSTOM: drinkware is always rejected to Request a Quote, even with valid f
   if (!result.ok) assert.match(result.reason, /priced by quote/i);
 });
 
-test("CUSTOM: correctly recomputes price from the server-side frozen snapshot -- (base + printing) x quantity, never any client-sent amount", async () => {
+// SECURITY (regression for the gap found investigating stale branch commit 5e815e3): RLS lets a
+// session PATCH its own DesignProject row, including pricingSnapshot, directly -- so this fixture's
+// unitBasePrice=10/chartFirstLocationCost=4/chartAdditionalLocationCost=2 must be read as "whatever
+// a browser could have tampered pricingSnapshot to claim," not a trustworthy input. The real
+// allpro-men-s-pro-lock-performance-t-shirt product is apparel (chart-priced), so priceCartItem must
+// now ignore these fabricated numbers entirely and charge calculateCustomizePrice()'s own real
+// catalogue-derived total instead -- computed independently here, not copied from priceCartItem.ts,
+// so this test would actually fail if that recompute regressed back to trusting the snapshot.
+const ALLPRO_TEE = getProduct("custom-apparel", "t-shirts", "allpro-men-s-pro-lock-performance-t-shirt")!;
+
+test("CUSTOM / SECURITY: a fabricated pricingSnapshot is ignored for an apparel design -- the real catalogue price is charged regardless of what the snapshot claims", async () => {
   const frozen = {
     frozenAt: new Date().toISOString(),
     frozenRevision: 1,
     designSnapshot: frozenApparelSnapshot(),
   };
-  // CheckoutCartItemInput has no price field at all -- there is nothing for a malicious client to
-  // override even in principle. unitBasePrice=10, chartFirstLocationCost=4, 1 printed location,
-  // qty=24 -> (10 + 4) * 24 = $336.00 = 33600 cents.
+  const expected = calculateCustomizePrice(ALLPRO_TEE, 24, 1);
+  assert.ok(expected, "expected the real allpro tee to be chart-priced");
   const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.equal(result.line.lineTotalCents, 33600);
-    assert.equal(result.line.unitPriceCents, 1400);
+    assert.equal(result.line.lineTotalCents, Math.round(expected!.total * 100));
+    // The fixture's fake $336.00 ((10 + 4) * 24) must NOT be what gets charged -- proves this
+    // isn't accidentally passing because the real price happens to match the fabricated one.
+    assert.notEqual(result.line.lineTotalCents, 33600);
     assert.equal(result.line.quantity, 24);
     assert.equal(result.line.customizationType, "CUSTOM");
     assert.equal(result.line.designFrozenRevision, 1);
   }
 });
 
-test("CUSTOM: printing cost scales correctly with multiple designed locations (first-location cost + additional-location cost per extra side)", async () => {
+test("CUSTOM / SECURITY: printing cost still scales correctly with multiple designed locations, using the real chart tier -- not the fabricated snapshot", async () => {
   const twoSidedSnapshot = frozenApparelSnapshot({
     sides: [
       { id: "s1", sideType: "front", printAreaWidth: 12, printAreaHeight: 16, objects: [{ id: "o1" } as never] },
@@ -166,11 +179,46 @@ test("CUSTOM: printing cost scales correctly with multiple designed locations (f
       { id: "s3", sideType: "left-sleeve", printAreaWidth: 4, printAreaHeight: 4, objects: [] },
     ],
   });
+  const expected = calculateCustomizePrice(ALLPRO_TEE, 24, 2);
+  assert.ok(expected);
   const frozen = { frozenAt: new Date().toISOString(), frozenRevision: 1, designSnapshot: twoSidedSnapshot };
   const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
   assert.equal(result.ok, true);
-  // (unitBasePrice=10 + chartFirstLocationCost=4 + chartAdditionalLocationCost=2 for the 2nd side) * 24
-  if (result.ok) assert.equal(result.line.lineTotalCents, (10 + 4 + 2) * 24 * 100);
+  if (result.ok) assert.equal(result.line.lineTotalCents, Math.round(expected!.total * 100));
+});
+
+test("CUSTOM / SECURITY: a design frozen against a product since unpublished back to draft is rejected, same rule the BLANK branch already enforces", async () => {
+  const frozen = {
+    frozenAt: new Date().toISOString(),
+    frozenRevision: 1,
+    designSnapshot: frozenApparelSnapshot({
+      categorySlug: "gifts-promo",
+      subcategorySlug: "keychains",
+      productSlug: "personalized-wooden-keychain", // a real, currently-draft product
+    }),
+  };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /isn't available yet/i);
+});
+
+test("CUSTOM / NON-APPAREL FALLBACK: a decorated house-product family with no chart-priced recompute yet (business cards) still uses its stored pricingSnapshot, unchanged -- a documented, not silently-covered, gap", async () => {
+  const businessCardSnapshot = frozenApparelSnapshot({
+    categorySlug: "business-printing",
+    subcategorySlug: "business-cards",
+    productSlug: "business-cards",
+  });
+  assert.equal(
+    calculateCustomizePrice(getProduct("business-printing", "business-cards", "business-cards")!, 24, 1),
+    null,
+    "business cards must not be chart-priced -- otherwise this isn't exercising the fallback path at all",
+  );
+  const frozen = { frozenAt: new Date().toISOString(), frozenRevision: 1, designSnapshot: businessCardSnapshot };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, true);
+  // Same formula as before this fix: (unitBasePrice=10 + chartFirstLocationCost=4) * 24, straight
+  // from the fixture's own pricingSnapshot -- unchanged, since this family isn't covered yet.
+  if (result.ok) assert.equal(result.line.lineTotalCents, (10 + 4) * 24 * 100);
 });
 
 // --- BLANK branch: priced from the real static catalogue, never from client-sent fields ---

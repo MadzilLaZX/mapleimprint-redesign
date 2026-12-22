@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getProduct } from "@/lib/products";
-import { blankUnitPrice } from "@/lib/studio/pricing";
+import { blankUnitPrice, calculateCustomizePrice } from "@/lib/studio/pricing";
 import { bundleEntryFor, bundleUnitPrice, isValidBundleOption } from "@/lib/houseProducts/pricing/bundles";
 import type { DesignProjectRecord } from "@/lib/studio/types";
 import { buildProductId } from "./packagingProfiles";
@@ -82,9 +82,14 @@ async function checkInventoryOrReject(
   }
 }
 
-/** Recomputes a single cart line's price entirely server-side — never trusts any price field the
- *  browser sent. Used by both /api/checkout/quote (display) and /api/checkout/pay (the
- *  authoritative recompute immediately before charging), so the two can't drift apart.
+/** Recomputes a single cart line's price server-side. True without exception for BLANK lines, and
+ *  for CUSTOM lines on apparel/headwear (chart-priced) products — the real product, quantity, and
+ *  decorated-location count decide the charge, never the browser-supplied pricingSnapshot. CUSTOM
+ *  lines on other decorated house-product kinds (stickers, banners, labels, posters, signs, promo,
+ *  packaging, ...) still fall back to trusting pricingSnapshot — see the CUSTOM branch's own
+ *  comment for why, and treat this as a named, open gap rather than assume it's covered too.
+ *  Used by both /api/checkout/quote (display) and /api/checkout/pay (the authoritative recompute
+ *  immediately before charging), so the two can't drift apart.
  *
  *  `inventoryProvider` defaults to the real singleton -- every real caller (both checkout routes)
  *  omits it and gets today's actual catalogue-variant check. The parameter exists so tests can
@@ -139,28 +144,58 @@ export async function priceCartItem(
       };
     }
 
-    const pricing = snapshot.pricingSnapshot;
-    if (!pricing || snapshot.totalQuantity < 1) {
+    if (snapshot.totalQuantity < 1) {
       return { ok: false, cartItemId: item.id, reason: "This design has no valid pricing." };
     }
-    const locations = Math.max(
-      1,
-      snapshot.sides.filter((s) => s.objects.length > 0).length,
-    );
-    const perUnitPrinting = pricing.chartFirstLocationCost + pricing.chartAdditionalLocationCost * (locations - 1);
-    const blankSubtotal = pricing.unitBasePrice * snapshot.totalQuantity;
-    const printingSubtotal = perUnitPrinting * snapshot.totalQuantity;
-    const total = blankSubtotal + pricing.designFee + printingSubtotal;
 
     // The frozen design snapshot carries the same catalogue identity (category/subcategory/slug)
     // the BLANK branch below looks up directly -- reusing it here means a CUSTOM-decorated item
-    // and a BLANK purchase of the same product always report the same shipping weight.
+    // and a BLANK purchase of the same product always report the same shipping weight, and gives
+    // this branch its own authoritative product to price and validate against, instead of relying
+    // solely on whatever the browser's pricingSnapshot claims.
     const underlyingProduct = getProduct(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug);
     // A design frozen against a product since removed from the catalogue -- missing inventory
     // information is never treated as confirmed available (see inventoryProvider.ts's own
     // contract), so this can no longer complete checkout, not just lose its shipping weight.
     if (!underlyingProduct) {
       return { ok: false, cartItemId: item.id, reason: "This product is no longer available. Please remove it from your cart." };
+    }
+    // A design for a product that has since been unpublished back to draft -- same rule the BLANK
+    // branch below already enforces; a CUSTOM line has no reason to be exempt from it.
+    if (underlyingProduct.status === "draft") {
+      return { ok: false, cartItemId: item.id, reason: "This product isn't available yet." };
+    }
+
+    const locations = Math.max(
+      1,
+      snapshot.sides.filter((s) => s.objects.length > 0).length,
+    );
+
+    // Authoritative recompute, not the browser-controlled pricingSnapshot: calculateCustomizePrice
+    // returns non-null exactly for the apparel/headwear chart-priced families (pricing.ts's
+    // chartFor) -- the same families PricingSnapshot's own field names (chartFirstLocationCost /
+    // chartAdditionalLocationCost) describe. RLS lets a session PATCH its own DesignProject row,
+    // including pricingSnapshot, directly, so trusting that stored field let a customer set their
+    // own price for any apparel/headwear design. Recomputing it here from the real product,
+    // quantity, and decorated-location count -- none of them browser-supplied -- closes that gap.
+    const recomputed = calculateCustomizePrice(underlyingProduct, snapshot.totalQuantity, locations);
+    let total: number;
+    if (recomputed) {
+      total = recomputed.total;
+    } else {
+      // Non-apparel/headwear decorated house products (stickers, banners, labels, posters, signs,
+      // promo, packaging, ...) each have their own per-kind pricing formula that this function
+      // doesn't yet recompute server-side -- a known, separately-tracked gap, not something this
+      // change silently papers over. Falls back to the prior (browser-supplied) behavior for
+      // exactly these kinds, unchanged.
+      const pricing = snapshot.pricingSnapshot;
+      if (!pricing) {
+        return { ok: false, cartItemId: item.id, reason: "This design has no valid pricing." };
+      }
+      const perUnitPrinting = pricing.chartFirstLocationCost + pricing.chartAdditionalLocationCost * (locations - 1);
+      const blankSubtotal = pricing.unitBasePrice * snapshot.totalQuantity;
+      const printingSubtotal = perUnitPrinting * snapshot.totalQuantity;
+      total = blankSubtotal + pricing.designFee + printingSubtotal;
     }
 
     const inventoryRejection = await checkInventoryOrReject(inventoryProvider, {
