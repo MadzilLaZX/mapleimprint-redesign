@@ -29,6 +29,30 @@ image resources directly:
   on their image CDN). Draft **2a** now asks S&S directly which of those it is and how an
   authorized account actually reaches that resource.
 
+**UPDATE 2 (2026-12-22):** checked our own ALREADY-BUILT, ALREADY-VERIFIED supplier API connectors
+(`catalogue-engine/src/integrations/suppliers/`) for an existing authorized image path before
+writing this off as "only the supplier can fix it" --
+
+- **S&S Activewear: confirmed, in writing in our own connector's verification log
+  (`ssactivewear/README.md`, written 2026-08-02 against the live authenticated API), that
+  `colorFrontImage`/`colorBackImage` are just relative paths served from
+  `https://cdn.ssactivewear.com/` -- the exact same hotlink-blocked host, even for images returned
+  by the authenticated dealer API. **Our own real dealer account's API gives zero image-delivery
+  relief** -- this isn't a new workaround to try, it's already a dead end, confirmed by our own
+  prior work, not assumed.
+- **SanMar: a genuinely promising, not-yet-tried path exists.** `SanMarConnector.ts`'s own header
+  comment (written after reading SanMar Canada's official 77-page PromoStandards Integration
+  Guide) documents a **Media Content 1.1/1.2 service (`getMediaContent`)** -- a dedicated,
+  standards-based API for retrieving official product images, separate from the Bulk Data service
+  we already have working access to. It requires its own password issued by SanMar's EDI team
+  (confirmed NOT the same credential as our existing Bulk Data access) -- which has never been
+  requested. This is the single most concrete, already-identified lead for a real fix, and draft
+  **1a** below now leads with it. Separately unconfirmed either way: whether Bulk Data's own
+  `row.image` field (used today for SanMar's regular catalogue sync) happens to point at
+  `media.sanmarcanada.com` or somewhere else -- no live sample was available to check without
+  spending that account's once-per-day Bulk Data quota, which wasn't spent without the owner's
+  go-ahead.
+
 ---
 
 ## 1. SanMar — integration access (send first, per the research findings)
@@ -70,37 +94,46 @@ a plain, unauthenticated, no-referrer request to the same URL returns `200 OK`. 
 (works with no/foreign referrer, fails when the referrer is our actual site) is the classic
 signature of referer-based hotlink protection on SanMar's CDN. We have **not** tried varying
 request headers ourselves to confirm the exact rule — that would be probing their access control
-rather than asking them about it, so we're asking directly instead. `SUPPLIER_RESEARCH.md` lists
-an "Image Library" among SanMar's offered resources, which may already be the sanctioned path —
-unconfirmed.
+rather than asking them about it, so we're asking directly instead.
 
-**To:** SanMar Canada Support
-**Subject:** Product image access (403 Forbidden on embedded SanMar images)
+**Sent to the same EDI integrations contact as draft #1, not generic support** — this is a
+technical API-credential request building on the account relationship we already have for Bulk
+Data, which is the most accurate way to frame it. Question 1 below leads with the most promising
+lead found while re-investigating this (2026-12-22): our own `SanMarConnector.ts` already
+documents that SanMar's PromoStandards suite includes a dedicated **Media Content 1.1/1.2 service
+(`getMediaContent`)** for authorized image retrieval, separate from the Bulk Data service we
+already have working credentials for — it just needs its own EDI-issued password that was never
+requested.
 
-> Hello SanMar Canada Support,
+**To:** sanmarintegrations@sanmar.com (same confirmed EDI integrations contact as draft #1)
+**Subject:** Media Content service access + product image display (403 on embedded SanMar images)
+
+> Hi SanMar Integrations team,
 >
-> We are developing an e-commerce website for Maple Imprint Ltd., an Ottawa-based custom apparel
-> and promotional products business.
+> Following up on our Bulk Data integration (customer [account number]) — we have a separate,
+> more specific request about product images.
 >
-> We are experiencing an issue displaying SanMar product images on our website. The image URLs
-> load successfully when opened directly, but return HTTP 403 Forbidden from CloudFront when
-> embedded on our website.
+> 1. **Your Integration Guide documents a Media Content 1.1/1.2 service (`getMediaContent`) that
+>    needs its own EDI-issued password, separate from our existing Bulk Data credentials. Could
+>    you issue us that credential?** This looks like the most direct, already-authorized path to
+>    real product photography for our site, and we'd like to use it instead of anything
+>    CDN-hotlinking-based.
 >
-> Could you please confirm:
+> Separately, we're also seeing product image URLs embedded on our website (e.g.
+> `media.sanmarcanada.com/...`) return HTTP 403 Forbidden from CloudFront, even though the exact
+> same URL loads fine when opened directly. Could you please also confirm:
 >
-> 1. Whether authorized resellers may display SanMar product images on their own e-commerce
->    websites.
-> 2. We found the Image Library linked from sanmarcanada.com (sign-in at `/imglib`) — does our
+> 2. Whether authorized resellers may display SanMar product images on their own e-commerce
+>    websites at all (independent of the Media Content service above).
+> 3. We found the Image Library linked from sanmarcanada.com (sign-in at `/imglib`) — does our
 >    existing wholesale account already have access to it, and if so, do its terms permit using
 >    those images on our own e-commerce product pages (not just marketing collateral)?
-> 3. **Whether we may cache and rehost SanMar product images on our own infrastructure/CDN** under
+> 4. **Whether we may cache and rehost SanMar product images on our own infrastructure/CDN** under
 >    our wholesale account, rather than depending on live hotlinking from `media.sanmarcanada.com`
 >    going forward — we're happy to credit/attribute SanMar however required, and to limit this to
 >    products we actually carry.
-> 4. Whether our website domain needs to be allowlisted for image access, if hotlinking is in fact
+> 5. Whether our website domain needs to be allowlisted for image access, if hotlinking is in fact
 >    the intended access pattern once authorized.
-> 5. Is there bulk/automated download access (FTP, a ZIP export, an API endpoint) for the Image
->    Library's assets, so we can pull images for our full catalogue rather than one at a time?
 >
 > We would appreciate guidance on the recommended integration method.
 >
@@ -110,6 +143,12 @@ unconfirmed.
 ---
 
 ## 2. S&S Activewear — API access
+
+**SUPERSEDED (2026-12-22) — do not send as written.** We already have real, working, verified
+dealer API access (account C05087, confirmed live 2026-08-02 — see
+`catalogue-engine/src/integrations/suppliers/ssactivewear/README.md`). Sending this would
+confusingly ask S&S to grant something we already have. Kept here for the rate-limit/documentation
+sub-questions only, which could still be folded into **2a** below if useful.
 
 **To:** via your S&S account rep, or through the contact options at `ssactivewear.com/marketing/edi`
 (a human should open that page directly — our tooling couldn't fetch it automatically to confirm

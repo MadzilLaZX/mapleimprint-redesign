@@ -5,14 +5,20 @@ import Link from "next/link";
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
 import { ProductImage } from "@/components/ui/ProductImage";
+import { isKnownUnreliableImageHost } from "@/lib/shopQuery";
 import type { ShopProduct } from "@/lib/shopProducts";
 
 export function ProductCard({ product }: { product: ShopProduct }) {
+  // A confirmed-blocked-CDN image always renders ProductImage's fallback -- giving it the same
+  // full aspect-[4/5] frame as a genuine photo just produces a large empty box across hundreds of
+  // listings. Added 2026-12-22: a shorter frame (no redundant "Image coming soon" text, a smaller
+  // icon) for exactly this state. Price, link and every other field are unchanged.
+  const hasReliableImage = !isKnownUnreliableImageHost(product.image);
   return (
     <div className="group flex h-full flex-col overflow-hidden rounded-2xl bg-white">
       <Link
         href={product.href}
-        className="relative block aspect-[4/5] w-full shrink-0 overflow-hidden bg-white"
+        className={`relative block w-full shrink-0 overflow-hidden bg-white ${hasReliableImage ? "aspect-[4/5]" : "aspect-[5/2]"}`}
       >
         {/* Shares its identity with the homepage Shop Preview card (same product.id) and the
             product detail page's own gallery frame, so the browser morphs this photo between
@@ -22,8 +28,10 @@ export function ProductCard({ product }: { product: ShopProduct }) {
             src={product.image}
             alt={product.name}
             sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
+            showLabel={hasReliableImage}
+            iconClassName={hasReliableImage ? undefined : "size-5"}
             className="object-contain p-4 transition-transform duration-700 ease-[var(--ease-premium)] group-hover:scale-105"
-            fallbackSubtitle={product.brandName}
+            fallbackSubtitle={hasReliableImage ? product.brandName : undefined}
           />
         </ViewTransition>
       </Link>

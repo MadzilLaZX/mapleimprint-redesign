@@ -287,7 +287,7 @@ function ShopPreviewCard({
       </div>
       <div className="p-4">
         <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">{product.categoryName}</p>
-        <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] font-display font-semibold text-ink-900">{product.name}</h3>
+        <h3 className="mt-1 line-clamp-2 h-[3rem] font-display font-semibold text-ink-900">{product.name}</h3>
         <p className="mt-1 text-sm font-semibold text-ink-900">
           {product.startingPrice !== null ? (
             <>
@@ -344,7 +344,7 @@ function ShopPreviewCollectionCard({
       </div>
       <div className="p-4">
         <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">Shop the collection</p>
-        <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] font-display font-semibold text-ink-900">{item.label}</h3>
+        <h3 className="mt-1 line-clamp-2 h-[3rem] font-display font-semibold text-ink-900">{item.label}</h3>
         <p className="mt-1 text-sm font-semibold text-ink-900">
           {item.startingPrice !== null ? (
             <>

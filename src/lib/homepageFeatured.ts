@@ -27,6 +27,18 @@ type CuratedSlot =
        *  the moment it has a real, reliable photo (see resolveCollectionCard). Optional -- a
        *  collection with no obvious flagship SKU just never auto-upgrades, which is fine. */
       flagshipProductId?: string;
+      /** "subcategory" (default): the card's label, price and link all scope to exactly
+       *  categorySlug/subcategorySlug (e.g. "T-Shirts" genuinely means just the t-shirts
+       *  subcategory). "category": the label is broader than one subcategory (e.g. "Hats &
+       *  Accessories" covers caps/beanies/bags/aprons, not just caps) -- the price scopes to the
+       *  WHOLE category and the link goes to the real category hub page
+       *  (/products/[category]/page.tsx -- subcategory browse grid, decoration methods, FAQ --
+       *  confirmed to already exist; an earlier pass missed it because a glob pattern treated
+       *  "[category]" as a character class, not a literal folder name), while subcategorySlug
+       *  still only picks which representative photo to show on the homepage tile itself. Added
+       *  2026-12-22 after independent browser inspection found three cards whose label promised
+       *  more than their link/price actually delivered. */
+      scope?: "subcategory" | "category";
     };
 
 /** Deliberately fixed, apparel-first merchandising order for the homepage "Discover what you can
@@ -73,13 +85,14 @@ const CURATED_SLOTS: CuratedSlot[] = [
     subcategorySlug: "construction",
     label: "Workwear & Quarter-Zips",
     flagshipProductId: "workwear-uniforms-construction-allpro-men-s-pro-lock-performance-m-lange-quarter-zip-pullover",
+    scope: "category",
   },
   { kind: "product", productId: "drinkware-mugs-sublimation-mug-11oz-white-case-36" },
   { kind: "product", productId: "drinkware-tumblers-sublimation-skinny-tumbler-20oz-straw-pack-5" },
-  { kind: "collection", categorySlug: "hats-accessories", subcategorySlug: "caps", label: "Hats & Accessories" },
+  { kind: "collection", categorySlug: "hats-accessories", subcategorySlug: "caps", label: "Hats & Accessories", scope: "category" },
   { kind: "product", productId: "gifts-promo-bags-sublimation-tote-bagwhite-navy-blue" },
   { kind: "product", productId: "personalized-engraving-business-gifts-engraving-leather-passport-holder-pack-5" },
-  { kind: "collection", categorySlug: "business-printing", subcategorySlug: "business-cards", label: "Printing & Signage" },
+  { kind: "collection", categorySlug: "business-printing", subcategorySlug: "business-cards", label: "Printing & Signage", scope: "category" },
 ];
 
 function resolveProductSlot(productId: string): HomepageFeaturedItem | null {
@@ -103,14 +116,17 @@ function resolveCollectionCard(slot: Extract<CuratedSlot, { kind: "collection" }
   const image = resolveSubcategoryImage(slot.categorySlug, slot.subcategorySlug);
   if (!image) return null; // No photography at all for this category yet -- drop the slot rather than show an empty tile.
 
-  const siblings = SHOP_PRODUCTS.filter((p) => p.categorySlug === slot.categorySlug && p.subcategorySlug === slot.subcategorySlug);
+  const scope = slot.scope ?? "subcategory";
+  const siblings = SHOP_PRODUCTS.filter(
+    (p) => p.categorySlug === slot.categorySlug && (scope === "category" || p.subcategorySlug === slot.subcategorySlug),
+  );
   const priced = siblings.filter((p): p is ShopProduct & { startingPrice: number } => p.priceStatus === "priced" && p.startingPrice !== null);
   const cheapest = priced.length > 0 ? priced.reduce((min, p) => (p.startingPrice < min.startingPrice ? p : min)) : null;
 
   return {
     kind: "collection",
     label: slot.label,
-    href: `/products/${slot.categorySlug}/${slot.subcategorySlug}`,
+    href: scope === "category" ? `/products/${slot.categorySlug}` : `/products/${slot.categorySlug}/${slot.subcategorySlug}`,
     image,
     startingPrice: cheapest?.startingPrice ?? null,
     priceUnit: cheapest?.priceUnit ?? null,

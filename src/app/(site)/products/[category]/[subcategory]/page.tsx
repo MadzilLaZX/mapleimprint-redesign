@@ -11,8 +11,9 @@ import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { getProductsBySubcategory, subcategorySlugify } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
 import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
-import { partitionByPriceStatus, sortByImageReliability } from "@/lib/shopQuery";
+import { isKnownUnreliableImageHost, partitionByPriceStatus, sortByImageReliability } from "@/lib/shopQuery";
 import { catalogueDisplayPrice, resolveProductPriceStatus } from "@/lib/studio/pricing";
+import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
 
 function findSubcategory(categorySlug: string, subcategorySlug: string) {
   const cat = PRODUCT_CATEGORIES.find((c) => c.slug === categorySlug);
@@ -72,6 +73,22 @@ export default async function SubcategoryPage({
   const sortedPriced = sortByImageReliability(priced, (p) => resolveCover(p)?.url ?? null);
   const products = [...sortedPriced, ...quoteRequired, ...pricePending];
 
+  // The cheapest genuinely-purchasable blank price in this subcategory, surfaced right under the
+  // title -- added 2026-12-22 after the owner found a real $3.99 blank tee that customers would
+  // otherwise have had to scroll to position ~145 to discover on its own card. Computed fresh from
+  // the same catalogueDisplayPrice() every card below uses, never hardcoded, and never shown
+  // unless a real priced product backs it.
+  const cheapestPrice = priced.reduce<number | null>((min, p) => {
+    const price = catalogueDisplayPrice(p);
+    if (price === null) return min;
+    return min === null || price < min ? price : min;
+  }, null);
+  const cheapestPriceUnit = cheapestPrice !== null ? priceUnitLabel(priced.find((p) => catalogueDisplayPrice(p) === cheapestPrice)!) : null;
+
+  // Same catalogue data /shop already sorts/filters over -- linking there instead of rebuilding
+  // sort controls on this static page reuses tested functionality rather than duplicating it.
+  const sortByPriceHref = `/shop?category=${category}&subcategory=${subcategory}&sort=price-asc`;
+
   return (
     <>
       <PageHeader
@@ -83,6 +100,21 @@ export default async function SubcategoryPage({
             : "New products are being added to this subcategory."
         }
       />
+
+      {cheapestPrice !== null && (
+        <div className="border-y border-line bg-white">
+          <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-3 px-6 py-4 sm:flex-row sm:items-center lg:px-8">
+            <p className="font-display text-lg font-semibold text-ink-900">
+              Blanks from {formatUnitPrice(cheapestPrice)}
+              <span className="font-normal text-muted"> / {cheapestPriceUnit}</span>
+            </p>
+            <Link href={sortByPriceHref} className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 hover:text-orange">
+              Sort by price & filter
+              <ArrowUpRight className="size-3.5" weight="bold" />
+            </Link>
+          </div>
+        </div>
+      )}
 
       <Section tone="canvas">
         {products.length === 0 ? (
@@ -102,18 +134,28 @@ export default async function SubcategoryPage({
               // sort above used, so order and displayed image can never disagree.
               const cover = resolveCover(product);
               const displayPrice = catalogueDisplayPrice(product);
+              // A product whose cover is on a confirmed-blocked supplier CDN will always render
+              // ProductImage's fallback -- giving it the same full aspect-[4/5] photo frame as a
+              // genuinely photographed product just produces a large empty box. Added 2026-12-22:
+              // a compact treatment (smaller square icon, no redundant "Image coming soon" text,
+              // colour/size info filling the space a photo would have used) for exactly these
+              // products -- every product, price and link is unchanged, only the amount of empty
+              // space this specific state occupies.
+              const hasReliableImage = !!cover?.url && !isKnownUnreliableImageHost(cover.url);
               return (
                 <Reveal key={product.slug} delay={i * 0.04}>
                   <Link
                     href={`/products/${category}/${subcategory}/${product.slug}`}
                     className="group flex h-full flex-col overflow-hidden rounded-2xl bg-white"
                   >
-                    <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
+                    <div className={`relative w-full overflow-hidden bg-canvas ${hasReliableImage ? "aspect-[4/5]" : "aspect-[5/2]"}`}>
                       <ProductImage
                         src={cover?.url ?? null}
                         alt={product.name}
                         sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
                         priority={i < 4}
+                        showLabel={hasReliableImage}
+                        iconClassName={hasReliableImage ? undefined : "size-5"}
                         className="object-cover transition-transform duration-700 ease-[var(--ease-premium)] group-hover:scale-105"
                       />
                     </div>
@@ -127,6 +169,13 @@ export default async function SubcategoryPage({
                         </h3>
                         <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-muted transition-colors group-hover:text-orange" weight="bold" />
                       </div>
+                      {!hasReliableImage && (product.colours.length > 0 || product.sizes.length > 0) && (
+                        <p className="mt-1 text-xs text-muted">
+                          {product.colours.length > 0 && `${product.colours.length} colour${product.colours.length === 1 ? "" : "s"}`}
+                          {product.colours.length > 0 && product.sizes.length > 0 && " · "}
+                          {product.sizes.length > 0 && `${product.sizes[0]}–${product.sizes[product.sizes.length - 1]}`}
+                        </p>
+                      )}
                       {displayPrice !== null && (
                         <p className="mt-2 text-sm font-semibold text-ink-900">
                           From ${displayPrice.toFixed(2)}

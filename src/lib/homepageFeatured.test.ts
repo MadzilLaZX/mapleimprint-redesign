@@ -47,10 +47,19 @@ test("getHomepageFeaturedProducts: a collection card only carries a starting pri
   }
 });
 
-test("getHomepageFeaturedProducts: collection cards link directly to their real subcategory page", () => {
+test("getHomepageFeaturedProducts: collection cards link to a real destination that actually matches what the label promises", () => {
   const items = getHomepageFeaturedProducts();
+  // Labels broader than a single subcategory (Phase 3, 2026-12-22 -- independent browser
+  // inspection found "Hats & Accessories" linking only to caps, "Workwear & Quarter-Zips" only to
+  // construction, "Printing & Signage" only to business cards) must link to the real category hub
+  // page (/products/[category]/page.tsx), not one arbitrary subcategory underneath it.
+  const categoryScopedLabels = new Set(["Hats & Accessories", "Workwear & Quarter-Zips", "Printing & Signage"]);
   for (const item of items) {
     if (item.kind !== "collection") continue;
-    assert.match(item.href, /^\/products\/[a-z-]+\/[a-z-]+$/, `${item.label}'s href "${item.href}" doesn't look like a real subcategory page`);
+    if (categoryScopedLabels.has(item.label)) {
+      assert.match(item.href, /^\/products\/[a-z-]+$/, `${item.label}'s href "${item.href}" should scope to its whole category hub, not one subcategory`);
+    } else {
+      assert.match(item.href, /^\/products\/[a-z-]+\/[a-z-]+$/, `${item.label}'s href "${item.href}" doesn't look like a real subcategory page`);
+    }
   }
 });
