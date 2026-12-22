@@ -20,6 +20,19 @@ export interface MockProjectOptions {
   categorySlug: string;
   subcategorySlug: string;
   productName: string;
+  /** Defaults to "Test Colour" -- override with a real catalogue colour name (paired with
+   *  `mockupImages` below) when a test needs the REAL per-colour garment photo resolution path
+   *  (backgroundUrlFor() in printAreas.ts keys off this exact string), not just the Studio editor
+   *  chrome itself. */
+  colourName?: string;
+  /** Defaults to `{}` (no photo -- MockupImageLayer renders nothing, which is correct for the
+   *  generic drinkware/paper-product tests that don't care about photo resolution at all). The
+   *  real POST /api/studio route computes these from the product's actual supplier-sourced
+   *  colour images server-side; set this explicitly to a real `cdn.ssactivewear.com`/
+   *  `media.sanmarcanada.com` URL to exercise that exact resolved path in a test (e.g. Phase 4's
+   *  Studio-canvas CORS/load-resilience verification), since this mock otherwise bypasses the
+   *  real server-side resolution entirely. */
+  mockupImages?: Partial<Record<"front" | "back", string>>;
 }
 
 function emptyProjectRecord(opts: MockProjectOptions, objects: unknown[] = []) {
@@ -31,7 +44,7 @@ function emptyProjectRecord(opts: MockProjectOptions, objects: unknown[] = []) {
     subcategorySlug: opts.subcategorySlug,
     productName: opts.productName,
     brandName: "Maple Imprint",
-    colourName: "Test Colour",
+    colourName: opts.colourName ?? "Test Colour",
     sizeBreakdown: [{ size: "One size", qty: 24 }],
     totalQuantity: 24,
     productTemplateVersion: "e2e-test",
@@ -44,7 +57,7 @@ function emptyProjectRecord(opts: MockProjectOptions, objects: unknown[] = []) {
       total: (12 + 4) * 24,
       printRuleVersion: "e2e-test",
     },
-    mockupImages: {},
+    mockupImages: opts.mockupImages ?? {},
     status: "draft",
     revision: 0,
     sides: [{ id: "side-1", sideType: opts.sideType, ...dims, objects }],

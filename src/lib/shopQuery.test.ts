@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sortProducts, isKnownUnreliableImageHost, sortByImageReliability, partitionByPriceStatus, searchProducts, buildShopUrl } from "./shopQuery.ts";
+import { sortProducts, isKnownUnreliableImageHost, sortByImageReliability, partitionByPriceStatus, pickCheapestRepresentative, searchProducts, buildShopUrl } from "./shopQuery.ts";
 import type { ShopProduct } from "./shopProducts.ts";
 import type { ProductPriceStatus } from "./studio/pricing.ts";
 
@@ -155,4 +155,34 @@ test("sortByImageReliability: does not mutate the input array", () => {
   const original = [...items];
   sortByImageReliability(items, (x) => x.img);
   assert.deepEqual(items, original);
+});
+
+test("pickCheapestRepresentative: excludes a youth/infant item UP FRONT, not just as a tiebreaker -- found via a real 'Infant Fleece Bodysuit' being the single cheapest reliable-photo Hoodie with nothing tied against it", () => {
+  const items = [
+    { name: "Infant Fleece Bodysuit", price: 17.99 },
+    { name: "Unisex Crewneck Fleece", price: 19.99 },
+    { name: "Toddler Pullover Fleece Hoodie", price: 25.99 },
+  ];
+  const result = pickCheapestRepresentative(items, (x) => x.price, (x) => x.name);
+  assert.equal(result?.name, "Unisex Crewneck Fleece");
+});
+
+test("pickCheapestRepresentative: still picks the plain cheapest when multiple adult items tie", () => {
+  const items = [
+    { name: "Men's Polo", price: 11.99 },
+    { name: "Women's Polo", price: 11.99 },
+    { name: "Youth Polo", price: 9.99 },
+  ];
+  const result = pickCheapestRepresentative(items, (x) => x.price, (x) => x.name);
+  assert.equal(result?.price, 11.99);
+});
+
+test("pickCheapestRepresentative: falls back to the youth-only pool if literally nothing adult exists, rather than returning null", () => {
+  const items = [{ name: "Toddler Tee", price: 5.99 }];
+  const result = pickCheapestRepresentative(items, (x) => x.price, (x) => x.name);
+  assert.equal(result?.name, "Toddler Tee");
+});
+
+test("pickCheapestRepresentative: null for an empty list", () => {
+  assert.equal(pickCheapestRepresentative([], (x) => x, (x) => String(x)), null);
 });

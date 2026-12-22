@@ -1,35 +1,38 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getHomepageFeaturedProducts } from "./homepageFeatured.ts";
-import { isKnownUnreliableImageHost } from "./shopQuery.ts";
+import { isKnownUnreliableImageHost, pickCheapestRepresentative } from "./shopQuery.ts";
+import { SHOP_PRODUCTS } from "./shopProducts.ts";
 
 // Phase 4 (2026-12-22): the owner explicitly chose an apparel-first homepage order over the prior
 // reliable-image-first ordering, accepting a collection card (never an individual placeholder)
 // wherever apparel has no genuine per-product photo yet. The curated order itself is fixed and
 // must never be reshuffled by image reliability.
 //
-// UPDATED (2026-12-23): comparing by categorySlug/subcategorySlug rather than by label/name text --
-// since S&S was removed from KNOWN_UNRELIABLE_IMAGE_HOSTS (see shopQuery.ts), the T-Shirts,
-// Hoodies, Polos and Workwear flagship products (all S&S-sourced) now correctly auto-upgrade from
-// collection cards to real product cards, each with its own product name/label text -- the
-// category/subcategory identity is the actual invariant this test cares about, not which kind of
-// card currently renders it.
+// UPDATED (2026-12-23): comparing by categorySlug (and, for the three subcategory-scoped slots,
+// subcategorySlug) rather than by label/name text -- since S&S was removed from
+// KNOWN_UNRELIABLE_IMAGE_HOSTS (see shopQuery.ts), the T-Shirts, Hoodies, Polos and Workwear
+// flagship products (all S&S-sourced) now correctly auto-upgrade from collection cards to real
+// product cards, each with its own product name/label text -- the category identity is the actual
+// invariant this test cares about, not which kind of card currently renders it.
+//
+// Workwear is deliberately checked by categorySlug ONLY (not a fixed subcategory): it's a
+// category-scoped slot (Phase 2, 2026-12-23 rework) whose dynamic cheapest-in-scope selection can
+// legitimately land on any subcategory within workwear-uniforms as prices/photos change -- pinning
+// it to one subcategory would make this test assert a hand-pick the architecture no longer makes.
 test("getHomepageFeaturedProducts: apparel leads the rail, in the owner's specified category order", () => {
   const items = getHomepageFeaturedProducts();
   assert.ok(items.length > 0, "expected at least one resolved featured item against the real catalogue");
 
-  const slugs = items.map((item) =>
-    item.kind === "collection" ? null : `${item.product.categorySlug}/${item.product.subcategorySlug}`,
-  );
+  const categorySlugs = items.map((item) => (item.kind === "collection" ? null : item.product.categorySlug));
+  const subcategorySlugs = items.map((item) => (item.kind === "collection" ? null : item.product.subcategorySlug));
   const collectionLabels = items.map((item) => (item.kind === "collection" ? item.label : null));
-  const expectedLeadOrder = [
-    "custom-apparel/t-shirts",
-    "custom-apparel/hoodies-sweatshirts",
-    "custom-apparel/polos",
-    "workwear-uniforms/construction",
-  ];
-  const actualLeadOrder = items.slice(0, 4).map((item, i) => slugs[i] ?? collectionLabels[i]);
-  assert.deepEqual(actualLeadOrder, expectedLeadOrder);
+
+  const expectedLeadCategoryOrder = ["custom-apparel", "custom-apparel", "custom-apparel", "workwear-uniforms"];
+  const actualLeadCategoryOrder = items.slice(0, 4).map((item, i) => categorySlugs[i] ?? collectionLabels[i]);
+  assert.deepEqual(actualLeadCategoryOrder, expectedLeadCategoryOrder);
+
+  assert.deepEqual(subcategorySlugs.slice(0, 3), ["t-shirts", "hoodies-sweatshirts", "polos"]);
 });
 
 test("getHomepageFeaturedProducts: every resolved item has a real, non-null image (never a broken/missing card)", () => {
@@ -59,6 +62,47 @@ test("getHomepageFeaturedProducts: a collection card only carries a starting pri
       assert.ok(item.priceUnit, `${item.label} has a startingPrice but no priceUnit`);
     } else {
       assert.equal(item.priceUnit, null, `${item.label} has no startingPrice but a non-null priceUnit`);
+    }
+  }
+});
+
+// REGRESSION (Phase 2, 2026-12-23): the prior hand-picked flagshipProductId for each of these four
+// slots was chosen purely for photo quality -- once S&S came off KNOWN_UNRELIABLE_IMAGE_HOSTS, all
+// four auto-upgraded at once to their own (sometimes far pricier) product cards: a $108.99 Adidas
+// hoodie and a $52.99 Adidas polo, each well above that category's real cheapest purchasable item.
+// This asserts the commercial fix directly: whatever product each slot resolves to today, it must
+// genuinely BE the cheapest priced, reliable-photo, adult/unisex item in its own scope -- not a
+// stale hand-pick that happens to look cheap right now.
+test("getHomepageFeaturedProducts: T-Shirts/Hoodies/Polos/Workwear resolve to the genuinely cheapest in-scope product, never a pricier hand-pick", () => {
+  const scopes: { categorySlug: string; subcategorySlug: string | null; label: string }[] = [
+    { categorySlug: "custom-apparel", subcategorySlug: "t-shirts", label: "T-Shirts" },
+    { categorySlug: "custom-apparel", subcategorySlug: "hoodies-sweatshirts", label: "Hoodies & Sweatshirts" },
+    { categorySlug: "custom-apparel", subcategorySlug: "polos", label: "Polos" },
+    { categorySlug: "workwear-uniforms", subcategorySlug: null, label: "Workwear & Quarter-Zips" },
+  ];
+  const items = getHomepageFeaturedProducts();
+
+  for (const scope of scopes) {
+    const siblings = SHOP_PRODUCTS.filter(
+      (p) => p.categorySlug === scope.categorySlug && (scope.subcategorySlug === null || p.subcategorySlug === scope.subcategorySlug),
+    );
+    const reliablePriced = siblings.filter(
+      (p) => p.priceStatus === "priced" && p.startingPrice !== null && p.image && !isKnownUnreliableImageHost(p.image),
+    );
+    // Same youth-exclusion rule the implementation itself applies (pickCheapestRepresentative) --
+    // an infant/toddler item being nominally cheapest shouldn't make this test expect one either.
+    const expectedFlagship = pickCheapestRepresentative(reliablePriced, (p) => p.startingPrice!, (p) => p.name);
+    const expectedMinPrice = expectedFlagship?.startingPrice;
+
+    const resolved = items.find((item) =>
+      item.kind === "product"
+        ? item.product.categorySlug === scope.categorySlug && (scope.subcategorySlug === null || item.product.subcategorySlug === scope.subcategorySlug)
+        : item.label === scope.label,
+    );
+    assert.ok(resolved, `expected a resolved homepage item for ${scope.label}`);
+    assert.equal(resolved!.kind, "product", `expected ${scope.label} to auto-upgrade to a product card given reliable-photo candidates exist`);
+    if (resolved!.kind === "product") {
+      assert.equal(resolved!.product.startingPrice, expectedMinPrice, `${scope.label} should show its genuinely cheapest in-scope product, not a pricier hand-pick`);
     }
   }
 });

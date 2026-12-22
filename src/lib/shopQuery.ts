@@ -96,17 +96,20 @@ export function parseSort(value: string | undefined): ShopSort {
  *  CatalogueProduct to check instead. */
 const YOUTH_NAME_PATTERN = /\b(youth|kids?|toddler|infant)\b/i;
 
-/** Picks the cheapest item by `getPrice`, preferring a genuinely adult/unisex product when
- *  multiple items tie at the same lowest price -- added 2026-12-23 after a general apparel
- *  collection's "cheapest" representative turned out to be a youth-only SKU, which isn't what a
- *  shopper comparing general sizing/fit expects to anchor on. Falls back to the first tied item
- *  (not a crash) if every tied option happens to be youth-specific -- never leaves the collection
- *  unpriced just because of this preference. */
+/** Picks the cheapest item by `getPrice`, from among genuinely adult/unisex products first --
+ *  found 2026-12-23 that a weaker version of this (only tie-breaking between equally-cheap items)
+ *  was insufficient: a homepage Hoodies slot's single cheapest reliable-photo item was "Infant
+ *  Fleece Bodysuit," with nothing else tied at its price to break a tie against at all. Youth/kids/
+ *  toddler/infant items are now excluded from consideration UP FRONT whenever at least one
+ *  genuinely adult/unisex item exists, not just used as a tiebreaker -- falls back to the full,
+ *  unfiltered list (picking the plain cheapest) only if literally every candidate is youth-specific,
+ *  so a genuinely youth-only subcategory still gets priced rather than coming back empty. */
 export function pickCheapestRepresentative<T>(items: T[], getPrice: (item: T) => number, getName: (item: T) => string): T | null {
   if (items.length === 0) return null;
-  const minPrice = Math.min(...items.map(getPrice));
-  const tied = items.filter((item) => getPrice(item) === minPrice);
-  return tied.find((item) => !YOUTH_NAME_PATTERN.test(getName(item))) ?? tied[0];
+  const adultItems = items.filter((item) => !YOUTH_NAME_PATTERN.test(getName(item)));
+  const pool = adultItems.length > 0 ? adultItems : items;
+  const minPrice = Math.min(...pool.map(getPrice));
+  return pool.find((item) => getPrice(item) === minPrice) ?? null;
 }
 
 /** Three-way catalogue ordering: PRICED, then genuine QUOTE_REQUIRED (a permanent business/

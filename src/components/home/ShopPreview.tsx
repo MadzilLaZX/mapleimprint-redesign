@@ -189,6 +189,7 @@ export function ShopPreview({ items }: { items: HomepageFeaturedItem[] }) {
                     ) : (
                       <ShopPreviewCard
                         product={item.product}
+                        fallback={item.fallback}
                         priority={i < 4}
                         reduce={!!reduce}
                         onPrefetch={() => router.prefetch(href)}
@@ -253,22 +254,40 @@ export function ShopPreview({ items }: { items: HomepageFeaturedItem[] }) {
   );
 }
 
+/** Phase 3 (2026-12-23) -- geographic/supplier image failure resilience: a real customer whose
+ *  location can't reach a given supplier CDN sees ProductImage's onError fire for this tile's
+ *  photo. Rather than the generic "Image coming soon" icon (still correct everywhere else on the
+ *  site), the WHOLE tile morphs into the same honest collection-card presentation a curated
+ *  collection slot already uses -- this product's own category's approved photo, real label, real
+ *  cheapest-in-category price and real category link (homepageFeatured.ts's `fallback`), never a
+ *  mismatched price/photo borrowed from a different product. Falls back to ProductImage's own icon
+ *  only if that category has no approved photo at all (`fallback === null`). The href only ever
+ *  changes once, driven by `imageFailed` flipping during initial load -- by the time a customer
+ *  could plausibly click, the state has already settled, so this never rewrites the destination
+ *  underneath an in-flight navigation. */
 function ShopPreviewCard({
   product,
+  fallback,
   priority,
   reduce,
   onPrefetch,
 }: {
   product: ShopProduct;
+  fallback: HomepageCollectionCard | null;
   priority: boolean;
   reduce: boolean;
   onPrefetch: () => void;
 }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const showFallbackCard = imageFailed && fallback !== null;
+  const href = showFallbackCard ? fallback.href : product.href;
+  const imageSrc = showFallbackCard ? fallback.image : product.image;
+
   // Text lives inside its own solid white card (not floating on the section's dark-to-light
   // gradient) so it stays legible regardless of exactly where that gradient sits behind it.
   return (
     <Link
-      href={product.href}
+      href={href}
       onMouseEnter={onPrefetch}
       onFocus={onPrefetch}
       draggable={false}
@@ -276,35 +295,65 @@ function ShopPreviewCard({
     >
       <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
         <ViewTransition name={`product-${product.id}`}>
+          {/* key={imageSrc}: swapping from the product's own (failed) photo to the category's
+           *  fallback photo is a genuinely different image, not a prop tweak on the same one --
+           *  remounting gives it ProductImage's own fresh `failed` state so the fallback photo
+           *  gets a real, un-prejudiced load attempt instead of inheriting the first photo's
+           *  already-failed status. */}
           <ProductImage
-            src={product.image}
-            alt={product.name}
+            key={imageSrc ?? "none"}
+            src={imageSrc}
+            alt={showFallbackCard ? `${fallback.label} collection` : product.name}
             sizes="(min-width: 1280px) 23vw, (min-width: 1024px) 29vw, (min-width: 640px) 46vw, 82vw"
             priority={priority}
             className={`object-cover transition-transform duration-200 ease-[var(--ease-premium)] ${reduce ? "" : "group-hover:scale-[1.02]"}`}
-            fallbackSubtitle={product.brandName}
+            fallbackSubtitle={showFallbackCard ? null : product.brandName}
+            onFail={() => setImageFailed(true)}
           />
         </ViewTransition>
       </div>
       <div className="p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">{product.categoryName}</p>
-        <h3 className="mt-1 line-clamp-2 h-[3rem] font-display font-semibold text-ink-900">{product.name}</h3>
-        <p className="mt-1 text-sm font-semibold text-ink-900">
-          {product.startingPrice !== null ? (
-            <>
-              From {formatUnitPrice(product.startingPrice)}
-              <span className="font-normal text-muted"> / {product.priceUnit}</span>
-            </>
-          ) : product.priceStatus === "quote_required" ? (
-            <span className="font-normal text-muted">Quote required</span>
-          ) : (
-            <span className="font-normal text-muted">Price unavailable</span>
-          )}
-        </p>
-        <span className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 transition-transform duration-200 ease-[var(--ease-premium)] group-hover:translate-x-0.5">
-          View Product
-          <ArrowRight className="size-3.5" weight="bold" />
-        </span>
+        {showFallbackCard ? (
+          <>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">Shop the collection</p>
+            <h3 className="mt-1 line-clamp-2 h-[3rem] font-display font-semibold text-ink-900">{fallback.label}</h3>
+            <p className="mt-1 text-sm font-semibold text-ink-900">
+              {fallback.startingPrice !== null ? (
+                <>
+                  {fallback.isBlankPurchasable ? "Blank from" : "From"} {formatUnitPrice(fallback.startingPrice)}
+                  <span className="font-normal text-muted"> / {fallback.priceUnit}</span>
+                </>
+              ) : (
+                <span className="font-normal text-muted">Explore the collection</span>
+              )}
+            </p>
+            <span className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 transition-transform duration-200 ease-[var(--ease-premium)] group-hover:translate-x-0.5">
+              Explore {fallback.label}
+              <ArrowRight className="size-3.5" weight="bold" />
+            </span>
+          </>
+        ) : (
+          <>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">{product.categoryName}</p>
+            <h3 className="mt-1 line-clamp-2 h-[3rem] font-display font-semibold text-ink-900">{product.name}</h3>
+            <p className="mt-1 text-sm font-semibold text-ink-900">
+              {product.startingPrice !== null ? (
+                <>
+                  From {formatUnitPrice(product.startingPrice)}
+                  <span className="font-normal text-muted"> / {product.priceUnit}</span>
+                </>
+              ) : product.priceStatus === "quote_required" ? (
+                <span className="font-normal text-muted">Quote required</span>
+              ) : (
+                <span className="font-normal text-muted">Price unavailable</span>
+              )}
+            </p>
+            <span className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 transition-transform duration-200 ease-[var(--ease-premium)] group-hover:translate-x-0.5">
+              View Product
+              <ArrowRight className="size-3.5" weight="bold" />
+            </span>
+          </>
+        )}
       </div>
     </Link>
   );
