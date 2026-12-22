@@ -5,13 +5,29 @@ adjust names/tone as needed, and send from whoever holds the wholesale account w
 (these questions typically need to come from the account holder, not a third party). Fill in the
 `[brackets]` before sending.
 
-**STATUS (2026-11-22): finalized, NOT sent — awaiting the owner's explicit approval to send.**
+**STATUS (2026-12-22): still NOT sent — still awaiting the owner's explicit approval to send.**
 For the image-access problem specifically, **1a** (SanMar) and **2a** (S&S) are the two drafts to
 actually send — both now explicitly ask about (a) whether authorized resellers/wholesale accounts
 may display the supplier's product images on their own e-commerce site at all, and (b) explicit
 permission to cache/rehost those images on Maple's own infrastructure/CDN, so there is no live
 hotlinking dependency going forward either way the supplier answers. See each draft's own header
 for what prompted it and exactly what evidence it cites.
+
+**UPDATE (2026-12-22):** re-verified the referer-based block live, today, against both suppliers
+(not relying on the November evidence alone) — still reproduces exactly: `media.sanmarcanada.com`
+returns 200 with no referrer and 403 specifically when `Referer: https://mapleimprint.ca/` is set;
+`cdn.ssactivewear.com` returns 403 regardless. Also checked both suppliers' own publicly-promoted
+image resources directly:
+- SanMar's Image Library (linked from sanmarcanada.com as "thousands of downloadable assets...
+  available in both high and low resolution") sits behind a login at `sanmarcanada.com/imglib` —
+  its public landing page doesn't state usage/reseller terms, so draft **1a** below now asks
+  specifically whether our existing wholesale account already has Image Library access and, if so,
+  what its terms actually say about e-commerce display and rehosting.
+- S&S's marketing/image-library pages (`en-ca.ssactivewear.com/marketing/imagelibrary` etc.) return
+  403 to a plain, unauthenticated browser-style request — indistinguishable from here as either an
+  account-login wall or their CDN's own bot-management (the same Cloudflare signature already seen
+  on their image CDN). Draft **2a** now asks S&S directly which of those it is and how an
+  authorized account actually reaches that resource.
 
 ---
 
@@ -74,14 +90,17 @@ unconfirmed.
 >
 > 1. Whether authorized resellers may display SanMar product images on their own e-commerce
 >    websites.
-> 2. Whether there is an approved image library, API, or downloadable product-image catalogue we
->    can use.
+> 2. We found the Image Library linked from sanmarcanada.com (sign-in at `/imglib`) — does our
+>    existing wholesale account already have access to it, and if so, do its terms permit using
+>    those images on our own e-commerce product pages (not just marketing collateral)?
 > 3. **Whether we may cache and rehost SanMar product images on our own infrastructure/CDN** under
 >    our wholesale account, rather than depending on live hotlinking from `media.sanmarcanada.com`
 >    going forward — we're happy to credit/attribute SanMar however required, and to limit this to
 >    products we actually carry.
 > 4. Whether our website domain needs to be allowlisted for image access, if hotlinking is in fact
 >    the intended access pattern once authorized.
+> 5. Is there bulk/automated download access (FTP, a ZIP export, an API endpoint) for the Image
+>    Library's assets, so we can pull images for our full catalogue rather than one at a time?
 >
 > We would appreciate guidance on the recommended integration method.
 >
@@ -172,7 +191,11 @@ the exact contact method)
 >    are the product photos in those catalogs licensed for us to extract and display per-item on
 >    our own e-commerce product pages (not just as a branded PDF/print piece), or are they intended
 >    for marketing collateral only?
-> 5. While we're in touch — generating an API key for product/pricing/inventory data sync as well
+> 5. We also tried your Marketing Tools pages (Image Library, Data Library) directly at
+>    `en-ca.ssactivewear.com/marketing/` and got HTTP 403 on every one, even just browsing them —
+>    is that an account-login wall, or something else blocking the request? What's the correct way
+>    for an authorized wholesale account to reach those resources?
+> 6. While we're in touch — generating an API key for product/pricing/inventory data sync as well
 >    (we understand this is done via "My Account"), if that's a separate step from the above.
 >
 > Happy to hop on a call if that's easier, or to provide our account number/domain for

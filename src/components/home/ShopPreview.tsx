@@ -12,6 +12,7 @@ import { Reveal, RevealGroup, RevealItem } from "@/components/ui/Reveal";
 import { ProductImage } from "@/components/ui/ProductImage";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
 import type { ShopProduct } from "@/lib/shopProducts";
+import type { HomepageCollectionCard, HomepageFeaturedItem } from "@/lib/homepageFeatured";
 
 const CARD_WIDTH = "w-[82%] shrink-0 snap-start sm:w-[46%] lg:w-[29%] xl:w-[23%]";
 
@@ -23,8 +24,13 @@ const CARD_WIDTH = "w-[82%] shrink-0 snap-start sm:w-[46%] lg:w-[29%] xl:w-[23%]
  *  product morphs its photo into place instead of cutting to a new page. See ProductGallery.tsx
  *  and ProductCard.tsx for the other half of each match, and next.config.ts for the feature flag.
  *  Background is a static dark-to-canvas gradient, not scroll-linked — a seamless blend into
- *  TrustStrip's white below it that can't jank or flash if a scroll listener misfires. */
-export function ShopPreview({ products }: { products: ShopProduct[] }) {
+ *  TrustStrip's white below it that can't jank or flash if a scroll listener misfires.
+ *
+ *  Each rail item is either a real product tile or a collection tile (see homepageFeatured.ts) --
+ *  the curated, apparel-first order those items arrive in is never reshuffled here by image
+ *  reliability; that tradeoff was a deliberate owner decision (Phase 4, 2026-12-22), not an
+ *  oversight. */
+export function ShopPreview({ items }: { items: HomepageFeaturedItem[] }) {
   const router = useRouter();
   const reduce = useReducedMotion();
   const railRef = useRef<HTMLDivElement>(null);
@@ -57,7 +63,7 @@ export function ShopPreview({ products }: { products: ShopProduct[] }) {
     };
   }, []);
 
-  if (products.length === 0) return null;
+  if (items.length === 0) return null;
 
   // Edge fades reveal the real section background through transparency (a CSS mask) rather than
   // painting a solid-color bar on top of it — a painted overlay can't match the background's own
@@ -172,16 +178,24 @@ export function ShopPreview({ products }: { products: ShopProduct[] }) {
               }}
               className="no-scrollbar flex cursor-grab gap-5 overflow-x-auto px-6 pb-20 [--edge-fade:40px] active:cursor-grabbing snap-x snap-proximity touch-pan-x lg:px-8 lg:[--edge-fade:64px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange"
             >
-              {products.map((product, i) => (
-                <RevealItem key={product.id} className={CARD_WIDTH}>
-                  <ShopPreviewCard
-                    product={product}
-                    priority={i < 4}
-                    reduce={!!reduce}
-                    onPrefetch={() => router.prefetch(product.href)}
-                  />
-                </RevealItem>
-              ))}
+              {items.map((item, i) => {
+                const href = item.kind === "collection" ? item.href : item.product.href;
+                const key = item.kind === "collection" ? item.href : item.product.id;
+                return (
+                  <RevealItem key={key} className={CARD_WIDTH}>
+                    {item.kind === "collection" ? (
+                      <ShopPreviewCollectionCard item={item} priority={i < 4} reduce={!!reduce} onPrefetch={() => router.prefetch(href)} />
+                    ) : (
+                      <ShopPreviewCard
+                        product={item.product}
+                        priority={i < 4}
+                        reduce={!!reduce}
+                        onPrefetch={() => router.prefetch(href)}
+                      />
+                    )}
+                  </RevealItem>
+                );
+              })}
 
               <RevealItem className={CARD_WIDTH}>
                 <Link
@@ -288,6 +302,61 @@ function ShopPreviewCard({
         </p>
         <span className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 transition-transform duration-200 ease-[var(--ease-premium)] group-hover:translate-x-0.5">
           View Product
+          <ArrowRight className="size-3.5" weight="bold" />
+        </span>
+      </div>
+    </Link>
+  );
+}
+
+/** A collection tile -- used wherever a curated homepage slot has real, approved category
+ *  photography but no single product's own photo is reliable yet (see homepageFeatured.ts). The
+ *  "Shop the collection" eyebrow is deliberate: it's the one visual cue that tells a customer this
+ *  photo represents the whole category, not one specific garment -- never letting a category shot
+ *  pass as an individual product's own photography. */
+function ShopPreviewCollectionCard({
+  item,
+  priority,
+  reduce,
+  onPrefetch,
+}: {
+  item: HomepageCollectionCard;
+  priority: boolean;
+  reduce: boolean;
+  onPrefetch: () => void;
+}) {
+  return (
+    <Link
+      href={item.href}
+      onMouseEnter={onPrefetch}
+      onFocus={onPrefetch}
+      draggable={false}
+      className="group block select-none overflow-hidden rounded-2xl bg-white shadow-[0_24px_60px_-28px_rgba(0,0,0,0.55)]"
+    >
+      <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
+        <ProductImage
+          src={item.image}
+          alt={`${item.label} collection`}
+          sizes="(min-width: 1280px) 23vw, (min-width: 1024px) 29vw, (min-width: 640px) 46vw, 82vw"
+          priority={priority}
+          className={`object-cover transition-transform duration-200 ease-[var(--ease-premium)] ${reduce ? "" : "group-hover:scale-[1.02]"}`}
+        />
+      </div>
+      <div className="p-4">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">Shop the collection</p>
+        <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] font-display font-semibold text-ink-900">{item.label}</h3>
+        <p className="mt-1 text-sm font-semibold text-ink-900">
+          {item.startingPrice !== null ? (
+            <>
+              From {formatUnitPrice(item.startingPrice)}
+              <span className="font-normal text-muted"> / {item.priceUnit}</span>
+            </>
+          ) : (
+            <span className="font-normal text-muted">Explore the collection</span>
+          )}
+        </p>
+        <span className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 transition-transform duration-200 ease-[var(--ease-premium)] group-hover:translate-x-0.5">
+          Explore {item.label}
           <ArrowRight className="size-3.5" weight="bold" />
         </span>
       </div>

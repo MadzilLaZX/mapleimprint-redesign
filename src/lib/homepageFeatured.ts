@@ -1,51 +1,127 @@
 import { SHOP_PRODUCTS, type ShopProduct } from "@/lib/shopProducts";
-import { sortByImageReliability } from "@/lib/shopQuery";
+import { isKnownUnreliableImageHost } from "@/lib/shopQuery";
+import { resolveSubcategoryImage } from "@/lib/subcategoryImage";
 
-// Hand-curated homepage Shop Preview rail — deliberately alternates product families (apparel /
-// headwear / workwear / drinkware / print / promo / signage / personalized gifts) rather than
-// defaulting to a row of t-shirts. Resolved against the real SHOP_PRODUCTS catalogue below, never
-// duplicated here — this list only names WHICH real products to feature and in what order; name/
-// price/image/slug/href all come from the single source of truth. To change what's featured
-// later, edit this array only.
-const FEATURED_PRODUCT_IDS: string[] = [
-  "custom-apparel-t-shirts-allpro-men-s-pro-lock-performance-t-shirt",
-  "hats-accessories-caps-columbia-bora-bora-booney",
-  "drinkware-mugs-sublimation-mug-11oz-white-case-36",
-  "custom-apparel-hoodies-sweatshirts-adidas-men-s-ultimate365-elevated-hoodie",
-  "signs-banners-indoor-signs-rigid-signs",
-  "custom-apparel-polos-adidas-men-s-performance-polo",
-  "drinkware-tumblers-stainless-tumblers",
-  "workwear-uniforms-construction-allpro-men-s-pro-lock-performance-m-lange-quarter-zip-pullover",
-  "business-printing-business-cards-standard-business-cards",
-  "gifts-promo-bags-tote-bags",
-  "personalized-engraving-kitchen-gifts",
-  "stickers-labels-roll-labels-roll-labels",
-  "custom-apparel-joggers-bottoms-american-apparel-unisex-reflex-fleece-sweatpants",
-  "business-printing-posters-posters",
+export type HomepageCollectionCard = {
+  kind: "collection";
+  label: string;
+  href: string;
+  image: string;
+  /** The lowest catalogueDisplayPrice() among this collection's genuinely "priced" products --
+   *  never shown unless a real, purchasable product backs it (see resolveCollectionCard below).
+   *  Null means "show the Explore Collection CTA with no price claim," never a guess. */
+  startingPrice: number | null;
+  priceUnit: string | null;
+};
+
+export type HomepageFeaturedItem = { kind: "product"; product: ShopProduct } | HomepageCollectionCard;
+
+type CuratedSlot =
+  | { kind: "product"; productId: string }
+  | {
+      kind: "collection";
+      categorySlug: string;
+      subcategorySlug: string;
+      label: string;
+      /** A specific, hand-picked product this collection would promote to its own product card
+       *  the moment it has a real, reliable photo (see resolveCollectionCard). Optional -- a
+       *  collection with no obvious flagship SKU just never auto-upgrades, which is fine. */
+      flagshipProductId?: string;
+    };
+
+/** Deliberately fixed, apparel-first merchandising order for the homepage "Discover what you can
+ *  create" rail (Phase 4, 2026-12-22 directive). Unlike the previous version of this file,
+ *  `sortByImageReliability()` is NEVER applied across this list -- the owner explicitly chose
+ *  apparel-first even where apparel has no reliable individual photo yet, with an honest
+ *  "Explore the collection" card standing in rather than an individual placeholder tile. Each slot
+ *  is either a specific hand-picked product (verified real photography, not a generic stock image)
+ *  or a collection card for a category/subcategory using its existing approved category photo
+ *  (see resolveSubcategoryImage) -- never a fabricated image, never a different product
+ *  masquerading as this one.
+ *
+ *  Every apparel/workwear/hats-accessories slot below currently resolves to a collection card: a
+ *  live, direct catalogue check (2026-12-22) found zero products in any of those categories with a
+ *  genuinely unique, reliable per-garment photo -- every supplier-sourced image is on one of the
+ *  two confirmed-blocked CDN hosts (see shopQuery.ts's KNOWN_UNRELIABLE_IMAGE_HOSTS), and the
+ *  handful of "reliable" exceptions turned out to be the same generic subcategory stock photo
+ *  reused across multiple unrelated SKUs, not real per-product photography worth a product card. */
+const CURATED_SLOTS: CuratedSlot[] = [
+  {
+    kind: "collection",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    label: "T-Shirts",
+    flagshipProductId: "custom-apparel-t-shirts-allpro-men-s-pro-lock-performance-t-shirt",
+  },
+  {
+    kind: "collection",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "hoodies-sweatshirts",
+    label: "Hoodies & Sweatshirts",
+    flagshipProductId: "custom-apparel-hoodies-sweatshirts-adidas-men-s-ultimate365-elevated-hoodie",
+  },
+  {
+    kind: "collection",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "polos",
+    label: "Polos",
+    flagshipProductId: "custom-apparel-polos-adidas-men-s-performance-polo",
+  },
+  {
+    kind: "collection",
+    categorySlug: "workwear-uniforms",
+    subcategorySlug: "construction",
+    label: "Workwear & Quarter-Zips",
+    flagshipProductId: "workwear-uniforms-construction-allpro-men-s-pro-lock-performance-m-lange-quarter-zip-pullover",
+  },
+  { kind: "product", productId: "drinkware-mugs-sublimation-mug-11oz-white-case-36" },
+  { kind: "product", productId: "drinkware-tumblers-sublimation-skinny-tumbler-20oz-straw-pack-5" },
+  { kind: "collection", categorySlug: "hats-accessories", subcategorySlug: "caps", label: "Hats & Accessories" },
+  { kind: "product", productId: "gifts-promo-bags-sublimation-tote-bagwhite-navy-blue" },
+  { kind: "product", productId: "personalized-engraving-business-gifts-engraving-leather-passport-holder-pack-5" },
+  { kind: "collection", categorySlug: "business-printing", subcategorySlug: "business-cards", label: "Printing & Signage" },
 ];
 
-const MAX_FEATURED = 14;
+function resolveProductSlot(productId: string): HomepageFeaturedItem | null {
+  const product = SHOP_PRODUCTS.find((p) => p.id === productId);
+  if (!product || !product.image) return null;
+  return { kind: "product", product };
+}
 
-/** Resolves the curated ID list against the real catalogue, silently dropping anything that no
- *  longer resolves, has no photo, or has no valid price — never renders a broken/missing card
- *  (a product going to draft or losing its photo shouldn't be able to break the homepage).
- *
- *  FIX (2026-11-22, carried forward from checkout-square-payments): this curated list previously
- *  kept its hand-picked order verbatim, which could put a confirmed-blocked-CDN product (S&S/
- *  SanMar — see shopQuery.ts's KNOWN_UNRELIABLE_IMAGE_HOSTS) ahead of a reliable one, showing
- *  "Image coming soon" right below the hero before a customer ever saw a real photo. The same
- *  stable `sortByImageReliability` partition already used by /shop and the static category/
- *  subcategory pages is applied here too, so the curated family-mix above is preserved (nothing
- *  added, removed, or reordered within either group) while reliable-photo products surface first. */
-export function getHomepageFeaturedProducts(): ShopProduct[] {
-  const byId = new Map(SHOP_PRODUCTS.map((p) => [p.id, p]));
-  const resolved: ShopProduct[] = [];
-  for (const id of FEATURED_PRODUCT_IDS) {
-    const product = byId.get(id);
-    if (!product) continue;
-    if (!product.image) continue;
-    resolved.push(product);
-    if (resolved.length >= MAX_FEATURED) break;
+function resolveCollectionCard(slot: Extract<CuratedSlot, { kind: "collection" }>): HomepageFeaturedItem | null {
+  // Auto-upgrade: once the flagship product resolves to a real, non-blocked image (a rehosted
+  // manifest entry, a supplier CDN unblock, fresh photography -- doesn't matter which), show it as
+  // its own product card instead of the collection card. No further code change needed when that
+  // day comes.
+  if (slot.flagshipProductId) {
+    const flagship = SHOP_PRODUCTS.find((p) => p.id === slot.flagshipProductId);
+    if (flagship?.image && !isKnownUnreliableImageHost(flagship.image)) {
+      return { kind: "product", product: flagship };
+    }
   }
-  return sortByImageReliability(resolved, (p) => p.image);
+
+  const image = resolveSubcategoryImage(slot.categorySlug, slot.subcategorySlug);
+  if (!image) return null; // No photography at all for this category yet -- drop the slot rather than show an empty tile.
+
+  const siblings = SHOP_PRODUCTS.filter((p) => p.categorySlug === slot.categorySlug && p.subcategorySlug === slot.subcategorySlug);
+  const priced = siblings.filter((p): p is ShopProduct & { startingPrice: number } => p.priceStatus === "priced" && p.startingPrice !== null);
+  const cheapest = priced.length > 0 ? priced.reduce((min, p) => (p.startingPrice < min.startingPrice ? p : min)) : null;
+
+  return {
+    kind: "collection",
+    label: slot.label,
+    href: `/products/${slot.categorySlug}/${slot.subcategorySlug}`,
+    image,
+    startingPrice: cheapest?.startingPrice ?? null,
+    priceUnit: cheapest?.priceUnit ?? null,
+  };
+}
+
+export function getHomepageFeaturedProducts(): HomepageFeaturedItem[] {
+  const resolved: HomepageFeaturedItem[] = [];
+  for (const slot of CURATED_SLOTS) {
+    const item = slot.kind === "product" ? resolveProductSlot(slot.productId) : resolveCollectionCard(slot);
+    if (item) resolved.push(item);
+  }
+  return resolved;
 }

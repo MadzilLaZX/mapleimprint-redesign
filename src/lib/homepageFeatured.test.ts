@@ -3,29 +3,54 @@ import assert from "node:assert/strict";
 import { getHomepageFeaturedProducts } from "./homepageFeatured.ts";
 import { isKnownUnreliableImageHost } from "./shopQuery.ts";
 
-// REGRESSION (2026-11-22): the curated FEATURED_PRODUCT_IDS list used to put every apparel item
-// (t-shirt, cap, hoodie, polo -- all S&S/SanMar-sourced, both confirmed-blocked CDNs) ahead of the
-// non-apparel ones in hand-picked order, so the homepage's first "Explore what we print" cards were
-// guaranteed "Image coming soon" placeholders. getHomepageFeaturedProducts() now runs the same
-// sortByImageReliability stable partition /shop and the category pages already use.
-test("getHomepageFeaturedProducts: no known-unreliable-image product appears before a reliable one", () => {
-  const products = getHomepageFeaturedProducts();
-  assert.ok(products.length > 0, "expected at least one resolved featured product against the real catalogue");
+// Phase 4 (2026-12-22): the owner explicitly chose an apparel-first homepage order over the prior
+// reliable-image-first ordering, accepting a collection card (never an individual placeholder)
+// wherever apparel has no genuine per-product photo yet. The curated order itself is fixed and
+// must never be reshuffled by image reliability.
+test("getHomepageFeaturedProducts: apparel leads the rail, in the owner's specified category order", () => {
+  const items = getHomepageFeaturedProducts();
+  assert.ok(items.length > 0, "expected at least one resolved featured item against the real catalogue");
 
-  const reliability = products.map((p) => isKnownUnreliableImageHost(p.image));
-  const firstUnreliableIndex = reliability.indexOf(true);
-  const lastReliableIndex = reliability.lastIndexOf(false);
-  if (firstUnreliableIndex !== -1 && lastReliableIndex !== -1) {
+  const labels = items.map((item) => (item.kind === "collection" ? item.label : item.product.subcategoryName));
+  const expectedLeadOrder = ["T-Shirts", "Hoodies & Sweatshirts", "Polos", "Workwear & Quarter-Zips"];
+  assert.deepEqual(labels.slice(0, expectedLeadOrder.length), expectedLeadOrder);
+});
+
+test("getHomepageFeaturedProducts: every resolved item has a real, non-null image (never a broken/missing card)", () => {
+  const items = getHomepageFeaturedProducts();
+  for (const item of items) {
+    const image = item.kind === "collection" ? item.image : item.product.image;
+    assert.ok(image, `expected a resolved image for ${item.kind === "collection" ? item.label : item.product.id}`);
+  }
+});
+
+test("getHomepageFeaturedProducts: no product-card item ever uses a known-unreliable image host", () => {
+  const items = getHomepageFeaturedProducts();
+  for (const item of items) {
+    if (item.kind !== "product") continue;
     assert.ok(
-      lastReliableIndex < firstUnreliableIndex,
-      `expected every reliable-image product before every known-unreliable one, got reliability flags: ${JSON.stringify(reliability)}`,
+      !isKnownUnreliableImageHost(item.product.image),
+      `${item.product.id} is a product card but its image is on a known-unreliable host -- should have resolved to a collection card instead`,
     );
   }
 });
 
-test("getHomepageFeaturedProducts: every resolved product has a non-null image (never a broken/missing card)", () => {
-  const products = getHomepageFeaturedProducts();
-  for (const p of products) {
-    assert.ok(p.image, `expected ${p.id} to have a resolved image`);
+test("getHomepageFeaturedProducts: a collection card only carries a starting price when a genuinely priced product backs it", () => {
+  const items = getHomepageFeaturedProducts();
+  for (const item of items) {
+    if (item.kind !== "collection") continue;
+    if (item.startingPrice !== null) {
+      assert.ok(item.priceUnit, `${item.label} has a startingPrice but no priceUnit`);
+    } else {
+      assert.equal(item.priceUnit, null, `${item.label} has no startingPrice but a non-null priceUnit`);
+    }
+  }
+});
+
+test("getHomepageFeaturedProducts: collection cards link directly to their real subcategory page", () => {
+  const items = getHomepageFeaturedProducts();
+  for (const item of items) {
+    if (item.kind !== "collection") continue;
+    assert.match(item.href, /^\/products\/[a-z-]+\/[a-z-]+$/, `${item.label}'s href "${item.href}" doesn't look like a real subcategory page`);
   }
 });
