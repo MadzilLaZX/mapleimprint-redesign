@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 import {
   Clock,
   EnvelopeSimple,
@@ -32,7 +33,7 @@ const mapLinks = [
 
 export function LocationPanel() {
   const [showMap, setShowMap] = useState(false);
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
 
   return (
     <div className="rounded-[28px] bg-white p-6 lg:p-10">

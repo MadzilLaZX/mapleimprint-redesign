@@ -20,7 +20,12 @@ export default function ProductsPage() {
     <>
       <PageHeader
         eyebrow="Products"
-        title="Nine categories, one clear path to checkout"
+        // Dynamic count (was hardcoded "Nine" while the real catalogue had grown to 11) and
+        // "to pricing" rather than "to checkout" -- checkout itself is currently gated behind
+        // CHECKOUT_DISABLED (see checkoutKillSwitch.ts), so a page that promises a complete
+        // purchase path would be misleading about the real current state. "Pricing" is accurate
+        // regardless -- every category genuinely does show real pricing today.
+        title={`${PRODUCT_CATEGORIES.length} categories, one clear path to pricing`}
         description="Every category supports instant customization for standard runs, and a guided quote for anything bigger or more specific."
       />
 

@@ -81,17 +81,27 @@
   }
 }
 
+/* `@utility` (Tailwind v4's custom-utility API), not the old `@layer utilities { .foo {...} } `
+   form -- found directly, not assumed, to be the actual cause of a real bug: a plain `@layer
+   utilities` class is just a literal CSS rule with no variant support, so `hover:bg-maple-gradient`
+   (ProductCard.tsx's "View Item" button -- the only place in the codebase that ever tried a
+   hover/focus-visible variant of this utility) silently compiled to nothing. Confirmed live via
+   Playwright-measured computed styles: after hover, backgroundImage stayed 'none' while
+   hover:text-ink-950 (a real Tailwind color utility, unaffected by this) still took effect,
+   producing near-black text on the unchanged near-black bg-ink-950 background -- invisible,
+   exactly the reported bug. `@utility` makes Tailwind generate real hover:/focus-visible:/etc.
+   variants for a custom utility, the same as any built-in one. */
+@utility text-gradient {
+  background-image: linear-gradient(115deg, #ffb000 0%, #ff6a00 48%, #d41414 100%);
+  background-clip: text;
+  color: transparent;
+}
+
+@utility bg-maple-gradient {
+  background-image: linear-gradient(115deg, #ffb000 0%, #ff6a00 48%, #d41414 100%);
+}
+
 @layer utilities {
-  .text-gradient {
-    background-image: linear-gradient(115deg, #ffb000 0%, #ff6a00 48%, #d41414 100%);
-    background-clip: text;
-    color: transparent;
-  }
-
-  .bg-maple-gradient {
-    background-image: linear-gradient(115deg, #ffb000 0%, #ff6a00 48%, #d41414 100%);
-  }
-
   .maple-glow {
     box-shadow: 0 0 0 1px rgba(255, 106, 0, 0.25), 0 18px 60px -20px rgba(255, 106, 0, 0.55);
   }

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { ViewTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 import { ArrowRight, CaretLeft, CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
@@ -32,7 +33,7 @@ const CARD_WIDTH = "w-[82%] shrink-0 snap-start sm:w-[46%] lg:w-[29%] xl:w-[23%]
  *  oversight. */
 export function ShopPreview({ items }: { items: HomepageFeaturedItem[] }) {
   const router = useRouter();
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
   const railRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
@@ -348,7 +349,10 @@ function ShopPreviewCollectionCard({
         <p className="mt-1 text-sm font-semibold text-ink-900">
           {item.startingPrice !== null ? (
             <>
-              From {formatUnitPrice(item.startingPrice)}
+              {/* "Blank from" (not just "From") -- added 2026-12-23 so a customer can't mistake
+               *  this for a fully-customized price before ever reaching the product page, matching
+               *  the same wording the subcategory listing banner already uses. */}
+              Blank from {formatUnitPrice(item.startingPrice)}
               <span className="font-normal text-muted"> / {item.priceUnit}</span>
             </>
           ) : (

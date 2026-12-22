@@ -53,6 +53,26 @@ writing this off as "only the supplier can fix it" --
   spending that account's once-per-day Bulk Data quota, which wasn't spent without the owner's
   go-ahead.
 
+**UPDATE 3 (2026-12-23):** investigated S&S Activewear Canada's OWN dedicated PromoStandards Media
+Content 1.1.0 service (the owner found this independently -- a distinct subdomain from the REST
+API this project already integrates with):
+- Documentation host: `https://promostandards-ca.ssactivewear.com/`
+- Media Content endpoint: `https://promostandards-ca.ssactivewear.com/mediacontent/v1/mediacontentservice.svc`
+
+Both return HTTP 403 to a plain, unauthenticated request with a normal browser user-agent --
+confirmed directly via curl, the same signature already seen on S&S's main marketing pages (not
+distinguishable from here as an account-login wall vs. their own bot-management). This genuinely
+could NOT be checked further from this environment: it requires either real dealer credentials
+(this machine doesn't have `catalogue-engine/.env` populated) or a real browser session logged
+into the account, neither of which is something to attempt without the owner's direct involvement.
+**This is a real, distinct, SOAP/PromoStandards-standard service, separate from the plain REST
+`/v2/products/` endpoint this project's `SSActivewearConnector.ts` already uses** -- unlike that
+REST endpoint (confirmed to just return pointers to the same blocked CDN), this dedicated Media
+Content service is specifically designed for structured, authorized media retrieval and has never
+been tried. It is the most promising untried S&S-side lead found so far, now added as the lead
+question in draft **2a** below, alongside SanMar's equivalent (untried) Media Content 1.1/1.2 ask
+in draft **1a**.
+
 ---
 
 ## 1. SanMar — integration access (send first, per the research findings)
@@ -216,9 +236,13 @@ the exact contact method)
 >
 > Could you help us with:
 >
-> 1. **Official image API or media access** — is there a supported way to request product images
->    (e.g. through the REST API at `api.ssactivewear.com`, a PromoStandards Media Content service,
->    or another sanctioned endpoint) rather than hotlinking the CDN directly?
+> 1. **We found `https://promostandards-ca.ssactivewear.com/` documents a PromoStandards Media
+>    Content 1.1.0 service (`mediacontent/v1/mediacontentservice.svc`), separate from the REST API
+>    at `api-ca.ssactivewear.com` we already use for catalogue/pricing/inventory sync. Could you
+>    issue us credentials/access for this service specifically?** We weren't able to reach either
+>    the documentation page or the service endpoint without being logged in (both return 403 to an
+>    unauthenticated request), so we don't yet know what it requires or returns — just that it
+>    looks like the most direct, already-standards-based path to real product photography.
 > 2. **An alternative image delivery method**, if hotlinking isn't the intended access pattern —
 >    a referrer allowlist for our domain, a signed-URL approach, or whatever your preferred
 >    integration method is.

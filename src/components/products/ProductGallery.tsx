@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { ViewTransition } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 import { cn } from "@/lib/cn";
 import { ProductImage } from "@/components/ui/ProductImage";
 import type { CatalogueProduct } from "@/lib/products";
@@ -14,7 +15,7 @@ export function ProductGallery({
   product: CatalogueProduct;
   selectedColour: string;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = useHydrationSafeReducedMotion();
   // House products (banners/cards/flyers) have no colour concept at all — colours: [], so
   // defaultColourFor() returns "" — which is different from "this colour has no photo" and
   // shouldn't trigger the "showing another colourway" disclosure below.

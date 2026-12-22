@@ -7,6 +7,7 @@ import { Section } from "@/components/ui/Section";
 import { Reveal } from "@/components/ui/Reveal";
 import { ProductImage } from "@/components/ui/ProductImage";
 import { FinalCTA } from "@/components/home/FinalCTA";
+import { CompactProductCard } from "@/components/shop/CompactProductCard";
 import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { getProductsBySubcategory, subcategorySlugify } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
@@ -14,6 +15,7 @@ import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
 import { isKnownUnreliableImageHost, partitionByPriceStatus, sortByImageReliability } from "@/lib/shopQuery";
 import { catalogueDisplayPrice, resolveProductPriceStatus } from "@/lib/studio/pricing";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
+import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 
 function findSubcategory(categorySlug: string, subcategorySlug: string) {
   const cat = PRODUCT_CATEGORIES.find((c) => c.slug === categorySlug);
@@ -73,17 +75,21 @@ export default async function SubcategoryPage({
   const sortedPriced = sortByImageReliability(priced, (p) => resolveCover(p)?.url ?? null);
   const products = [...sortedPriced, ...quoteRequired, ...pricePending];
 
-  // The cheapest genuinely-purchasable blank price in this subcategory, surfaced right under the
+  // The cheapest genuinely-purchasable blank product in this subcategory, surfaced right under the
   // title -- added 2026-12-22 after the owner found a real $3.99 blank tee that customers would
   // otherwise have had to scroll to position ~145 to discover on its own card. Computed fresh from
-  // the same catalogueDisplayPrice() every card below uses, never hardcoded, and never shown
-  // unless a real priced product backs it.
-  const cheapestPrice = priced.reduce<number | null>((min, p) => {
+  // the same catalogueDisplayPrice() every card below uses, never hardcoded, and never shown unless
+  // a real priced product backs it. Tracks the actual PRODUCT (not just the price number) so the
+  // banner can link straight to its card via an anchor -- "directly actionable," not just a sort
+  // link to a different page (2026-12-23 follow-up).
+  const cheapestProduct = priced.reduce<(typeof priced)[number] | null>((min, p) => {
     const price = catalogueDisplayPrice(p);
     if (price === null) return min;
-    return min === null || price < min ? price : min;
+    const minPrice = min ? catalogueDisplayPrice(min) : null;
+    return min === null || minPrice === null || price < minPrice ? p : min;
   }, null);
-  const cheapestPriceUnit = cheapestPrice !== null ? priceUnitLabel(priced.find((p) => catalogueDisplayPrice(p) === cheapestPrice)!) : null;
+  const cheapestPrice = cheapestProduct ? catalogueDisplayPrice(cheapestProduct) : null;
+  const cheapestPriceUnit = cheapestProduct ? priceUnitLabel(cheapestProduct) : null;
 
   // Same catalogue data /shop already sorts/filters over -- linking there instead of rebuilding
   // sort controls on this static page reuses tested functionality rather than duplicating it.
@@ -101,13 +107,19 @@ export default async function SubcategoryPage({
         }
       />
 
-      {cheapestPrice !== null && (
+      {cheapestPrice !== null && cheapestProduct && (
         <div className="border-y border-line bg-white">
           <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-3 px-6 py-4 sm:flex-row sm:items-center lg:px-8">
-            <p className="font-display text-lg font-semibold text-ink-900">
+            {/* A plain <a>, not next/link -- found directly, not assumed: next/link's hash-click
+             *  handling for a same-page anchor was landing far past the real target (confirmed via
+             *  Playwright, scrollY off by thousands of px from the element's actual position). A
+             *  native in-page anchor jump is plain browser behavior with nothing for a router to
+             *  get involved in, and is the more correct tool for this regardless. */}
+            <a href={`#${cheapestProduct.slug}`} className="group inline-flex items-center gap-1.5 font-display text-lg font-semibold text-ink-900 hover:text-orange">
               Blanks from {formatUnitPrice(cheapestPrice)}
               <span className="font-normal text-muted"> / {cheapestPriceUnit}</span>
-            </p>
+              <ArrowUpRight className="size-4 text-muted transition-colors group-hover:text-orange" weight="bold" />
+            </a>
             <Link href={sortByPriceHref} className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-900 hover:text-orange">
               Sort by price & filter
               <ArrowUpRight className="size-3.5" weight="bold" />
@@ -134,28 +146,39 @@ export default async function SubcategoryPage({
               // sort above used, so order and displayed image can never disagree.
               const cover = resolveCover(product);
               const displayPrice = catalogueDisplayPrice(product);
+              const productHref = `/products/${category}/${subcategory}/${product.slug}`;
               // A product whose cover is on a confirmed-blocked supplier CDN will always render
-              // ProductImage's fallback -- giving it the same full aspect-[4/5] photo frame as a
-              // genuinely photographed product just produces a large empty box. Added 2026-12-22:
-              // a compact treatment (smaller square icon, no redundant "Image coming soon" text,
-              // colour/size info filling the space a photo would have used) for exactly these
-              // products -- every product, price and link is unchanged, only the amount of empty
-              // space this specific state occupies.
+              // ProductImage's fallback -- an empty image frame pretending to be a photo slot.
+              // Uses the SAME CompactProductCard /shop uses for exactly this state, so the two
+              // surfaces can never visually drift apart (Phase 3, 2026-12-22). Every product,
+              // price and link is unchanged -- only how this specific state is presented.
               const hasReliableImage = !!cover?.url && !isKnownUnreliableImageHost(cover.url);
+              if (!hasReliableImage) {
+                return (
+                  <Reveal key={product.slug} delay={i * 0.04}>
+                    <CompactProductCard
+                      href={productHref}
+                      id={product.slug}
+                      eyebrow={product.brandName}
+                      name={product.name}
+                      startingPrice={displayPrice}
+                      priceUnit={priceUnitLabel(product)}
+                      priceStatus={resolveProductPriceStatus(product)}
+                      colours={product.colours}
+                      sizes={product.sizes}
+                    />
+                  </Reveal>
+                );
+              }
               return (
                 <Reveal key={product.slug} delay={i * 0.04}>
-                  <Link
-                    href={`/products/${category}/${subcategory}/${product.slug}`}
-                    className="group flex h-full flex-col overflow-hidden rounded-2xl bg-white"
-                  >
-                    <div className={`relative w-full overflow-hidden bg-canvas ${hasReliableImage ? "aspect-[4/5]" : "aspect-[5/2]"}`}>
+                  <Link id={product.slug} href={productHref} className="group flex h-full scroll-mt-28 flex-col overflow-hidden rounded-2xl bg-white">
+                    <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
                       <ProductImage
                         src={cover?.url ?? null}
                         alt={product.name}
                         sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
                         priority={i < 4}
-                        showLabel={hasReliableImage}
-                        iconClassName={hasReliableImage ? undefined : "size-5"}
                         className="object-cover transition-transform duration-700 ease-[var(--ease-premium)] group-hover:scale-105"
                       />
                     </div>
@@ -163,25 +186,21 @@ export default async function SubcategoryPage({
                       <p className="text-xs font-medium uppercase tracking-wide text-muted">
                         {product.brandName}
                       </p>
-                      <div className="mt-1 flex items-start justify-between gap-2">
-                        <h3 className="font-display text-sm font-semibold leading-snug text-ink-900">
-                          {product.name}
-                        </h3>
-                        <ArrowUpRight className="mt-0.5 size-4 shrink-0 text-muted transition-colors group-hover:text-orange" weight="bold" />
+                      <h3 className="mt-1 line-clamp-2 h-[2.5rem] font-display text-sm font-semibold leading-snug text-ink-900">
+                        {product.name}
+                      </h3>
+                      <div className="mt-auto pt-2">
+                        {displayPrice !== null && (
+                          <p className="text-sm font-semibold text-ink-900">
+                            From ${displayPrice.toFixed(2)}
+                            <span className="font-normal text-muted"> / {priceUnitLabel(product)}</span>
+                          </p>
+                        )}
+                        <span className="group/cta mt-3 inline-flex items-center justify-center gap-2 rounded-full bg-ink-950 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-200 ease-[var(--ease-premium)] hover:bg-maple-gradient hover:text-ink-950">
+                          View Item
+                          <ArrowRight className="size-3.5 transition-transform duration-200 ease-[var(--ease-premium)] group-hover/cta:translate-x-0.5" weight="bold" />
+                        </span>
                       </div>
-                      {!hasReliableImage && (product.colours.length > 0 || product.sizes.length > 0) && (
-                        <p className="mt-1 text-xs text-muted">
-                          {product.colours.length > 0 && `${product.colours.length} colour${product.colours.length === 1 ? "" : "s"}`}
-                          {product.colours.length > 0 && product.sizes.length > 0 && " · "}
-                          {product.sizes.length > 0 && `${product.sizes[0]}–${product.sizes[product.sizes.length - 1]}`}
-                        </p>
-                      )}
-                      {displayPrice !== null && (
-                        <p className="mt-2 text-sm font-semibold text-ink-900">
-                          From ${displayPrice.toFixed(2)}
-                          <span className="font-normal text-muted"> / {priceUnitLabel(product)}</span>
-                        </p>
-                      )}
                     </div>
                   </Link>
                 </Reveal>

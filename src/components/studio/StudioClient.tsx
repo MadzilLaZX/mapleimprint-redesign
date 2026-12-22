@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
+import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMotion";
 import { Check, SpinnerGap, WarningCircle, X } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/cn";
 import { useCart, QUOTE_PREFILL_KEY, QUOTE_CART_LINES_KEY, type QuoteCartHandoff } from "@/components/cart/CartProvider";
@@ -200,7 +201,7 @@ function refitQrForLocation(
 export function StudioClient({ projectId }: { projectId: string }) {
   const { addItem } = useCart();
   const router = useRouter();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useHydrationSafeReducedMotion();
   const [project, setProject] = useState<DesignProjectRecord | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sides, setSides] = useState<SidesState>({});

@@ -34,6 +34,8 @@ function fixtureProduct(overrides: Partial<ShopProduct> = {}): ShopProduct {
     startingPrice: 10,
     priceUnit: "unit",
     priceStatus: defaultStatus,
+    colours: [],
+    sizes: [],
     ...overrides,
   };
 }
