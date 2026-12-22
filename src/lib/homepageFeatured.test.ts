@@ -73,12 +73,19 @@ test("getHomepageFeaturedProducts: a collection card only carries a starting pri
 // This asserts the commercial fix directly: whatever product each slot resolves to today, it must
 // genuinely BE the cheapest priced, reliable-photo, adult/unisex item in its own scope -- not a
 // stale hand-pick that happens to look cheap right now.
-test("getHomepageFeaturedProducts: T-Shirts/Hoodies/Polos/Workwear resolve to the genuinely cheapest in-scope product, never a pricier hand-pick", () => {
-  const scopes: { categorySlug: string; subcategorySlug: string | null; label: string }[] = [
+//
+// UPDATED (2026-12-23, same day -- real ChatGPT-reported variety issue): plain "cheapest in scope"
+// produced a crewneck (not a hoodie) for Hoodies and a plain T-shirt (not workwear outerwear) for
+// Workwear -- both visually indistinguishable from other cards on the same rail. The implementation
+// now narrows to an accurate garment-type pattern before picking cheapest for those two slots (see
+// homepageFeatured.ts's own CURATED_SLOTS comments); this test applies the identical pattern so it
+// verifies "cheapest ACCURATE item," not a claim the implementation no longer makes.
+test("getHomepageFeaturedProducts: T-Shirts/Hoodies/Polos/Workwear resolve to the genuinely cheapest, type-accurate in-scope product, never a pricier hand-pick or a mismatched garment type", () => {
+  const scopes: { categorySlug: string; subcategorySlug: string | null; label: string; productTypePattern?: RegExp }[] = [
     { categorySlug: "custom-apparel", subcategorySlug: "t-shirts", label: "T-Shirts" },
-    { categorySlug: "custom-apparel", subcategorySlug: "hoodies-sweatshirts", label: "Hoodies & Sweatshirts" },
+    { categorySlug: "custom-apparel", subcategorySlug: "hoodies-sweatshirts", label: "Hoodies & Sweatshirts", productTypePattern: /\bhood(ie|ed)\b/i },
     { categorySlug: "custom-apparel", subcategorySlug: "polos", label: "Polos" },
-    { categorySlug: "workwear-uniforms", subcategorySlug: null, label: "Workwear & Quarter-Zips" },
+    { categorySlug: "workwear-uniforms", subcategorySlug: null, label: "Workwear & Quarter-Zips", productTypePattern: /quarter-?zip|\bjacket\b|\bsoft-?shell\b/i },
   ];
   const items = getHomepageFeaturedProducts();
 
@@ -89,9 +96,11 @@ test("getHomepageFeaturedProducts: T-Shirts/Hoodies/Polos/Workwear resolve to th
     const reliablePriced = siblings.filter(
       (p) => p.priceStatus === "priced" && p.startingPrice !== null && p.image && !isKnownUnreliableImageHost(p.image),
     );
+    const typeAccurate = scope.productTypePattern ? reliablePriced.filter((p) => scope.productTypePattern!.test(p.name)) : reliablePriced;
+    const pool = typeAccurate.length > 0 ? typeAccurate : reliablePriced;
     // Same youth-exclusion rule the implementation itself applies (pickCheapestRepresentative) --
     // an infant/toddler item being nominally cheapest shouldn't make this test expect one either.
-    const expectedFlagship = pickCheapestRepresentative(reliablePriced, (p) => p.startingPrice!, (p) => p.name);
+    const expectedFlagship = pickCheapestRepresentative(pool, (p) => p.startingPrice!, (p) => p.name);
     const expectedMinPrice = expectedFlagship?.startingPrice;
 
     const resolved = items.find((item) =>
@@ -102,7 +111,10 @@ test("getHomepageFeaturedProducts: T-Shirts/Hoodies/Polos/Workwear resolve to th
     assert.ok(resolved, `expected a resolved homepage item for ${scope.label}`);
     assert.equal(resolved!.kind, "product", `expected ${scope.label} to auto-upgrade to a product card given reliable-photo candidates exist`);
     if (resolved!.kind === "product") {
-      assert.equal(resolved!.product.startingPrice, expectedMinPrice, `${scope.label} should show its genuinely cheapest in-scope product, not a pricier hand-pick`);
+      assert.equal(resolved!.product.startingPrice, expectedMinPrice, `${scope.label} should show its genuinely cheapest type-accurate in-scope product`);
+      if (scope.productTypePattern) {
+        assert.match(resolved!.product.name, scope.productTypePattern, `${scope.label} resolved to "${resolved!.product.name}", which doesn't actually match the promised garment type`);
+      }
     }
   }
 });

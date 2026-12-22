@@ -79,6 +79,20 @@ type CuratedSlot =
        *  2026-12-22 after independent browser inspection found three cards whose label promised
        *  more than their link/price actually delivered. */
       scope?: "subcategory" | "category";
+      /** Narrows the dynamic cheapest-product search to names matching this pattern, applied
+       *  before price comparison -- for slots where "cheapest item in this subcategory/category"
+       *  can genuinely be the wrong GARMENT TYPE, not just a merchandising preference. Found via
+       *  real ChatGPT-reported repetition (2026-12-23): the Hoodies slot's plain cheapest-in-
+       *  subcategory pick was a crewneck fleece (hoodies-sweatshirts legitimately contains
+       *  non-hooded crewnecks too, so "cheapest in that subcategory" is not the same claim as
+       *  "cheapest hoodie"), and the category-wide Workwear slot's plain cheapest pick was just
+       *  another plain T-shirt -- visually indistinguishable from the T-Shirts slot two cards over,
+       *  and not what "Workwear & Quarter-Zips" promises. Optional -- most slots (T-Shirts, Polos)
+       *  don't need one because their subcategory's cheapest item already IS an accurate example of
+       *  the type. Falls back to the unfiltered scope if nothing matches (should not happen for the
+       *  two slots that set this, confirmed against the real catalogue), so a slot never silently
+       *  disappears over a too-narrow pattern. */
+      productTypePattern?: RegExp;
     };
 
 /** Deliberately fixed, apparel-first merchandising order for the homepage "Discover what you can
@@ -119,6 +133,10 @@ const CURATED_SLOTS: CuratedSlot[] = [
     categorySlug: "custom-apparel",
     subcategorySlug: "hoodies-sweatshirts",
     label: "Hoodies & Sweatshirts",
+    // "hoodies-sweatshirts" also legitimately contains non-hooded crewnecks (cheaper than any
+    // real hoodie in the catalogue) -- without this, the slot's own name promises a hood that
+    // the selected photo doesn't have. Matches "Hoodie" and "Hooded ... Sweatshirt" alike.
+    productTypePattern: /\bhood(ie|ed)\b/i,
   },
   {
     kind: "collection",
@@ -132,6 +150,11 @@ const CURATED_SLOTS: CuratedSlot[] = [
     subcategorySlug: "construction",
     label: "Workwear & Quarter-Zips",
     scope: "category",
+    // Category-wide, so the plain cheapest item is just as likely to be a safety T-shirt or cap
+    // as an actual piece of outerwear -- "Workwear & Quarter-Zips" specifically promises the
+    // latter, and showing another plain T-shirt here reads as a visual duplicate of the T-Shirts
+    // slot two cards earlier in the same rail.
+    productTypePattern: /quarter-?zip|\bjacket\b|\bsoft-?shell\b/i,
   },
   { kind: "product", productId: "drinkware-mugs-sublimation-mug-11oz-white-case-36" },
   { kind: "product", productId: "drinkware-tumblers-sublimation-skinny-tumbler-20oz-straw-pack-5" },
@@ -164,7 +187,15 @@ function resolveCollectionCard(slot: Extract<CuratedSlot, { kind: "collection" }
   // unrelated price. Falls through to the plain collection card below only when nothing in scope
   // has a workable photo at all.
   const reliablePhoto = priced.filter((p) => p.image && !isKnownUnreliableImageHost(p.image));
-  const dynamicFlagship = pickCheapestRepresentative(reliablePhoto, (p) => p.startingPrice, (p) => p.name);
+  // Narrow to the accurate garment type first (e.g. real hoodies, not every hoodies-sweatshirts
+  // item; real jackets/quarter-zips, not every workwear item) -- falls back to the unfiltered
+  // pool if the pattern matches nothing, so a slot never silently vanishes over too-narrow a
+  // pattern (not expected to trigger against the real catalogue, but safer than an empty slot).
+  const typeAccuratePhoto = slot.productTypePattern
+    ? reliablePhoto.filter((p) => slot.productTypePattern!.test(p.name))
+    : reliablePhoto;
+  const candidatePool = typeAccuratePhoto.length > 0 ? typeAccuratePhoto : reliablePhoto;
+  const dynamicFlagship = pickCheapestRepresentative(candidatePool, (p) => p.startingPrice, (p) => p.name);
   if (dynamicFlagship) {
     return { kind: "product", product: dynamicFlagship, fallback: resolveProductImageFallback(dynamicFlagship) };
   }

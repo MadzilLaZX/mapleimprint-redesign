@@ -15,6 +15,11 @@ export type CompactProductCardProps = {
   /** "priced" shows the real price; anything else shows a genuine, never-fabricated status line
    *  (see resolveProductPriceStatus(), studio/pricing.ts, for what each value actually means). */
   priceStatus: "priced" | "quote_required" | "price_pending";
+  /** Whether startingPrice is a genuine BLANK product price (ShopProduct's own field of the same
+   *  name, or `!houseProductKind` for a CatalogueProduct caller) -- shows "Blank from $X" only
+   *  when true, otherwise plain "From $X" (e.g. a house product whose price already includes
+   *  printing, which has no unprinted version to sell at all). */
+  isBlankPurchasable: boolean;
   colours: string[];
   sizes: string[];
 };
@@ -31,7 +36,7 @@ export type CompactProductCardProps = {
  * supplier CDN unblock), its caller stops rendering this component for that product and renders
  * the normal photo card instead -- no change needed here for that to "just work."
  */
-export function CompactProductCard({ href, id, eyebrow, name, startingPrice, priceUnit, priceStatus, colours, sizes }: CompactProductCardProps) {
+export function CompactProductCard({ href, id, eyebrow, name, startingPrice, priceUnit, priceStatus, isBlankPurchasable, colours, sizes }: CompactProductCardProps) {
   const resolvedSwatches = [...new Set(colours.map(resolveSwatchColour).filter((c): c is string => c !== null))].slice(0, 5);
   const sizeRange = sizes.length > 0 ? (sizes.length === 1 ? sizes[0] : `${sizes[0]}–${sizes[sizes.length - 1]}`) : null;
 
@@ -65,7 +70,7 @@ export function CompactProductCard({ href, id, eyebrow, name, startingPrice, pri
         <p className="text-sm font-semibold text-ink-900">
           {priceStatus === "priced" && startingPrice !== null ? (
             <>
-              From {formatUnitPrice(startingPrice)}
+              {isBlankPurchasable ? "Blank from" : "From"} {formatUnitPrice(startingPrice)}
               <span className="font-normal text-muted"> / {priceUnit}</span>
             </>
           ) : priceStatus === "quote_required" ? (

@@ -24,6 +24,7 @@ export function ProductCard({ product }: { product: ShopProduct }) {
         startingPrice={product.startingPrice}
         priceUnit={product.priceUnit}
         priceStatus={product.priceStatus}
+        isBlankPurchasable={product.isBlankPurchasable}
         colours={product.colours}
         sizes={product.sizes}
       />
@@ -58,7 +59,7 @@ export function ProductCard({ product }: { product: ShopProduct }) {
         <p className="mt-1 text-sm font-semibold text-ink-900">
           {product.startingPrice !== null ? (
             <>
-              From {formatUnitPrice(product.startingPrice)}
+              {product.isBlankPurchasable ? "Blank from" : "From"} {formatUnitPrice(product.startingPrice)}
               <span className="font-normal text-muted"> / {product.priceUnit}</span>
             </>
           ) : product.priceStatus === "quote_required" ? (

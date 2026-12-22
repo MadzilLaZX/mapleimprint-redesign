@@ -179,6 +179,7 @@ export default async function SubcategoryPage({
                       startingPrice={displayPrice}
                       priceUnit={priceUnitLabel(product)}
                       priceStatus={resolveProductPriceStatus(product)}
+                      isBlankPurchasable={!product.houseProductKind}
                       colours={product.colours}
                       sizes={product.sizes}
                     />
@@ -211,7 +212,7 @@ export default async function SubcategoryPage({
                       <div className="mt-auto pt-2">
                         {displayPrice !== null && (
                           <p className="text-sm font-semibold text-ink-900">
-                            From ${displayPrice.toFixed(2)}
+                            {!product.houseProductKind ? "Blank from" : "From"} ${displayPrice.toFixed(2)}
                             <span className="font-normal text-muted"> / {priceUnitLabel(product)}</span>
                           </p>
                         )}

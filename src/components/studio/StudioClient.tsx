@@ -1699,7 +1699,21 @@ export function StudioClient({ projectId }: { projectId: string }) {
               share of the shell; zoom controls float over it (absolute) instead of sitting in
               flow, so they can never add to this column's height. */}
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col items-center gap-4 overflow-hidden p-6 pb-20 lg:pb-6">
-            <div className="shrink-0 space-y-2">
+            {/* w-full min-w-0 -- REAL BUG found and fixed this round (2026-12-23): `main`'s own
+                `items-center` makes a flex-col child size to its OWN CONTENT width by default,
+                not to main's available width. For a product with enough decoration locations
+                that LocationSelector's pill row genuinely needs to scroll (e.g. this exact
+                T-shirt's Front/Back/Left Sleeve/Right Sleeve/Upper Back/Inside+Outside Neck
+                Label -- six-plus pills, ~1031px wide), this wrapper grew to that full 1031px
+                regardless of the real ~390px mobile viewport, main's own overflow-hidden then
+                silently CLIPPED the excess with no scrollbar at all (confirmed directly:
+                LocationSelector's own overflow-x-auto row measured scrollWidth === clientWidth,
+                i.e. it never even registered an overflow to scroll) -- "Front"/"Back" ended up
+                genuinely unreachable, not just visually off to one side. w-full forces this
+                wrapper to respect main's real available width instead of its content's
+                intrinsic size, which is what lets LocationSelector's own overflow-x-auto finally
+                have a smaller-than-content box to actually scroll within. */}
+            <div className="w-full min-w-0 shrink-0 space-y-2">
               <LocationSelector
                 profile={profile}
                 activeSide={activeSide}

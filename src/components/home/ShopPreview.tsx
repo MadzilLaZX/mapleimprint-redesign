@@ -339,7 +339,12 @@ function ShopPreviewCard({
             <p className="mt-1 text-sm font-semibold text-ink-900">
               {product.startingPrice !== null ? (
                 <>
-                  From {formatUnitPrice(product.startingPrice)}
+                  {/* "Blank from" only when genuinely true (product.isBlankPurchasable) -- this
+                   *  branch (the normal, not-yet-failed product card) was the one real surface
+                   *  still missing this check: the collection-fallback and collection-card
+                   *  branches on this same page already had it. Found 2026-12-23 via a live
+                   *  report that the homepage still showed plain "From $4.99 / unit". */}
+                  {product.isBlankPurchasable ? "Blank from" : "From"} {formatUnitPrice(product.startingPrice)}
                   <span className="font-normal text-muted"> / {product.priceUnit}</span>
                 </>
               ) : product.priceStatus === "quote_required" ? (
