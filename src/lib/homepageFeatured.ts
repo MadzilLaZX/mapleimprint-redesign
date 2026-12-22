@@ -92,7 +92,10 @@ const CURATED_SLOTS: CuratedSlot[] = [
   { kind: "collection", categorySlug: "hats-accessories", subcategorySlug: "caps", label: "Hats & Accessories", scope: "category" },
   { kind: "product", productId: "gifts-promo-bags-sublimation-tote-bagwhite-navy-blue" },
   { kind: "product", productId: "personalized-engraving-business-gifts-engraving-leather-passport-holder-pack-5" },
-  { kind: "collection", categorySlug: "business-printing", subcategorySlug: "business-cards", label: "Printing & Signage", scope: "category" },
+  // "Business Printing" (not "Printing & Signage" -- found 2026-12-23, via the owner's own live
+  // inspection: Signs & Banners is a genuinely separate PRODUCT_CATEGORIES entry, not part of this
+  // category, so "Printing & Signage" promised more than this card's category/price ever covered).
+  { kind: "collection", categorySlug: "business-printing", subcategorySlug: "business-cards", label: "Business Printing", scope: "category" },
 ];
 
 function resolveProductSlot(productId: string): HomepageFeaturedItem | null {

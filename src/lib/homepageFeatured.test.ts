@@ -50,10 +50,11 @@ test("getHomepageFeaturedProducts: a collection card only carries a starting pri
 test("getHomepageFeaturedProducts: collection cards link to a real destination that actually matches what the label promises", () => {
   const items = getHomepageFeaturedProducts();
   // Labels broader than a single subcategory (Phase 3, 2026-12-22 -- independent browser
-  // inspection found "Hats & Accessories" linking only to caps, "Workwear & Quarter-Zips" only to
-  // construction, "Printing & Signage" only to business cards) must link to the real category hub
-  // page (/products/[category]/page.tsx), not one arbitrary subcategory underneath it.
-  const categoryScopedLabels = new Set(["Hats & Accessories", "Workwear & Quarter-Zips", "Printing & Signage"]);
+  // inspection found "Hats & Accessories" linking only to caps and "Workwear & Quarter-Zips" only
+  // to construction; "Printing & Signage" was renamed to "Business Printing" on 2026-12-23 instead,
+  // since Signs & Banners is a genuinely separate category this card never covered) must link to
+  // the real category hub page (/products/[category]/page.tsx), not one arbitrary subcategory.
+  const categoryScopedLabels = new Set(["Hats & Accessories", "Workwear & Quarter-Zips", "Business Printing"]);
   for (const item of items) {
     if (item.kind !== "collection") continue;
     if (categoryScopedLabels.has(item.label)) {
