@@ -6,9 +6,12 @@ import { Container } from "@/components/ui/Container";
 import { Reveal } from "@/components/ui/Reveal";
 import { FinalCTA } from "@/components/home/FinalCTA";
 import { PRODUCT_CATEGORIES } from "@/lib/constants";
-import { PRODUCTS, getProduct } from "@/lib/products";
+import { PRODUCTS, getProduct, subcategorySlugify } from "@/lib/products";
 import { ProductDetail } from "@/components/products/ProductDetail";
 import { calculateCustomizePrice } from "@/lib/studio/pricing";
+import { buildProductJsonLd } from "@/lib/productJsonLd";
+import { buildBreadcrumbJsonLd } from "@/components/ui/Breadcrumbs";
+import { SITE_URL } from "@/lib/constants";
 
 export function generateStaticParams() {
   // Drafts are excluded here (not just from the public filter functions) so Next never
@@ -64,11 +67,28 @@ export default async function ProductDetailPage({
   // priceCartItem.ts uses the same lookup and has no reason to special-case drafts there).
   if (!p || p.status === "draft") notFound();
 
-  const categoryName = PRODUCT_CATEGORIES.find((c) => c.slug === p.categorySlug)?.name ?? p.categorySlug;
+  const cat = PRODUCT_CATEGORIES.find((c) => c.slug === p.categorySlug);
+  const categoryName = cat?.name ?? p.categorySlug;
+  const subcategoryName = cat?.subcategories.find((s) => subcategorySlugify(s) === p.subcategorySlug) ?? p.subcategorySlug;
+  const canonicalPath = `/products/${p.categorySlug}/${p.subcategorySlug}/${p.slug}`;
+  const productJsonLd = buildProductJsonLd(p, canonicalPath);
+  const breadcrumbs = [
+    { name: "Products", href: "/products" },
+    { name: categoryName, href: `/products/${p.categorySlug}` },
+    { name: subcategoryName, href: `/products/${p.categorySlug}/${p.subcategorySlug}` },
+    { name: p.name },
+  ];
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(breadcrumbs, SITE_URL);
 
   return (
     <>
-      <PageHeader eyebrow={`${p.brandName} · ${p.subcategorySlug.replace(/-/g, " ")}`} title={p.name} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
+      <PageHeader
+        eyebrow={`${p.brandName} · ${p.subcategorySlug.replace(/-/g, " ")}`}
+        title={p.name}
+        breadcrumbs={breadcrumbs}
+      />
 
       {/* Not wrapped in Reveal — this is the primary above-the-fold content, not a scroll-in
           marketing section. Reveal's viewport threshold (30% of the element visible) assumed
