@@ -9,9 +9,9 @@ import { PRINT_METHOD_DETAILS } from "@/lib/printMethodDetails";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/print-methods" },
-  title: "Print Methods",
+  title: "Print Methods in Ottawa",
   description:
-    "DTF and DTG, sublimation, large format printing and laser engraving explained in plain language, with guidance on which method suits which job.",
+    "DTF and DTG, sublimation, large format printing and laser engraving at our Ottawa shop, explained in plain language, with guidance on which method suits which job.",
 };
 
 export default function PrintMethodsPage() {

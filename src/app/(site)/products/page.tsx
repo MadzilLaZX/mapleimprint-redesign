@@ -11,9 +11,9 @@ import { PRODUCT_CATEGORIES } from "@/lib/constants";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/products" },
-  title: "Custom Print Products",
+  title: "Custom Print Products in Ottawa",
   description:
-    "Browse Maple Imprint's full catalogue: custom apparel, workwear, hats, business printing, signs, stickers, drinkware and promotional products.",
+    "Browse Maple Imprint's full catalogue, made and finished in Ottawa: custom apparel, workwear, hats, business printing, signs, stickers, drinkware and promotional products.",
 };
 
 export default function ProductsPage() {

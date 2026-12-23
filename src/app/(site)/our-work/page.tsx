@@ -8,7 +8,7 @@ import { FinalCTA } from "@/components/home/FinalCTA";
 export const metadata: Metadata = {
   alternates: { canonical: "/our-work" },
   title: "Our Work",
-  description: "A look at the materials, methods and finishing behind Maple Imprint orders.",
+  description: "A look at the materials, methods and finishing behind Maple Imprint's Ottawa-made orders.",
 };
 
 type Shot = { key: string; src: string; h: number };
