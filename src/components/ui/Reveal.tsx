@@ -21,6 +21,7 @@ export function Reveal({
 
   return (
     <motion.div
+      data-reveal
       className={cn(className)}
       initial={reduce ? false : { opacity: 0, y }}
       whileInView={{ opacity: 1, y: 0 }}
@@ -78,7 +79,7 @@ export function RevealItem({
   };
 
   return (
-    <motion.div className={className} variants={item}>
+    <motion.div data-reveal className={className} variants={item}>
       {children}
     </motion.div>
   );

@@ -55,6 +55,21 @@
       transition-duration: 0.001ms !important;
       scroll-behavior: auto !important;
     }
+
+    /* Framer Motion drives Reveal/RevealItem's opacity+transform via direct inline styles on
+     * every frame, not CSS transition/animation properties -- the blanket override two rules up
+     * has no effect on it at all. Confirmed live (2026-12-24): useHydrationSafeReducedMotion()
+     * necessarily starts `false` for one commit (the server can never know the real value), and
+     * Framer Motion's `initial` prop only applies at that first mount -- so a below-the-fold
+     * Reveal had already locked its opacity MotionValue to 0 before the hook corrected to `true`,
+     * and `initial` changing afterward does not retroactively clear it. Net effect for a real
+     * reduced-motion visitor: the section stayed invisible forever if never scrolled that far, or
+     * played the exact slide/fade animation reduced motion exists to suppress once it was. This
+     * CSS override is independent of that JS timing race entirely -- it wins outright. */
+    [data-reveal] {
+      opacity: 1 !important;
+      transform: none !important;
+    }
   }
 
   body {
