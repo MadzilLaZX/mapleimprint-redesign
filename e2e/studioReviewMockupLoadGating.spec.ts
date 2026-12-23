@@ -72,10 +72,12 @@ test("Review: Approve becomes enabled once the retried photo actually loads", as
 });
 
 test("Review: a location with NO photo by design (placement preview) never blocks Approve", async ({ page }) => {
-  // No route mocking at all here -- mockupImages intentionally omits a URL for a location, which
-  // is the normal "no per-location photo available" case (generic silhouette), not a failure.
+  // No route mocking at all here -- mockupImages intentionally omits a URL for this location
+  // (installStudioMocks's own type only supports "front"/"mug-wrap"; using "front" with an empty
+  // mockupImages map is the same "no per-location photo available" case -- a generic silhouette,
+  // not a failure -- without needing broader harness support than this fixture already has).
   const projectId = await installStudioMocks(page, {
-    sideType: "left-chest",
+    sideType: "front",
     productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
     categorySlug: "custom-apparel",
     subcategorySlug: "t-shirts",
