@@ -22,6 +22,52 @@ export function trackConsoleErrors(page: Page): string[] {
   return errors;
 }
 
+/** Mocks POST /api/checkout/quote -- the one remaining unmocked Supabase-backed route in the
+ *  Studio-to-checkout journey tests (studioPaperProductJourney.spec.ts, studioHeadwearJourney.spec.ts,
+ *  studioToCartToQuote.spec.ts). Root-caused (not guessed): computeQuote.ts's default path calls
+ *  createAdminClient() unconditionally to pass into priceCartItem() for its real DesignProject
+ *  lookup/price-integrity recompute -- this environment's .env.local has no
+ *  SUPABASE_SERVICE_ROLE_KEY, so every real call genuinely 500s here, not just under load. That
+ *  recompute is correctly NOT something to bypass with a try/catch fallback in application code
+ *  (it's the actual price-integrity check, not a disposable cache) -- so this mocks the browser-
+ *  facing route instead, same as every other Supabase-backed route this suite already intercepts.
+ *  Echoes each request's own item names back as line items (never fabricates what was in the
+ *  cart) with plausible but clearly-synthetic pricing -- none of these tests assert a specific
+ *  computed total, only that their own product's name renders on the order summary. */
+export async function mockCheckoutQuote(page: Page): Promise<void> {
+  await page.route("**/api/checkout/quote", async (route) => {
+    const body = route.request().postDataJSON() as { items: { id: string; name: string; quantity: number }[]; fulfillmentMethod?: "delivery" | "pickup" };
+    const lines = body.items.map((item) => ({
+      cartItemId: item.id,
+      productName: item.name,
+      quantity: item.quantity,
+      unitPriceCents: 2500,
+      lineTotalCents: 2500 * item.quantity,
+    }));
+    const subtotalCents = lines.reduce((sum, l) => sum + l.lineTotalCents, 0);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        lines,
+        subtotalCents,
+        fulfillmentMethod: body.fulfillmentMethod ?? "pickup",
+        shippingResolved: true,
+        shippingCents: 0,
+        shippingOption: { id: "ottawa-pickup", label: "Ottawa pickup", cents: 0 },
+        shippingUnavailable: false,
+        shippingError: null,
+        taxCents: Math.round(subtotalCents * 0.13),
+        taxProvisional: false,
+        taxBreakdown: [{ label: "HST (Ontario)", cents: Math.round(subtotalCents * 0.13), ratePercent: "13%" }],
+        totalCents: subtotalCents + Math.round(subtotalCents * 0.13),
+        estimatedTotalBeforeShippingCents: subtotalCents + Math.round(subtotalCents * 0.13),
+        currency: "CAD",
+      }),
+    });
+  });
+}
+
 /** Saves a named screenshot under e2e/screenshots/ (gitignored -- these are run artifacts, not
  *  source) and attaches it to the HTML report for the specific test that captured it. */
 export async function shot(page: Page, name: string, testInfo?: TestInfo): Promise<void> {

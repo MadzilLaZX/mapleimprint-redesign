@@ -20,6 +20,20 @@ refuseIfProductionSupabaseUrl(
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
+  // Explicit, not Playwright's own CPU-count-based default (this machine reports 32 logical
+  // cores -- see next.config.ts's `experimental.cpus` comment on the same machine -- which the
+  // default heuristic would read as "run many workers," vastly exceeding what this environment can
+  // actually sustain). Round 2 (2026-12-24) root-caused a cluster of generic 30s timeouts, mostly
+  // on Studio/Konva-canvas-heavy specs, that looked like flaky/contended tests but were not:
+  // every single one passed reliably and repeatedly in isolation, then failed again, identically,
+  // on a freshly rebuilt server (ruling out build-cache staleness, the other known cause of
+  // spurious failures here) -- purely a function of how many Playwright workers ran at once.
+  // Empirically verified: workers=4 still produced 3 failures across Studio-heavy specs; workers=2
+  // was 100% reliable across repeated runs of the full Studio/keyboard-nav set, with runtime still
+  // reasonable (18 tests in ~37s). Raise this only after re-verifying on this same combined set,
+  // not just a quick smoke test -- the failures this fixes don't show up until real concurrent
+  // load across multiple heavy specs.
+  workers: 2,
   retries: 0,
   reporter: [["list"], ["html", { open: "never" }]],
   timeout: 30_000,
