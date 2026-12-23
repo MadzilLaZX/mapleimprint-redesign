@@ -39,10 +39,13 @@ export default defineConfig({
   projects: [
     {
       name: "Desktop Chrome",
-      // 1600x900, deliberately above Tailwind's 2xl (1536px) breakpoint -- Header.tsx's real
-      // desktop nav (`hidden ... 2xl:block`) only renders at that width; the default Desktop
-      // Chrome viewport (1280px) would actually see the mobile hamburger menu instead, which
-      // isn't "desktop" in the way this app's own responsive design defines it.
+      // 1600x900 -- a stable, representative widescreen baseline for this suite's existing
+      // screenshots. Header.tsx's real desktop nav now renders from Tailwind's xl breakpoint
+      // (1280px, lowered from 2xl/1536px 2026-12-24 -- that threshold hid the entire desktop
+      // nav/search/cart/CTA on every common laptop width, a real defect, not a deliberate choice;
+      // see browsing.spec.ts), so the default Desktop Chrome viewport (1280px) would now see the
+      // real desktop nav too -- this override is kept for test-baseline stability, not because a
+      // narrower width would fall back to the mobile menu anymore.
       use: { ...devices["Desktop Chrome"], viewport: { width: 1600, height: 900 } },
     },
     {

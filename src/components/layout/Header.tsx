@@ -54,7 +54,14 @@ export function Header() {
           </span>
         </Link>
 
-        <nav aria-label="Primary" className="hidden justify-self-center 2xl:block">
+        {/* xl (1280px), not the previous 2xl (1536px) -- found via real-browser testing 2026-12-24:
+            at 2xl, the entire desktop nav/search/cart/CTA was hidden behind the hamburger menu on
+            every common laptop width (1280, 1366, 1440 all affected -- only 1536px+ showed it),
+            which meant most real laptop customers never saw the cart count, search, or primary
+            nav at all without opening the mobile-style menu. Confirmed xl has ample room: the
+            content (logo+tagline, 8 nav links, search/cart/CTA) fits with visible space to spare
+            at 1280px, the narrowest width this now applies to. */}
+        <nav aria-label="Primary" className="hidden justify-self-center xl:block">
           <ul className="flex items-center gap-4 text-sm font-medium text-white/80">
             <AnimatePresence mode="popLayout" initial={false}>
               {pathname !== "/" && (
@@ -92,7 +99,7 @@ export function Header() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2.5 justify-self-end">
-          <div className="hidden items-center gap-2.5 2xl:flex">
+          <div className="hidden items-center gap-2.5 xl:flex">
             <button
               type="button"
               aria-label="Search"
@@ -167,7 +174,7 @@ export function Header() {
             aria-label={open ? "Close menu" : "Open menu"}
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="rounded-full p-2 text-white 2xl:hidden"
+            className="rounded-full p-2 text-white xl:hidden"
           >
             {open ? <X className="size-6" /> : <List className="size-6" />}
           </button>
@@ -181,7 +188,7 @@ export function Header() {
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="overflow-hidden border-t border-white/10 bg-ink-950 2xl:hidden"
+            className="overflow-hidden border-t border-white/10 bg-ink-950 xl:hidden"
           >
             <Container className="flex flex-col gap-1 py-6">
               {pathname !== "/" && (

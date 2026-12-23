@@ -11,8 +11,11 @@ test("homepage loads, has no console errors, and the real wayfinding control for
   await expect(page).toHaveTitle(/Maple Imprint/);
   const viewportWidth = page.viewportSize()?.width ?? 0;
   // See browsing.spec.ts's Products-nav test for why this is viewport-conditional: Header.tsx's
-  // desktop <nav> is CSS-hidden below the 1536px (2xl) breakpoint, replaced by a hamburger button.
-  if (viewportWidth >= 1536) {
+  // desktop <nav> is CSS-hidden below the 1280px (xl) breakpoint, replaced by a hamburger button.
+  // CHANGED 2026-12-24: was 1536px (2xl) -- real-browser testing found that threshold hid the
+  // entire desktop nav/search/cart/CTA on every common laptop width (1280/1366/1440), a genuine
+  // customer-facing defect, not a deliberate choice this test should keep protecting.
+  if (viewportWidth >= 1280) {
     await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
   } else {
     await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
@@ -24,10 +27,11 @@ test("homepage loads, has no console errors, and the real wayfinding control for
 test("can navigate from the homepage into Products via the real header nav", async ({ page }, testInfo) => {
   await page.goto("/");
   const viewportWidth = page.viewportSize()?.width ?? 0;
-  // Header.tsx's desktop nav is `hidden ... 2xl:block` (Tailwind's 1536px breakpoint) -- below
-  // that width the same links only exist inside the hamburger-triggered mobile drawer. Both are
-  // real navigation, just via a different real control depending on viewport.
-  if (viewportWidth >= 1536) {
+  // Header.tsx's desktop nav is `hidden ... xl:block` (Tailwind's 1280px breakpoint, lowered from
+  // 2xl/1536px 2026-12-24 -- see the homepage test above for why) -- below that width the same
+  // links only exist inside the hamburger-triggered mobile drawer. Both are real navigation, just
+  // via a different real control depending on viewport.
+  if (viewportWidth >= 1280) {
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Products", exact: true }).click();
   } else {
     await page.getByRole("button", { name: "Open menu" }).click();
