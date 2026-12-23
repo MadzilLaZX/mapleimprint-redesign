@@ -7,12 +7,14 @@ import { useHydrationSafeReducedMotion } from "@/lib/useHydrationSafeReducedMoti
 export function Reveal({
   children,
   className,
+  style,
   delay = 0,
   y = 24,
   once = true,
 }: {
   children: React.ReactNode;
   className?: string;
+  style?: React.CSSProperties;
   delay?: number;
   y?: number;
   once?: boolean;
@@ -23,6 +25,7 @@ export function Reveal({
     <motion.div
       data-reveal
       className={cn(className)}
+      style={style}
       initial={reduce ? false : { opacity: 0, y }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once, amount: 0.3 }}

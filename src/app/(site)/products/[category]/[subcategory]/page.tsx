@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -168,27 +169,47 @@ export default async function SubcategoryPage({
               // surfaces can never visually drift apart (Phase 3, 2026-12-22). Every product,
               // price and link is unchanged -- only how this specific state is presented.
               const hasReliableImage = !!cover?.url && !isKnownUnreliableImageHost(cover.url);
+              // Beyond the first few rows, skip the Reveal/Framer-Motion wrapper entirely rather
+              // than just capping its delay (above): this listing renders every product in the
+              // subcategory on one page (up to ~306), and mounting that many independent
+              // whileInView-driven motion components is real, measurable React/hydration cost
+              // that has nothing to do with the animation's own (already-capped) timing. A plain
+              // div for anything past the first screenful or two is visually identical to a
+              // customer -- those cards already had a near-zero stagger delay once reached by
+              // scrolling -- while removing per-item motion overhead for the ~290 products that
+              // make up the overwhelming majority of this page's DOM/hydration cost. Both branches
+              // also get `content-visibility: auto` (a browser-native rendering hint, not a DOM
+              // change) so off-screen cards skip layout/paint work entirely until scrolled near --
+              // crawlers and view-source still see every product; this only affects paint cost.
+              const useReveal = i < 16;
+              const gridItemStyle: CSSProperties = { contentVisibility: "auto", containIntrinsicSize: "0 420px" };
               if (!hasReliableImage) {
-                return (
-                  <Reveal key={product.slug} delay={revealDelay}>
-                    <CompactProductCard
-                      href={productHref}
-                      id={product.slug}
-                      eyebrow={product.brandName}
-                      name={product.name}
-                      startingPrice={displayPrice}
-                      priceUnit={priceUnitLabel(product)}
-                      priceStatus={resolveProductPriceStatus(product)}
-                      isBlankPurchasable={!product.houseProductKind}
-                      colours={product.colours}
-                      sizes={product.sizes}
-                    />
+                const card = (
+                  <CompactProductCard
+                    href={productHref}
+                    id={product.slug}
+                    eyebrow={product.brandName}
+                    name={product.name}
+                    startingPrice={displayPrice}
+                    priceUnit={priceUnitLabel(product)}
+                    priceStatus={resolveProductPriceStatus(product)}
+                    isBlankPurchasable={!product.houseProductKind}
+                    colours={product.colours}
+                    sizes={product.sizes}
+                  />
+                );
+                return useReveal ? (
+                  <Reveal key={product.slug} delay={revealDelay} style={gridItemStyle}>
+                    {card}
                   </Reveal>
+                ) : (
+                  <div key={product.slug} style={gridItemStyle}>
+                    {card}
+                  </div>
                 );
               }
-              return (
-                <Reveal key={product.slug} delay={revealDelay}>
-                  <Link
+              const photoCard = (
+                <Link
                   id={product.slug}
                   href={productHref}
                   className="group flex h-full scroll-mt-28 flex-col overflow-hidden rounded-2xl bg-white ring-0 ring-orange/50 ring-offset-4 transition-shadow duration-700 [&:target]:ring-4"
@@ -222,8 +243,16 @@ export default async function SubcategoryPage({
                         </span>
                       </div>
                     </div>
-                  </Link>
+                </Link>
+              );
+              return useReveal ? (
+                <Reveal key={product.slug} delay={revealDelay} style={gridItemStyle}>
+                  {photoCard}
                 </Reveal>
+              ) : (
+                <div key={product.slug} style={gridItemStyle}>
+                  {photoCard}
+                </div>
               );
             })}
           </div>
