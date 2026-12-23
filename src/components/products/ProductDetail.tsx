@@ -5,6 +5,7 @@ import { ProductGallery } from "@/components/products/ProductGallery";
 import { ProductCustomizer } from "@/components/products/ProductCustomizer";
 import { blankUnitPrice, calculateCustomizePrice } from "@/lib/studio/pricing";
 import { defaultColourFor } from "@/lib/productVariant";
+import { sanitizeProductDescription } from "@/lib/productDescription";
 import type { CatalogueProduct } from "@/lib/products";
 
 export function ProductDetail({ product, categoryName }: { product: CatalogueProduct; categoryName: string }) {
@@ -41,7 +42,9 @@ export function ProductDetail({ product, categoryName }: { product: CataloguePro
           </p>
         )}
         {product.description && (
-          <p className="mt-5 whitespace-pre-line text-sm leading-relaxed text-muted">{product.description}</p>
+          <p className="mt-5 whitespace-pre-line text-sm leading-relaxed text-muted">
+            {sanitizeProductDescription(product.description)}
+          </p>
         )}
         <div className="mt-6">
           <ProductCustomizer
