@@ -31,8 +31,12 @@ export function Footer() {
     <footer className="border-t border-white/10 bg-ink-950 text-white/70">
       <Container className="grid grid-cols-2 gap-x-8 gap-y-12 py-16 md:grid-cols-6 lg:py-20">
         <div className="col-span-2 md:col-span-2">
+          {/* WebP re-encode of the same source art (public/logo/logo-lockup.png, kept in the repo
+              as the original) -- 570KB -> 66KB at quality 92, same precedent as the header/hero
+              logo assets. Rendered on every single page via this shared Footer, so this is a
+              real, site-wide page-weight win, not a one-page optimization. */}
           <Image
-            src="/logo/logo-lockup.png"
+            src="/logo/logo-lockup.webp"
             alt="Maple Imprint Ltd."
             width={1529}
             height={432}

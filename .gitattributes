@@ -1,0 +1,24 @@
+# Normalize line endings for every text file to LF, regardless of a contributor's local
+# core.autocrlf setting or which tool wrote the file (editor, CLI, generated output). Without this
+# file, Windows checkouts with core.autocrlf=true silently convert LF -> CRLF on checkout, and any
+# tool that writes a file back with plain LF (editors, scripts, this session's own file-writing
+# tools) then shows as "modified" in `git status`/VS Code's Source Control panel even when the
+# actual content is byte-for-byte identical -- the repo's own content is already stored as LF
+# throughout (confirmed: every "modified" file this session showed zero real diff content, just a
+# "LF will be replaced by CRLF" warning). This is very likely the root cause of the "hundreds of
+# apparent changes" observed in VS Code -- a line-ending normalization storm, not real edits.
+* text=auto eol=lf
+
+# Binary assets -- never text-normalize these regardless of extension-based guessing.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.avif binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.pdf binary
