@@ -179,18 +179,22 @@ export function ShopPreview({ items }: { items: HomepageFeaturedItem[] }) {
               }}
               className="no-scrollbar flex cursor-grab gap-5 overflow-x-auto px-6 pb-20 [--edge-fade:40px] active:cursor-grabbing snap-x snap-proximity touch-pan-x lg:px-8 lg:[--edge-fade:64px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange"
             >
+              {/* priority={i === 0} only -- was i < 4. Lighthouse's own LCP element trace confirms
+                  the homepage's real LCP candidate is the Hero's logo image, never one of these
+                  rail cards, so fetchPriority="high" on 4 external supplier images simultaneously
+                  was pure contention against that element's own fetch, not a contribution to LCP. */}
               {items.map((item, i) => {
                 const href = item.kind === "collection" ? item.href : item.product.href;
                 const key = item.kind === "collection" ? item.href : item.product.id;
                 return (
                   <RevealItem key={key} className={CARD_WIDTH}>
                     {item.kind === "collection" ? (
-                      <ShopPreviewCollectionCard item={item} priority={i < 4} reduce={!!reduce} onPrefetch={() => router.prefetch(href)} />
+                      <ShopPreviewCollectionCard item={item} priority={i === 0} reduce={!!reduce} onPrefetch={() => router.prefetch(href)} />
                     ) : (
                       <ShopPreviewCard
                         product={item.product}
                         fallback={item.fallback}
-                        priority={i < 4}
+                        priority={i === 0}
                         reduce={!!reduce}
                         onPrefetch={() => router.prefetch(href)}
                       />
