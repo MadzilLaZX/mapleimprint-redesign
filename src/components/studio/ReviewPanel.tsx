@@ -96,6 +96,13 @@ export function ReviewPanel({
   const setViewModeFor = (groupKey: string, mode: "2d" | "3d") =>
     setViewModeByGroup((prev) => ({ ...prev, [groupKey]: mode }));
 
+  // A customer must never approve a design whose product photo genuinely failed to load --
+  // "idle" (no photo for this location by design -- a generic silhouette/placement preview) never
+  // counts here, only a real network/decode failure does (see CanvasStage's onMockupStatusChange
+  // and MockupImageLayer's own status machine). Keyed by the same groupKey the 2D/3D toggle uses.
+  const [mockupStatusByGroup, setMockupStatusByGroup] = useState<Record<string, "idle" | "loading" | "loaded" | "failed">>({});
+  const anyMockupFailed = Object.values(mockupStatusByGroup).includes("failed");
+
   // Mirrors StudioClient's flatPrintAreaIn: the accessory family (gifts-promo/packaging) reuses
   // apparel's "front"/"back" DesignSideType IDs with no real per-item print-area entry of its own,
   // so PRINT_AREAS[side] would silently render every coaster/tote/etc. at a 12x16in chest-print
@@ -199,6 +206,9 @@ export function ReviewPanel({
                         printAreaOverrideIn: printAreaOverrideFor(project.sides, loc),
                       }))}
                       mockupUrl={mockupFor(primary)}
+                      onMockupStatusChange={(status) =>
+                        setMockupStatusByGroup((prev) => (prev[groupKey] === status ? prev : { ...prev, [groupKey]: status }))
+                      }
                       selectedId={null}
                       onSelect={() => {}}
                       onCommitObject={() => {}}
@@ -268,9 +278,19 @@ export function ReviewPanel({
               digital proof for standard orders — reach out afterward if anything needs to change.
             </div>
 
+            {anyMockupFailed && (
+              <div className="rounded-2xl bg-crimson/10 p-4 text-sm text-crimson">
+                <p className="font-semibold">One of your product photos didn&apos;t load.</p>
+                <p className="mt-1 text-xs text-crimson/80">
+                  Your artwork is safe, but we can&apos;t let you approve a design without seeing the actual product first.
+                  Use the Retry button on the photo above, or check your connection and reload the page.
+                </p>
+              </div>
+            )}
+
             <button
               type="button"
-              disabled={approveState === "adding" || approveState === "success"}
+              disabled={approveState === "adding" || approveState === "success" || anyMockupFailed}
               onClick={onApprove}
               className={cn(
                 "flex w-full items-center justify-center gap-2 overflow-hidden rounded-full px-6 py-3.5 text-sm font-semibold transition-colors",
