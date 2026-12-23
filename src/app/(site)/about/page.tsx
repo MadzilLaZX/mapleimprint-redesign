@@ -8,6 +8,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { FinalCTA } from "@/components/home/FinalCTA";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/about" },
   title: "About",
   description: "Maple Imprint is an Ottawa custom printing company built around clear pricing, real proofs and honest turnaround.",
 };

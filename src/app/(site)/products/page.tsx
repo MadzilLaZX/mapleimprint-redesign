@@ -10,6 +10,7 @@ import { FinalCTA } from "@/components/home/FinalCTA";
 import { PRODUCT_CATEGORIES } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/products" },
   title: "Custom Print Products",
   description:
     "Browse Maple Imprint's full catalogue: custom apparel, workwear, hats, business printing, signs, stickers, drinkware and promotional products.",

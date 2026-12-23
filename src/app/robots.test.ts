@@ -2,12 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveRobotsRules } from "./robots.ts";
 
-test("resolveRobotsRules('production') allows crawling, with the existing cart/account/api exclusions", () => {
+test("resolveRobotsRules('production') allows crawling, with the existing cart/account/api/order-confirmation/quote-status exclusions", () => {
   const rules = resolveRobotsRules("production");
   assert.deepEqual(rules, {
     userAgent: "*",
     allow: "/",
-    disallow: ["/cart", "/account", "/account/*", "/api/*"],
+    disallow: ["/cart", "/account", "/account/*", "/api/*", "/order/*/confirmation", "/quote/*/status"],
   });
 });
 

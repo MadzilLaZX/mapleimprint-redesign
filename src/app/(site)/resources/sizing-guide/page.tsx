@@ -6,6 +6,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { FinalCTA } from "@/components/home/FinalCTA";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/resources/sizing-guide" },
   title: "Sizing Guide",
   description: "How to measure and choose the right fit across the brands Maple Imprint carries.",
 };

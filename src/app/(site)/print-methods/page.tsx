@@ -8,6 +8,7 @@ import { PRINT_METHODS } from "@/lib/constants";
 import { PRINT_METHOD_DETAILS } from "@/lib/printMethodDetails";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/print-methods" },
   title: "Print Methods",
   description:
     "DTF and DTG, sublimation, large format printing and laser engraving explained in plain language, with guidance on which method suits which job.",

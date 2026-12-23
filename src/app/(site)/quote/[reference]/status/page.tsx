@@ -1,7 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/ui/Container";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { buildFileInventory } from "@/lib/admin/fileInventory";
+
+// Same noindex rationale as order/[reference]/confirmation/page.tsx -- the reference token is this
+// page's only access control, so an indexed URL would expose a specific customer's quote details.
+export const metadata: Metadata = {
+  robots: { index: false, follow: true },
+};
 
 /**
  * `reference` is a high-entropy, non-sequential token (see generateQuoteReference.ts) — it IS the

@@ -8,6 +8,7 @@ import { ContactTabs, type ContactTab } from "@/components/contact/ContactTabs";
 import { BUSINESS, BUSINESS_ADDRESS_ONE_LINE } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/contact" },
   title: "Contact",
   description: "Get a project quote, book an appointment, find our Ottawa location, or send a general question to Maple Imprint.",
 };

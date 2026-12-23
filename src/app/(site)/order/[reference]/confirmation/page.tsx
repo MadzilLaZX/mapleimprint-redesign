@@ -1,8 +1,16 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, SpinnerGap } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { buildFileInventory } from "@/lib/admin/fileInventory";
+
+// The reference token is this page's only access control (see the comment below) -- if a search
+// engine ever indexed one, the token itself would be discoverable via search, exposing a specific
+// customer's order details to anyone who found it. Same noindex posture as /account.
+export const metadata: Metadata = {
+  robots: { index: false, follow: true },
+};
 
 interface OrderLine {
   productName: string;

@@ -3,6 +3,7 @@ import { PolicyLayout, PolicySection } from "@/components/policy/PolicyLayout";
 import { BUSINESS } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/policies/privacy" },
   title: "Privacy Policy",
   robots: { index: false, follow: true },
 };

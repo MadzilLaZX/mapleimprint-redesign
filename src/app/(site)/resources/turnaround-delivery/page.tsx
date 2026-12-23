@@ -6,6 +6,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { FinalCTA } from "@/components/home/FinalCTA";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/resources/turnaround-delivery" },
   title: "Turnaround & Delivery",
   description: "What affects production time at Maple Imprint, and how rush and pickup options work.",
 };

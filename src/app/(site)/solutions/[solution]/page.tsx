@@ -23,7 +23,7 @@ export async function generateMetadata({
   const { solution } = await params;
   const s = SOLUTIONS.find((item) => item.slug === solution);
   if (!s) return {};
-  return { title: s.name, description: s.blurb };
+  return { title: s.name, description: s.blurb, alternates: { canonical: `/solutions/${solution}` } };
 }
 
 export default async function SolutionPage({

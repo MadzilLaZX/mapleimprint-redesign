@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PolicyLayout, PolicySection } from "@/components/policy/PolicyLayout";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/policies/returns" },
   title: "Returns & Defects Policy",
   robots: { index: false, follow: true },
 };

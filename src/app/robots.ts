@@ -16,7 +16,11 @@ export function resolveRobotsRules(vercelEnv: string | undefined): MetadataRoute
   return {
     userAgent: "*",
     allow: "/",
-    disallow: ["/cart", "/account", "/account/*", "/api/*"],
+    // /order/*/confirmation and /quote/*/status are reference-token-gated (the token itself is
+    // the access control, see those pages' own metadata) -- an indexed URL would expose a
+    // specific customer's order/quote details to anyone who found it via search. Same posture as
+    // /account below (already also noindexed at the page level, belt-and-suspenders here).
+    disallow: ["/cart", "/account", "/account/*", "/api/*", "/order/*/confirmation", "/quote/*/status"],
   };
 }
 

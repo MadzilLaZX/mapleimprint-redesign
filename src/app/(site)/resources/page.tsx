@@ -10,6 +10,7 @@ import { FinalCTA } from "@/components/home/FinalCTA";
 import { FULL_FAQ } from "@/lib/faq";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/resources" },
   title: "Resources",
   description:
     "Guides on artwork preparation, sizing, print methods, quantity planning and turnaround, plus answers to common questions.",

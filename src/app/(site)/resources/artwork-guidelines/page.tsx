@@ -7,6 +7,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { FinalCTA } from "@/components/home/FinalCTA";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/resources/artwork-guidelines" },
   title: "Artwork Guidelines",
   description: "File formats, resolution, transparency and safe print area guidance for Maple Imprint orders.",
 };

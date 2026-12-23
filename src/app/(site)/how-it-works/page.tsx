@@ -8,6 +8,7 @@ import { FinalCTA } from "@/components/home/FinalCTA";
 import { PRIMARY_CTA, SECONDARY_CTA } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/how-it-works" },
   title: "How It Works",
   description:
     "How ordering works at Maple Imprint: instant customization for standard products, and a guided quote and proof workflow for bulk and business orders.",

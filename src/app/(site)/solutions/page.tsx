@@ -9,6 +9,7 @@ import { FinalCTA } from "@/components/home/FinalCTA";
 import { SOLUTIONS } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/solutions" },
   title: "Solutions",
   description:
     "Ottawa print solutions for businesses, teams and schools, events and fundraisers, creators, corporate merchandise and bulk orders.",

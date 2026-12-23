@@ -4,6 +4,7 @@ import { Section } from "@/components/ui/Section";
 import { CartView } from "@/components/cart/CartView";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/cart" },
   title: "Cart",
   robots: { index: false, follow: true },
 };
