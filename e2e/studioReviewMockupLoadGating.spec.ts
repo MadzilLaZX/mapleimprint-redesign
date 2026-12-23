@@ -61,6 +61,15 @@ test("Review: Approve becomes enabled once the retried photo actually loads", as
   // (which would lose the in-progress design's client-side Review/editor UI state entirely).
   blocked = false;
   await page.getByRole("button", { name: "Back to Studio" }).click();
+
+  // The just-added Heading text object is still selected from reachReviewWithArt() -- InspectorDock
+  // ("Details") opens on mobile whenever something is selected (InspectorDock.tsx), and deliberately
+  // sits above the canvas (CanvasStage.tsx's own MockupImageLayer comment: "a customer closes the
+  // panel to reach Retry underneath, exactly like reaching anything else behind an open bottom
+  // sheet; that's correct, not a bug"). Mirrors that real step rather than fighting it.
+  const closeDetails = page.getByRole("button", { name: "Close details" });
+  if (await closeDetails.isVisible().catch(() => false)) await closeDetails.click();
+
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.getByText("We couldn't load the product photo.")).toHaveCount(0, { timeout: 15_000 });
