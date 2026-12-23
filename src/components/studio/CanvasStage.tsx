@@ -141,7 +141,7 @@ type TouchGesture =
  */
 const MOCKUP_LOAD_TIMEOUT_MS = 8000;
 
-function MockupImageLayer({ url }: { url: string | null }) {
+function MockupImageLayer({ url, onStatusChange }: { url: string | null; onStatusChange?: (status: "idle" | "loading" | "loaded" | "failed") => void }) {
   const [retryCount, setRetryCount] = useState(0);
   const [status, setStatus] = useState<"idle" | "loading" | "loaded" | "failed">(url ? "loading" : "idle");
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
@@ -154,6 +154,15 @@ function MockupImageLayer({ url }: { url: string | null }) {
     setStatus(url ? "loading" : "idle");
     setLoadedUrl(effectiveUrl);
   }
+
+  // Reports every status transition to the caller -- ReviewPanel uses this to gate the Approve
+  // button on a genuine load failure (not just "no photo for this location by design," which is
+  // the idle/placementPreview case and never blocks anything). A plain effect, not folded into the
+  // setStatus call sites above, so every status change is reported exactly once regardless of
+  // which branch set it.
+  useEffect(() => {
+    onStatusChange?.(status);
+  }, [status, onStatusChange]);
 
   useEffect(() => {
     if (status !== "loading") return;
@@ -1045,6 +1054,7 @@ function boxFor(location: DesignSideType, override?: { widthIn: number; heightIn
 export function CanvasStage({
   layers,
   mockupUrl,
+  onMockupStatusChange,
   selectedId,
   onSelect,
   onCommitObject,
@@ -1064,6 +1074,12 @@ export function CanvasStage({
    *  read-only single-location view (ReviewPanel's per-location cell, a schematic view, etc). */
   layers: CanvasLayerSpec[];
   mockupUrl: string | null;
+  /** Reports the garment photo's own load status -- "idle" when there's genuinely no photo URL
+   *  for this location (never blocks anything, see MockupImageLayer), "failed" only on a real
+   *  load failure. ReviewPanel uses this to refuse approval while any visible mockup has actually
+   *  failed to load, instead of only checking whether a URL exists at all. Optional -- the live
+   *  editor (StudioClient) doesn't need this, since nothing there is being "approved." */
+  onMockupStatusChange?: (status: "idle" | "loading" | "loaded" | "failed") => void;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onCommitObject: (id: string, patch: Partial<DesignObjectRecord>) => void;
@@ -1360,7 +1376,7 @@ export function CanvasStage({
           transform: pan.x || pan.y ? `translate(${pan.x}px, ${pan.y}px)` : undefined,
         }}
       >
-        <MockupImageLayer url={mockupUrl} />
+        <MockupImageLayer url={mockupUrl} onStatusChange={onMockupStatusChange} />
         <Stage
           ref={stageRef}
           width={NATURAL_WIDTH * scale}
