@@ -46,7 +46,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Custom business cards on your choice of 13 paper stocks, single or double-sided. Design " +
       "your card right here, from a first proof to a finished, print-ready file.",
-    images: [{ url: "/images/products/subcategories/business-printing/business-cards.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/business-printing/business-cards.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -64,7 +64,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Custom 8.5\" x 11\" flyers on your choice of paper and thickness, single or double-sided. " +
       "Design your flyer right here, from a first draft to a finished, print-ready file.",
-    images: [{ url: "/images/products/subcategories/business-printing/brochures-flyers.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/business-printing/brochures-flyers.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -85,7 +85,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
       "Stickers cut precisely to your artwork's outline, not a fixed square or circle — from 2\" up " +
       "to 5\" on the long edge, on white plastic, white paper, clear plastic or holographic stock. " +
       "Design your shape right here.",
-    images: [{ url: "/images/products/subcategories/stickers-labels/die-cut.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/stickers-labels/die-cut.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -103,7 +103,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Individual stickers on an easy-peel backing — square, circle, rectangle or oval, in white " +
       "plastic, white paper, clear plastic, gold foil, silver foil or holographic. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/stickers-labels/kiss-cut.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/stickers-labels/kiss-cut.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -121,7 +121,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Individual stickers on clear plastic stock — the background shows through, not a white " +
       "square or circle — square, circle, rectangle or oval. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/stickers-labels/clear.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/stickers-labels/clear.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -143,7 +143,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
       "Multiple labels per 8.5\"x11\" sheet, in rounded rectangle, circle, oval, rounded square or a " +
       "custom die-cut shape — built for product packaging and jars. Tell us your size, shape and " +
       "quantity and we'll send a firm quote within one business day.",
-    images: [{ url: "/images/products/subcategories/stickers-labels/sheets.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/stickers-labels/sheets.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -165,7 +165,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Circle, square or rounded-square paper labels on a roll — built for applicators and " +
       "high-volume packaging runs, from 1\"x1\" up to 5\"x5\". Design yours right here.",
-    images: [{ url: "/images/products/subcategories/stickers-labels/roll-labels.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/stickers-labels/roll-labels.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -185,7 +185,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Custom posters from 8.5\"x11\" up to 36\"x48\", horizontal or vertical. Design yours right " +
       "here and see it sized next to a real person before you order.",
-    images: [{ url: "/images/products/subcategories/business-printing/posters.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/business-printing/posters.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -205,7 +205,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Foam board or rigid PVC signs for storefronts, offices and trade shows, up to 24\"x48\". " +
       "Design yours right here.",
-    images: [{ url: "/images/products/subcategories/signs-banners/indoor-signs.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/signs-banners/indoor-signs.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -223,7 +223,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Removable window decals and repositionable window clings, priced by size. Design yours " +
       "right here.",
-    images: [{ url: "/images/products/subcategories/signs-banners/decals.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/signs-banners/decals.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -241,7 +241,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "tumblers",
     description: "Custom insulated tumblers from 14oz to 40oz. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/drinkware/tumblers.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/drinkware/tumblers.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -257,7 +257,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "bottles",
     description: "Custom sports and insulated water bottles from 20oz to 27oz. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/drinkware/bottles.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/drinkware/bottles.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -273,7 +273,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "glassware",
     description: "Custom pint, frosted and pilsner glasses from 16oz to 20oz. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/drinkware/glassware.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/drinkware/glassware.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -291,7 +291,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "bags",
     description: "Custom non-woven polypropylene tote bags, screen printed with your logo. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/gifts-promo/bags.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/gifts-promo/bags.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -307,7 +307,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "stationery",
     description: "Custom ballpoint pens — wrap-print, metal-engraved or metallic finish. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/gifts-promo/stationery.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/gifts-promo/stationery.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -323,7 +323,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "stationery",
     description: "Custom notebooks and journals — A5 softcover, classic journal or spiral-bound. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/gifts-promo/stationery.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/gifts-promo/stationery.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -339,7 +339,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "keychains",
     description: "Custom engraved metal carabiner keychains. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/gifts-promo/keychains.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/gifts-promo/keychains.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -355,7 +355,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "magnets",
     description: "Custom fridge magnets and jumbo power clip magnets. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/gifts-promo/magnets.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/gifts-promo/magnets.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -371,7 +371,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "tech-accessories",
     description: "Custom foldable and slim adjustable phone stands. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/gifts-promo/tech-accessories.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/gifts-promo/tech-accessories.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -387,7 +387,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description: "Custom paper coasters, printed with your logo or design. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/gifts-promo/coasters.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/gifts-promo/coasters.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -406,7 +406,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
       "Wall-ready acrylic, wood or metal photo panels in a range of standard sizes. Pricing depends " +
       "on your exact size and material — tell us what you need and we'll send a firm quote within " +
       "one business day, with your design and asset files attached.",
-    images: [{ url: "/images/products/subcategories/gifts-promo/photo-panels.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/gifts-promo/photo-panels.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -430,7 +430,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Reverse tuck product boxes on coated white paperboard, 10 sizes from 2\"x2\"x2\" up to " +
       "6\"x4\"x2.5\". Design yours right here.",
-    images: [{ url: "/images/products/subcategories/packaging/product-boxes.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/packaging/product-boxes.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -448,7 +448,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     description:
       "Custom mailer boxes, full-print inside and out, from 5\"x3\"x1.5\" up to 12\"x9\"x2\". " +
       "Design yours right here.",
-    images: [{ url: "/images/products/subcategories/packaging/mailer-shipping-boxes.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/packaging/mailer-shipping-boxes.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -464,7 +464,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "packaging",
     subcategorySlug: "tissue-paper",
     description: "Branded tissue paper for gift wrapping and unboxing. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/packaging/tissue-paper.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/packaging/tissue-paper.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
@@ -480,7 +480,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
     categorySlug: "packaging",
     subcategorySlug: "packaging-tape",
     description: "Branded water-activated packaging tape, in 100ft or 300ft rolls. Design yours right here.",
-    images: [{ url: "/images/products/subcategories/packaging/packaging-tape.jpg", colourName: null, imageType: "front" }],
+    images: [{ url: "/images/products/subcategories/packaging/packaging-tape.webp", colourName: null, imageType: "front" }],
     colours: [],
     sizes: [],
     variants: [],
