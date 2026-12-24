@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { ProductImage } from "@/components/ui/ProductImage";
 import type { CartItem } from "@/components/cart/CartProvider";
 import { LOCAL_DELIVERY_ESTIMATE, LOCAL_DELIVERY_ESTIMATE_DISCLAIMER } from "@/lib/checkout/localDeliveryEstimate";
+import { unitPriceFor } from "@/lib/pricing/cartItemPrice";
 
 /** Mirrors /api/checkout/quote's progressive response shape -- every money field that isn't yet
  *  genuinely known is `null`, never a guessed zero. See that route's own header for the full
@@ -105,6 +106,30 @@ function SummaryLines({
           </div>
         ) : quote ? (
           <>
+            {(() => {
+              // Phase 3: the cart's own displayed price (item.startingPrice, set once when the
+              // item was added -- see unitPriceFor()/cartItemPrice.ts) is never refreshed; this
+              // quote is the real, freshly-recomputed server-authoritative price. The two can
+              // legitimately disagree (a catalogue price change between add-to-cart and checkout)
+              // -- the charged amount is always correct either way (computeQuote.ts/priceCartItem.ts
+              // never trust the cart's own number), but a customer deserves to be told when what
+              // they're about to pay differs from what the cart showed, not just silently charged
+              // a different total. Priced items only (unitPriceFor returns null for quote-only
+              // lines, which never factor into subtotalCents either).
+              const cartExpectedCents = items.reduce((sum, item) => {
+                const unit = unitPriceFor(item);
+                return unit === null ? sum : sum + Math.round(unit * 100) * item.quantity;
+              }, 0);
+              const differs = Math.abs(cartExpectedCents - quote.subtotalCents) >= 1;
+              if (!differs) return null;
+              return (
+                <p className="flex items-start gap-1.5 rounded-lg bg-canvas px-3 py-2 text-xs text-ink-900" aria-live="polite">
+                  <Info className="mt-0.5 size-3.5 shrink-0 text-muted" weight="bold" />
+                  Your subtotal has been updated to {money(quote.subtotalCents)} since these items were added to your
+                  cart (was {money(cartExpectedCents)}) — the amount below is correct and reflects current pricing.
+                </p>
+              );
+            })()}
             <Row label="Subtotal" value={money(quote.subtotalCents)} />
 
             <Row
