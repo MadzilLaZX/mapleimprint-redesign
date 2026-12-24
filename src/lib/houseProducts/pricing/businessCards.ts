@@ -110,7 +110,10 @@ export function quoteBusinessCard(input: CardQuoteInput): CardQuoteResult | Quot
     if (price === undefined) return { error: "This quantity isn't offered for this stock." };
     return { totalCents: toCents(applyHouseMargin(price)), unitPriceCents: toCents(applyHouseMargin(price / quantity)) };
   }
-  const price = CARD_SINGLE_SIDED[stock][quantity];
+  // Safe-navigated like the double-sided/rounded-corners branches above -- an unrecognized `stock`
+  // key (malformed input, not a real CardStock) must fall through to the same clean QuoteError,
+  // not throw (CARD_SINGLE_SIDED[stock] is undefined for any key outside CardStock's union).
+  const price = CARD_SINGLE_SIDED[stock]?.[quantity];
   if (price === undefined) return { error: "This quantity isn't offered for this stock." };
   return { totalCents: toCents(applyHouseMargin(price)), unitPriceCents: toCents(applyHouseMargin(price / quantity)) };
 }

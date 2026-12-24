@@ -68,6 +68,7 @@ export function PromoConfigurator({ product, kind }: { product: CatalogueProduct
             quantity,
             total: quote.totalCents / 100,
             printRuleVersion: product.printRuleVersion,
+            houseProductQuoteInput: { kind, variantKey, quantity },
           },
           mockupImages: {},
           // Reuses the generic "accessory" family's front location — promo items (bags, pens,

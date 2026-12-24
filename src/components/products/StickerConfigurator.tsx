@@ -124,6 +124,7 @@ export function StickerConfigurator({
             quantity,
             total: quote.totalCents / 100,
             printRuleVersion: product.printRuleVersion,
+            houseProductQuoteInput: { shape, sizeKey, material, quantity },
           },
           mockupImages: {},
           sides: [{ type: "sticker-face", widthIn: sizeDef.widthIn, heightIn: sizeDef.heightIn }],

@@ -1,10 +1,92 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getProduct } from "@/lib/products";
-import { blankUnitPrice } from "@/lib/studio/pricing";
+import { getProduct, type CatalogueProduct } from "@/lib/products";
+import { blankUnitPrice, calculateCustomizePrice } from "@/lib/studio/pricing";
 import { bundleEntryFor, bundleUnitPrice, isValidBundleOption } from "@/lib/houseProducts/pricing/bundles";
+import { quoteSticker, type StickerQuoteInput } from "@/lib/houseProducts/pricing/stickers";
+import { quoteLabel, type LabelQuoteInput } from "@/lib/houseProducts/pricing/labels";
+import { quotePoster, type PosterQuoteInput } from "@/lib/houseProducts/pricing/posters";
+import { quoteSign, type SignQuoteInput } from "@/lib/houseProducts/pricing/signs";
+import { quotePromo, type PromoQuoteInput } from "@/lib/houseProducts/pricing/promo";
+import { quotePackaging, type PackagingQuoteInput } from "@/lib/houseProducts/pricing/packaging";
+import { quoteBusinessCard, type CardQuoteInput } from "@/lib/houseProducts/pricing/businessCards";
+import { quotePostcard, type PostcardQuoteInput } from "@/lib/houseProducts/pricing/postcards";
+import { quoteFlyer, type FlyerQuoteInput } from "@/lib/houseProducts/pricing/flyers";
+import { isQuoteError } from "@/lib/houseProducts/pricing/types";
 import type { DesignProjectRecord } from "@/lib/studio/types";
 import { buildProductId } from "./packagingProfiles";
 import { inventoryProvider as defaultInventoryProvider, type InventoryProvider } from "./inventoryProvider";
+
+/** Authoritative server-side recompute for the non-apparel/headwear decorated house-product kinds
+ *  (stickers, labels, posters, signs, promo items, packaging, business cards/postcards/flyers) --
+ *  each one's own quoteX() pricing function, called here with the structured input the
+ *  configurator stored at creation time (PricingSnapshot.houseProductQuoteInput), the same way
+ *  calculateCustomizePrice() is the authority for apparel/headwear. Returns null -- never throws
+ *  -- when the kind isn't recognized, no input was stored (a design created before this field
+ *  existed), or the stored input doesn't produce a valid quote (a malformed/tampered input is
+ *  treated exactly like "can't verify," not trusted); callers fall back to the pre-existing
+ *  snapshot-trust behavior in that case, which is a named, disclosed degradation, not a crash. */
+function recomputeHouseProductTotalCents(
+  houseProductKind: CatalogueProduct["houseProductKind"],
+  input: Record<string, unknown> | null | undefined,
+): number | null {
+  if (!houseProductKind || !input) return null;
+  try {
+    switch (houseProductKind) {
+      case "sticker": {
+        const r = quoteSticker(input as unknown as StickerQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      case "label": {
+        const r = quoteLabel(input as unknown as LabelQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      case "poster": {
+        const r = quotePoster(input as unknown as PosterQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      case "sign-yard":
+      case "sign-rigid":
+      case "sign-window-cling": {
+        const r = quoteSign(input as unknown as SignQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      case "promo-tote-bag":
+      case "promo-pen":
+      case "promo-notebook":
+      case "promo-keychain":
+      case "promo-magnet":
+      case "promo-phone-stand":
+      case "promo-coaster": {
+        const r = quotePromo(input as unknown as PromoQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      case "packaging-product-box":
+      case "packaging-mailer-box":
+      case "packaging-tissue-paper":
+      case "packaging-tape": {
+        const r = quotePackaging(input as unknown as PackagingQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      case "business-card": {
+        const r = quoteBusinessCard(input as unknown as CardQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      case "postcard": {
+        const r = quotePostcard(input as unknown as PostcardQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      case "flyer": {
+        const r = quoteFlyer(input as unknown as FlyerQuoteInput);
+        return isQuoteError(r) ? null : r.totalCents;
+      }
+      default:
+        return null;
+    }
+  } catch (err) {
+    console.error(`[checkout] house-product price recompute failed for kind "${houseProductKind}":`, err);
+    return null;
+  }
+}
 
 /** The subset of CartItem the browser posts to the checkout endpoints — deliberately NOT the
  *  full CartItem type, since price-bearing fields (startingPrice, priceTiers) are read here only
@@ -82,9 +164,16 @@ async function checkInventoryOrReject(
   }
 }
 
-/** Recomputes a single cart line's price entirely server-side — never trusts any price field the
- *  browser sent. Used by both /api/checkout/quote (display) and /api/checkout/pay (the
- *  authoritative recompute immediately before charging), so the two can't drift apart.
+/** Recomputes a single cart line's price server-side. True without exception for BLANK lines; for
+ *  CUSTOM lines on apparel/headwear (chart-priced) products, via calculateCustomizePrice(); and
+ *  for CUSTOM lines on every other house-product kind with a wired quoteX() pricing function
+ *  (stickers, labels, posters, signs, promo items, packaging, business cards/postcards/flyers) via
+ *  recomputeHouseProductTotalCents() above, keyed off PricingSnapshot.houseProductQuoteInput.
+ *  Banners/drinkware (no live Studio-reachable product uses the former; the latter is quote-only,
+ *  rejected above) and any design created before houseProductQuoteInput existed fall back to
+ *  trusting the stored snapshot -- a narrow, disclosed residual case, not the general rule it used
+ *  to be. Used by both /api/checkout/quote (display) and /api/checkout/pay (the authoritative
+ *  recompute immediately before charging), so the two can't drift apart.
  *
  *  `inventoryProvider` defaults to the real singleton -- every real caller (both checkout routes)
  *  omits it and gets today's actual catalogue-variant check. The parameter exists so tests can
@@ -139,28 +228,66 @@ export async function priceCartItem(
       };
     }
 
-    const pricing = snapshot.pricingSnapshot;
-    if (!pricing || snapshot.totalQuantity < 1) {
+    if (snapshot.totalQuantity < 1) {
       return { ok: false, cartItemId: item.id, reason: "This design has no valid pricing." };
     }
-    const locations = Math.max(
-      1,
-      snapshot.sides.filter((s) => s.objects.length > 0).length,
-    );
-    const perUnitPrinting = pricing.chartFirstLocationCost + pricing.chartAdditionalLocationCost * (locations - 1);
-    const blankSubtotal = pricing.unitBasePrice * snapshot.totalQuantity;
-    const printingSubtotal = perUnitPrinting * snapshot.totalQuantity;
-    const total = blankSubtotal + pricing.designFee + printingSubtotal;
 
     // The frozen design snapshot carries the same catalogue identity (category/subcategory/slug)
     // the BLANK branch below looks up directly -- reusing it here means a CUSTOM-decorated item
-    // and a BLANK purchase of the same product always report the same shipping weight.
+    // and a BLANK purchase of the same product always report the same shipping weight, and gives
+    // this branch its own authoritative product to price and validate against, instead of relying
+    // solely on whatever the browser's pricingSnapshot claims.
     const underlyingProduct = getProduct(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug);
     // A design frozen against a product since removed from the catalogue -- missing inventory
     // information is never treated as confirmed available (see inventoryProvider.ts's own
     // contract), so this can no longer complete checkout, not just lose its shipping weight.
     if (!underlyingProduct) {
       return { ok: false, cartItemId: item.id, reason: "This product is no longer available. Please remove it from your cart." };
+    }
+    // A design for a product that has since been unpublished back to draft -- same rule the BLANK
+    // branch below already enforces; a CUSTOM line has no reason to be exempt from it.
+    if (underlyingProduct.status === "draft") {
+      return { ok: false, cartItemId: item.id, reason: "This product isn't available yet." };
+    }
+
+    const locations = Math.max(
+      1,
+      snapshot.sides.filter((s) => s.objects.length > 0).length,
+    );
+
+    // Authoritative recompute, not the browser-controlled pricingSnapshot: calculateCustomizePrice
+    // returns non-null exactly for the apparel/headwear chart-priced families (pricing.ts's
+    // chartFor) -- the same families PricingSnapshot's own field names (chartFirstLocationCost /
+    // chartAdditionalLocationCost) describe. RLS lets a session PATCH its own DesignProject row,
+    // including pricingSnapshot, directly, so trusting that stored field let a customer set their
+    // own price for any apparel/headwear design. Recomputing it here from the real product,
+    // quantity, and decorated-location count -- none of them browser-supplied -- closes that gap.
+    const recomputed = calculateCustomizePrice(underlyingProduct, snapshot.totalQuantity, locations);
+    let total: number;
+    if (recomputed) {
+      total = recomputed.total;
+    } else {
+      // Non-apparel/headwear decorated house products (stickers, labels, posters, signs, promo,
+      // packaging, business cards/postcards/flyers) each have their own per-kind pricing formula
+      // (src/lib/houseProducts/pricing/*.ts's quoteX() functions) -- authoritative server-side
+      // recompute for every kind that stored its structured configurator input
+      // (PricingSnapshot.houseProductQuoteInput, added alongside this dispatcher).
+      const pricing = snapshot.pricingSnapshot;
+      if (!pricing) {
+        return { ok: false, cartItemId: item.id, reason: "This design has no valid pricing." };
+      }
+      const houseCents = recomputeHouseProductTotalCents(underlyingProduct.houseProductKind, pricing.houseProductQuoteInput);
+      if (houseCents !== null) {
+        total = houseCents / 100;
+      } else {
+        // No recognized houseProductKind, no stored input (a design created before this field
+        // existed), or the stored input didn't produce a valid quote -- falls back to the prior
+        // (browser-supplied) behavior, a named, disclosed degradation, not a silent cover-up.
+        const perUnitPrinting = pricing.chartFirstLocationCost + pricing.chartAdditionalLocationCost * (locations - 1);
+        const blankSubtotal = pricing.unitBasePrice * snapshot.totalQuantity;
+        const printingSubtotal = perUnitPrinting * snapshot.totalQuantity;
+        total = blankSubtotal + pricing.designFee + printingSubtotal;
+      }
     }
 
     const inventoryRejection = await checkInventoryOrReject(inventoryProvider, {

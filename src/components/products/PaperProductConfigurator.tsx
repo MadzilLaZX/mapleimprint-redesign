@@ -190,6 +190,9 @@ export function PaperProductConfigurator({
             quantity,
             total: quote.totalCents / 100,
             printRuleVersion: product.printRuleVersion,
+            houseProductQuoteInput: isCard
+              ? { stock, quantity, sides, roundedCorners }
+              : { stock, quantity, sides },
           },
           mockupImages: {},
           sides: sideTypes.map((type) => ({ type })),

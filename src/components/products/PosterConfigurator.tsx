@@ -66,6 +66,7 @@ export function PosterConfigurator({ product }: { product: CatalogueProduct }) {
             quantity,
             total: quote.totalCents / 100,
             printRuleVersion: product.printRuleVersion,
+            houseProductQuoteInput: { sizeKey, quantity },
           },
           mockupImages: {},
           sides: [{ type: "poster-front", widthIn: displayWidthIn, heightIn: displayHeightIn }],

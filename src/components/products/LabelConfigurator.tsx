@@ -74,6 +74,7 @@ export function LabelConfigurator({ product }: { product: CatalogueProduct }) {
             quantity,
             total: quote.totalCents / 100,
             printRuleVersion: product.printRuleVersion,
+            houseProductQuoteInput: { sizeKey, material, format, quantity },
           },
           mockupImages: {},
           // Reuses the sticker-face print area — same "flat piece, no photography" shape, and

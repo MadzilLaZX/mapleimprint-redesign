@@ -62,6 +62,7 @@ export function SignConfigurator({ product, kind }: { product: CatalogueProduct;
             quantity,
             total: quote.totalCents / 100,
             printRuleVersion: product.printRuleVersion,
+            houseProductQuoteInput: { kind, sizeKey, material, quantity },
           },
           mockupImages: {},
           sides: [{ type: "banner-face", widthIn: size.widthIn, heightIn: size.heightIn }],

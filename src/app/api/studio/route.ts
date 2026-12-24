@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { createStudioClient } from "@/lib/studio/supabaseClient";
 import { PRINT_AREAS, PRINT_AREA_TEMPLATE_VERSION } from "@/lib/studio/printAreas";
 import { STUDIO_SESSION_COOKIE } from "@/lib/studio/session";
+import { getProduct } from "@/lib/products";
 import type { CreateDesignProjectInput } from "@/lib/studio/types";
 
 const SAVED_DESIGNS_LIMIT = 20;
@@ -57,6 +58,19 @@ export async function POST(request: Request) {
   }
   if (input.sides.length === 0) {
     return NextResponse.json({ error: "A design needs at least one side." }, { status: 400 });
+  }
+
+  // A design for a product slug that doesn't exist (or is a draft -- not yet reachable by any
+  // customer through the storefront) was previously accepted here with no catalogue lookup at
+  // all, then charged at whatever price the browser-supplied pricingSnapshot claimed. Reject it at
+  // the same point priceCartItem.ts's BLANK branch already does, so every DesignProject this route
+  // creates is anchored to a real, published product from the start.
+  const product = getProduct(input.categorySlug, input.subcategorySlug, input.productSlug);
+  if (!product) {
+    return NextResponse.json({ error: "This product could not be found." }, { status: 400 });
+  }
+  if (product.status === "draft") {
+    return NextResponse.json({ error: "This product isn't available yet." }, { status: 400 });
   }
 
   const supabase = createStudioClient(sessionToken);
