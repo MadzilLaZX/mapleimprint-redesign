@@ -220,28 +220,64 @@ export async function markOrderPaidAndNotify(
       await fetch(n8nWebhookUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId,
-          reference: transitioned.reference,
-          contactName: transitioned.contactName,
-          contactEmail: transitioned.contactEmail,
-          totalCents: transitioned.totalCents,
-          lines: (lines ?? []).map((line) => ({
-            orderLineId: line.id,
-            productName: line.productName,
-            categorySlug: line.categorySlug,
-            colourName: line.colourName,
-            quantity: line.quantity,
-            sizeBreakdown: line.sizeBreakdown,
-            designProjectId: line.designProjectId,
-            designSnapshot: line.designSnapshot,
-          })),
-        }),
+        body: JSON.stringify(
+          buildN8nOrderConfirmationPayload({
+            orderId,
+            reference: transitioned.reference,
+            contactName: transitioned.contactName,
+            contactEmail: transitioned.contactEmail,
+            totalCents: transitioned.totalCents,
+            lines: lines ?? [],
+          }),
+        ),
       });
     } catch (err) {
       console.error("[checkout] n8n order-confirmation webhook failed:", err);
     }
   }
+}
+
+/** Pure payload-shape builder for the n8n production-handoff webhook, extracted from
+ *  markOrderPaidAndNotify so the exact shape sent for a multi-product, multi-design, or
+ *  missing-asset (blank/non-customized line) order is directly unit-testable without mocking a
+ *  Supabase client or a real order lifecycle — see fulfillOrderN8nPayload.test.ts. No conditional
+ *  logic lives here beyond what's written: a line with no designProjectId (never customized)
+ *  passes through with designProjectId/designSnapshot both null, exactly as stored, never
+ *  fabricated or omitted. */
+export function buildN8nOrderConfirmationPayload(order: {
+  orderId: string;
+  reference: string;
+  contactName: string;
+  contactEmail: string;
+  totalCents: number;
+  lines: {
+    id: string;
+    productName: string;
+    categorySlug: string;
+    colourName: string | null;
+    quantity: number;
+    sizeBreakdown: unknown;
+    designProjectId: string | null;
+    designSnapshot: unknown;
+  }[];
+}) {
+  return {
+    orderId: order.orderId,
+    reference: order.reference,
+    contactName: order.contactName,
+    contactEmail: order.contactEmail,
+    totalCents: order.totalCents,
+    lines: order.lines.map((line) => ({
+      orderLineId: line.id,
+      productName: line.productName,
+      categorySlug: line.categorySlug,
+      colourName: line.colourName,
+      quantity: line.quantity,
+      sizeBreakdown: line.sizeBreakdown,
+      designProjectId: line.designProjectId,
+      designSnapshot: line.designSnapshot,
+    })),
+  };
 }
 
 /**

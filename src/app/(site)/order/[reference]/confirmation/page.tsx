@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Check, SpinnerGap } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { buildFileInventory } from "@/lib/admin/fileInventory";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 
 // The reference token is this page's only access control (see the comment below) -- if a search
 // engine ever indexed one, the token itself would be discoverable via search, exposing a specific
@@ -24,10 +26,29 @@ interface OrderLine {
  * `reference` is a high-entropy, non-sequential token (see generateOrderReference.ts) — it IS the
  * access control for this page, since it reads via the service-role client. Do not add a lookup
  * that also works by internal id, and never list/enumerate orders from this route.
+ *
+ * SECURITY FIX (2026-12-22): high entropy alone doesn't stop a sustained, unthrottled scripted
+ * guesser — this page had no rate limiting at all, unlike every other abuse-sensitive route in
+ * this codebase. Added below, same per-IP posture as the API routes.
  */
 export default async function OrderConfirmationPage({ params }: { params: Promise<{ reference: string }> }) {
   const { reference } = await params;
   const supabaseAdmin = createAdminClient();
+
+  const rateLimit = await checkRateLimit(
+    supabaseAdmin,
+    `order-confirmation:${getClientIp(await headers())}`,
+    RATE_LIMITS.REFERENCE_LOOKUP.maxCount,
+    RATE_LIMITS.REFERENCE_LOOKUP.windowSeconds,
+  );
+  if (!rateLimit.allowed) {
+    return (
+      <Container className="max-w-lg py-24 text-center">
+        <h1 className="font-display text-2xl font-semibold text-ink-900">Too many requests</h1>
+        <p className="mt-3 text-sm text-muted">Please wait a few minutes and try this link again.</p>
+      </Container>
+    );
+  }
 
   const { data: order } = await supabaseAdmin
     .from("MapleOrder")

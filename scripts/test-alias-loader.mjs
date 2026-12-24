@@ -61,6 +61,19 @@ export async function resolve(specifier, context, nextResolve) {
     }
   }
 
+  // next's own package.json has no "exports" map, so Node's ESM resolver won't auto-append an
+  // extension to a bare subpath the way its bundler (webpack/Turbopack) does -- "next/server"
+  // (exactly what route.ts files import) only resolves on disk as "next/server.js". Real app code
+  // keeps writing the extensionless form Next.js itself documents; this is a test-environment-only
+  // resolution gap, same category as the extensionless relative-specifier fallback above.
+  if (specifier.startsWith("next/") && path.extname(specifier) === "") {
+    try {
+      return await nextResolve(specifier + ".js", context);
+    } catch {
+      // fall through to the normal resolver below, which will raise its own error
+    }
+  }
+
   return nextResolve(specifier, context);
 }
 

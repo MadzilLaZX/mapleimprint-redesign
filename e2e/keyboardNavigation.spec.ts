@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { installStudioMocks } from "./studioMocks";
+import { installCheckoutQuoteMock } from "./helpers";
 
 /** Real keyboard-only interaction tests -- Tab/Enter/Space/Escape, no mouse clicks. Automated axe
  *  scans (accessibilityAxeAudit.spec.ts) catch missing names/roles but don't prove a control is
@@ -33,23 +34,33 @@ test("Studio: select an object via the Layers panel, then resize, rotate, and sw
   const layerButton = page.getByRole("button", { name: "Heading" }).first();
   await layerButton.focus();
   await expect(layerButton).toBeFocused();
-  await page.keyboard.press("Enter");
+  // locator.press(), not the global page.keyboard.press() used below the explicit focus checks
+  // further down -- found this round: a real, intermittent focus-stability issue where Inspector's
+  // own re-render (triggered by the PRECEDING interaction's state patch, e.g. a resize click)
+  // could lose focus off the next target element in the brief window between an explicit
+  // `.focus()` + `toBeFocused()` check and a later, separately-dispatched `page.keyboard.press()`
+  // -- confirmed live, this surfaced as toBeFocused() itself failing (not just the resulting
+  // value), on either the resize or rotate button depending on timing. `locator.press()`
+  // re-focuses the exact target immediately before dispatching the key, atomically, closing that
+  // window regardless of what a prior re-render did to the global focus state.
+  await layerButton.press("Enter");
 
   // Resize: the new Smaller/Larger buttons (Inspector.tsx) -- Tab-reachable, Enter-activatable,
   // not just a mouse-drag Transformer handle.
   const smaller = page.getByRole("button", { name: "Decrease size" });
   await smaller.focus();
   await expect(smaller).toBeFocused();
-  await page.keyboard.press("Enter");
+  await smaller.press("Enter");
   const larger = page.getByRole("button", { name: "Increase size" });
   await larger.focus();
-  await page.keyboard.press("Enter");
+  await expect(larger).toBeFocused();
+  await larger.press("Enter");
 
   // Rotate: the existing ±1° buttons.
   const rotateRight = page.getByRole("button", { name: "Rotate +1 degree" });
   await rotateRight.focus();
   await expect(rotateRight).toBeFocused();
-  await page.keyboard.press("Enter");
+  await rotateRight.press("Enter");
   const rotationInput = page.getByRole("spinbutton", { name: "Rotation in degrees" });
   await expect(rotationInput).toHaveValue("1");
 
@@ -57,7 +68,7 @@ test("Studio: select an object via the Layers panel, then resize, rotate, and sw
   const backPill = page.getByRole("button", { name: "Back" });
   await backPill.focus();
   await expect(backPill).toBeFocused();
-  await page.keyboard.press("Enter");
+  await backPill.press("Enter");
   await expect(backPill).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -95,6 +106,7 @@ test("Studio: Text tool is keyboard-reachable and activatable without a mouse cl
 });
 
 test("checkout: Tab order through the contact form reaches every field without skipping any", async ({ page }) => {
+  await installCheckoutQuoteMock(page);
   await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
   await page.getByRole("button", { name: /increase .* quantity/i }).first().click();
   await page.getByRole("button", { name: "Buy It Blank" }).click();

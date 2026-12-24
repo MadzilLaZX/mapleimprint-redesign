@@ -4,14 +4,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *  original client, later entries are intermediate proxies. Falls back to x-real-ip, then a
  *  constant -- a missing/unparseable IP must never throw or block the request, just collapse
  *  every such request into one shared bucket (strictly more restrictive than no limiting at all,
- *  never less). */
-export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
+ *  never less).
+ *
+ *  Accepts anything with a `Headers`-shaped `.get()` -- a route handler's real `Request`, or the
+ *  `ReadonlyHeaders` a Server Component gets from `await headers()` (next/headers) -- so a page
+ *  component (which never receives a `Request` object at all) can rate-limit itself the same way
+ *  an API route does, without this file needing two near-duplicate implementations. */
+export function getClientIp(headerSource: { headers: { get(name: string): string | null } } | { get(name: string): string | null }): string {
+  const headers = "headers" in headerSource ? headerSource.headers : headerSource;
+  const forwarded = headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();
     if (first) return first;
   }
-  const realIp = request.headers.get("x-real-ip");
+  const realIp = headers.get("x-real-ip");
   if (realIp) return realIp.trim();
   return "unknown";
 }
@@ -94,4 +100,11 @@ export const RATE_LIMITS = {
   /** Studio artwork uploads and the general-purpose /api/upload (quote/contact attachments) --
    *  higher than the lead forms since one legitimate design session uploads several files. */
   UPLOAD: { maxCount: 20, windowSeconds: 10 * 60 },
+  /** /api/track (order number + email lookup) and the customer-facing quote-status/order-
+   *  confirmation PAGES. Order/quote references are high-entropy (see generateOrderReference.ts/
+   *  generateQuoteReference.ts), and /api/track additionally requires a matching email -- but
+   *  neither of those is throttling, and a script can still brute-force at network speed with
+   *  zero friction without this. A real customer looks up their own order/quote a handful of
+   *  times per visit; this is generous for that case and materially slows a scripted guesser. */
+  REFERENCE_LOOKUP: { maxCount: 20, windowSeconds: 10 * 60 },
 } as const;

@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { installStudioMocks } from "./studioMocks";
 import { installQuoteMocks } from "./quoteMocks";
+import { installCheckoutQuoteMock } from "./helpers";
 
 /** Real, tool-backed accessibility audit (axe-core via @axe-core/playwright) against representative
  *  rendered pages -- WCAG 2.0 A/AA, 2.1 AA, and 2.2 AA rules. This proves "no automated axe
@@ -135,6 +136,7 @@ test("Cart (with a real item added)", async ({ page }) => {
 });
 
 test("Checkout (with a real item in cart)", async ({ page }) => {
+  await installCheckoutQuoteMock(page);
   await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
   await page.getByRole("button", { name: /increase .* quantity/i }).first().click();
   await page.getByRole("button", { name: "Buy It Blank" }).click();
