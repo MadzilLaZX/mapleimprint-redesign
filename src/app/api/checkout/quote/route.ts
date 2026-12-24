@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { computeQuote, type QuoteRequestBody } from "@/lib/checkout/computeQuote";
+import { createAdminClient } from "@/lib/server/supabaseAdmin";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 
 /**
  * Display-only recompute of the checkout total — never trusts any price the browser sends,
@@ -9,6 +11,23 @@ import { computeQuote, type QuoteRequestBody } from "@/lib/checkout/computeQuote
  * lives in computeQuote() (computeQuote.ts); this is just the HTTP plumbing around it.
  */
 export async function POST(request: Request) {
+  // Phase 13 finding: this route had no rate limiting at all. Limit is high (CHECKOUT_QUOTE) since
+  // a genuine customer's own checkout form fires this automatically, debounced, several times per
+  // visit -- this only meaningfully slows a scripted flood, never a real customer filling in a form.
+  const supabaseAdmin = createAdminClient();
+  const rateLimit = await checkRateLimit(
+    supabaseAdmin,
+    `checkout-quote:${getClientIp(request)}`,
+    RATE_LIMITS.CHECKOUT_QUOTE.maxCount,
+    RATE_LIMITS.CHECKOUT_QUOTE.windowSeconds,
+  );
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please wait a few minutes and try again." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+    );
+  }
+
   let body: QuoteRequestBody;
   try {
     body = await request.json();
@@ -16,7 +35,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const result = await computeQuote(body);
+  const result = await computeQuote(body, { supabaseAdmin });
   if (!result.ok) return NextResponse.json(result.body, { status: result.status });
   return NextResponse.json(result.body);
 }

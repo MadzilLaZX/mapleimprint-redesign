@@ -9,8 +9,9 @@ import { ShippingRateUnavailableError, OTTAWA_PICKUP_OPTION } from "@/lib/checko
 import { generateOrderReference } from "@/lib/checkout/generateOrderReference";
 import { humanPaymentError } from "@/lib/checkout/errorMessages";
 import { isCheckoutDisabled, CHECKOUT_DISABLED_MESSAGE } from "@/lib/checkout/checkoutKillSwitch";
+import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 import { markOrderPaidAndNotify } from "@/lib/checkout/fulfillOrder";
-import { validatePostalCode } from "@/lib/checkout/validation";
+import { validatePostalCode, validateEmail, validatePhone } from "@/lib/checkout/validation";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
 import {
   decideCheckoutAttemptAction,
@@ -76,6 +77,13 @@ export async function POST(request: Request) {
   if (!body.contact?.fullName || !body.contact?.email || !body.contact?.phone) {
     return badRequest("Missing contact information.");
   }
+  // Client-side validation (CheckoutClient) already checks format, but that's bypassable by
+  // calling this endpoint directly -- same reasoning as the postal code check below, applied to
+  // the two contact fields that previously only got a truthiness check here.
+  const emailError = validateEmail(body.contact.email);
+  if (emailError) return badRequest(emailError);
+  const phoneError = validatePhone(body.contact.phone);
+  if (phoneError) return badRequest(phoneError);
   const isPickup = body.fulfillmentMethod === "pickup";
   const addr = body.shippingAddress;
   // A pickup order is never required to supply a delivery address -- it isn't being shipped
@@ -94,6 +102,23 @@ export async function POST(request: Request) {
   }
 
   const supabaseAdmin = createAdminClient();
+
+  // Phase 13 finding: this route had no rate limiting at all -- it's the one that actually calls
+  // Square's Payments API with a customer-supplied sourceId, so it's the single highest-value
+  // target for scripted card-testing/carding or cost-flooding. Checked before any pricing/Square
+  // work, same posture as every other abuse-sensitive route in this codebase.
+  const rateLimit = await checkRateLimit(
+    supabaseAdmin,
+    `checkout-pay:${getClientIp(request)}`,
+    RATE_LIMITS.PAYMENT_ATTEMPT.maxCount,
+    RATE_LIMITS.PAYMENT_ATTEMPT.windowSeconds,
+  );
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many payment attempts. Please wait a few minutes and try again." },
+      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+    );
+  }
 
   // Durable attempt tracking (docs/payment-idempotency-design.md): resolved BEFORE any pricing/
   // shipping/Square work, on the stable checkoutAttemptId -- unlike idempotencyKey (regenerated

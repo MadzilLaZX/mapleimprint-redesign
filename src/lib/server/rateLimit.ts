@@ -107,4 +107,20 @@ export const RATE_LIMITS = {
    *  zero friction without this. A real customer looks up their own order/quote a handful of
    *  times per visit; this is generous for that case and materially slows a scripted guesser. */
   REFERENCE_LOOKUP: { maxCount: 20, windowSeconds: 10 * 60 },
+  /** /api/checkout/pay -- the single most sensitive route in the app: it calls Square's Payments
+   *  API with a customer-supplied sourceId. Without this, a scripted attacker could validate many
+   *  stolen-card tokens for free against a real payment processor (card testing/carding), or flood
+   *  the route to run up Square API costs -- this endpoint had NO rate limiting at all before this
+   *  was added (Round 3 Phase 13 finding). 10 per 10 minutes is generous for a genuine customer
+   *  (a declined card, a typo'd postal code, a couple of real retries) while meaningfully slowing
+   *  a scripted attempt -- existing idempotencyKey/checkoutAttemptId handling already makes a
+   *  legitimate retry of the SAME attempt free of charge-risk; this only throttles the count of
+   *  distinct attempts. */
+  PAYMENT_ATTEMPT: { maxCount: 10, windowSeconds: 10 * 60 },
+  /** /api/checkout/quote -- fires automatically (debounced) as a customer fills in the checkout
+   *  form, so a single real visit can easily trigger a dozen+ calls (name, each address field,
+   *  province, postal code, switching delivery/pickup). Much higher than the other limits for
+   *  that reason -- this is still meaningfully tighter than "no limit at all" (its prior state)
+   *  against a scripted flood, without being a real customer's problem. */
+  CHECKOUT_QUOTE: { maxCount: 60, windowSeconds: 10 * 60 },
 } as const;
