@@ -120,7 +120,7 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
   // external network call or real Supabase Storage write.
   await page.route("**/api/studio/upload", async (route) => {
     await route.fulfill({
-      json: { url: "/images/products/subcategories/drinkware/tumblers.jpg", assetId: "e2e-mock-asset-id" },
+      json: { url: "/images/products/subcategories/drinkware/tumblers.webp", assetId: "e2e-mock-asset-id" },
     });
   });
 

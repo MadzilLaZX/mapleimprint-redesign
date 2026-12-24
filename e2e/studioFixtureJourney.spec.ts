@@ -19,11 +19,11 @@ import { installStudioMocks } from "./studioMocks";
 
 const REAL_FRONT_URL = "https://cdn.ssactivewear.com/Images/Color/115024_f_fm.jpg";
 const REAL_BACK_URL = "https://cdn.ssactivewear.com/Images/Color/115024_b_fm.jpg";
-const FIXTURE_IMAGE = readFileSync("public/images/products/subcategories/custom-apparel/t-shirts.jpg");
+const FIXTURE_IMAGE = readFileSync("public/images/products/subcategories/custom-apparel/t-shirts.webp");
 
 async function mockSupplierImagesAsSuccessful(page: Page) {
   await page.route("https://cdn.ssactivewear.com/**", (route: Route) =>
-    route.fulfill({ status: 200, contentType: "image/jpeg", body: FIXTURE_IMAGE }),
+    route.fulfill({ status: 200, contentType: "image/webp", body: FIXTURE_IMAGE }),
   );
 }
 
