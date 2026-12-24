@@ -22,6 +22,13 @@ const SQUARE_CSP = [
   // the SDK script, not inlined — style-src needs that host, not just 'unsafe-inline'.
   `style-src 'self' 'unsafe-inline' ${SQUARE_JS_HOST}`,
   "font-src 'self' https://square-fonts-production-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net",
+  // Without an explicit img-src, default-src 'self' silently blocks every Order Summary product
+  // thumbnail on this exact page -- the two supplier CDNs product images are hotlinked from
+  // (images.remotePatterns below), plain hostnames since images.unoptimized means the browser
+  // requests them directly, never proxied through same-origin /_next/image. Found via a real dev
+  // server + browser console check (not assumed): every thumbnail rendered "Image coming soon" on
+  // /checkout specifically, nowhere else on the site, with a CSP img-src violation in the console.
+  "img-src 'self' https://cdn.ssactivewear.com https://media.sanmarcanada.com",
 ].join("; ");
 
 const nextConfig: NextConfig = {
