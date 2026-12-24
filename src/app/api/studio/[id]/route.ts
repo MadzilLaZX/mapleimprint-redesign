@@ -7,7 +7,8 @@ import { signDesignProjectRecordForClient, recordNeedsAssetSigning } from "@/lib
 import { DESIGN_UPLOADS_BUCKET } from "@/lib/studio/supabaseClient";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { normalizeToStableStorageUrl } from "@/lib/server/signedStorageUrl";
-import type { DesignObjectRecord, DesignProjectRecord, DesignSideType, PricingSnapshot } from "@/lib/studio/types";
+import type { DesignProjectRecord, DesignSideType, PricingSnapshot } from "@/lib/studio/types";
+import { stripNonColumnFields, type WireDesignObject } from "@/lib/studio/qr";
 
 async function requireSupabase() {
   const cookieStore = await cookies();
@@ -44,7 +45,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 interface PatchBody {
-  sides?: { sideType: DesignSideType; objects: Omit<DesignObjectRecord, "id">[] }[];
+  // `WireDesignObject`, not `DesignObjectRecord` -- the client always runs every object through
+  // qrObjectToWire() first, which strips every qr* field (including qrLogoUrl) since none of them
+  // are real DesignObject columns. Typing this as the full DesignObjectRecord let a `qrLogoUrl:
+  // ...` reappear in the insert payload below with no compile error, which is exactly how this
+  // broke (see the long comment at the insert call for the confirmed Production failure).
+  sides?: { sideType: DesignSideType; objects: Omit<WireDesignObject, "id">[] }[];
   pricingSnapshot?: PricingSnapshot;
   status?: DesignProjectRecord["status"];
 }
@@ -106,15 +112,26 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       if (sideUpdate.objects.length > 0) {
-        // GET and the upload routes now hand the client SIGNED urls for assetUrl/qrLogoUrl (for
-        // rendering) -- the client's in-memory design state legitimately holds those, so autosave
+        // GET and the upload routes now hand the client a SIGNED url for assetUrl (for
+        // rendering) -- the client's in-memory design state legitimately holds that, so autosave
         // must normalize back to the stable, permanent public-URL shape before persisting.
         // Without this, the DB would store an expiring signed URL as if it were permanent (see
         // normalizeToStableStorageUrl's own comment for exactly what breaks if this is skipped).
+        //
+        // CRITICAL: do NOT also set `qrLogoUrl` here. `DesignObject` has no such column -- a QR
+        // object's logo URL now travels JSON-encoded inside `content` (see qr.ts's own header
+        // comment: a real migration was never available, so qrObjectToWire() strips every qr*
+        // field, including qrLogoUrl, off the wire shape before the client ever sends it). Every
+        // object the client sends is already missing this key; re-adding it here (even as `null`)
+        // puts an unrecognized column in the INSERT payload, which Postgres/PostgREST reject
+        // outright -- confirmed in Production logs as the actual cause of "We couldn't add your
+        // design to the cart": `object insert failed: ... Could not find the 'qrLogoUrl' column of
+        // 'DesignObject' in the schema cache` (PGRST204). This doesn't just fail to save the new
+        // change -- the DELETE above already removed that side's previous objects, so a failed
+        // insert leaves the side empty, and Approve later sees zero objects and refuses outright.
         const normalizedObjects = sideUpdate.objects.map((o) => ({
-          ...o,
+          ...stripNonColumnFields(o),
           assetUrl: normalizeToStableStorageUrl(o.assetUrl, DESIGN_UPLOADS_BUCKET),
-          qrLogoUrl: normalizeToStableStorageUrl(o.qrLogoUrl, DESIGN_UPLOADS_BUCKET),
         }));
         const { error: insertError } = await supabase
           .from("DesignObject")
