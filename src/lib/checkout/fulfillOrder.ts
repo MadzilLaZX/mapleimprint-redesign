@@ -93,7 +93,7 @@ export async function markOrderPaidAndNotify(
   const { data: lines } = await supabaseAdmin
     .from("MapleOrderLine")
     .select(
-      "id, productName, categorySlug, colourName, quantity, sizeBreakdown, designProjectId, designSnapshot",
+      "id, productName, categorySlug, colourName, quantity, sizeBreakdown, unitPriceCents, lineTotalCents, customizationType, designProjectId, designSnapshot",
     )
     .eq("orderId", orderId);
 
@@ -246,6 +246,8 @@ export async function markOrderPaidAndNotify(
     contactName: transitioned.contactName,
     contactEmail: transitioned.contactEmail,
     totalCents: transitioned.totalCents,
+    amountBreakdown,
+    fulfillment,
     lines: lines ?? [],
   });
   const n8nWebhookUrl = process.env.N8N_ORDER_CONFIRMATION_WEBHOOK_URL;
@@ -277,13 +279,31 @@ export async function markOrderPaidAndNotify(
  *  Supabase client or a real order lifecycle — see fulfillOrderN8nPayload.test.ts. No conditional
  *  logic lives here beyond what's written: a line with no designProjectId (never customized)
  *  passes through with designProjectId/designSnapshot both null, exactly as stored, never
- *  fabricated or omitted. */
+ *  fabricated or omitted.
+ *
+ *  Round 3B Phase 3's payload audit (against the directive's own required-field list, since no
+ *  separate written n8n contract doc exists anywhere in this repo -- confirmed absent, see
+ *  docs/n8n-and-packaging-investigation-2026-12-22.md) found this payload was missing order/
+ *  payment status, the tax/shipping/subtotal breakdown, the fulfillment method, and each line's
+ *  own price -- all of it already computed or stored, just not threaded through here. Added
+ *  below using only EXISTING columns (unitPriceCents/lineTotalCents/customizationType already
+ *  exist on MapleOrderLine; amountBreakdown/fulfillment are already computed by the caller for
+ *  the customer/owner emails) -- no schema change needed.
+ *
+ *  Two fields from that same required list are NOT present, and can't be added without a real
+ *  product-scope change rather than a payload-shape fix: a per-line supplier SKU/product code
+ *  (MapleOrderLine has no such column -- it stores productName/categorySlug/colourName, not a
+ *  supplier catalogue code) and special/customer instructions (checkout never collects free-text
+ *  order notes anywhere in this codebase today). Both are genuine, pre-existing product gaps, not
+ *  something this payload builder can fabricate. */
 export function buildN8nOrderConfirmationPayload(order: {
   orderId: string;
   reference: string;
   contactName: string;
   contactEmail: string;
   totalCents: number;
+  amountBreakdown?: { subtotalCents: number; shippingCents: number; taxCents: number };
+  fulfillment?: { method: "pickup" | "delivery"; pickupLabel?: string; pickupAddressLine?: string; pickupHoursLines?: string[] };
   lines: {
     id: string;
     productName: string;
@@ -291,6 +311,9 @@ export function buildN8nOrderConfirmationPayload(order: {
     colourName: string | null;
     quantity: number;
     sizeBreakdown: unknown;
+    unitPriceCents?: number;
+    lineTotalCents?: number;
+    customizationType?: string | null;
     designProjectId: string | null;
     designSnapshot: unknown;
   }[];
@@ -298,9 +321,13 @@ export function buildN8nOrderConfirmationPayload(order: {
   return {
     orderId: order.orderId,
     reference: order.reference,
+    status: "PAID" as const,
+    paymentStatus: "PAID" as const,
     contactName: order.contactName,
     contactEmail: order.contactEmail,
     totalCents: order.totalCents,
+    amountBreakdown: order.amountBreakdown ?? null,
+    fulfillment: order.fulfillment ?? null,
     lines: order.lines.map((line) => ({
       orderLineId: line.id,
       productName: line.productName,
@@ -308,6 +335,9 @@ export function buildN8nOrderConfirmationPayload(order: {
       colourName: line.colourName,
       quantity: line.quantity,
       sizeBreakdown: line.sizeBreakdown,
+      unitPriceCents: line.unitPriceCents ?? null,
+      lineTotalCents: line.lineTotalCents ?? null,
+      customizationType: line.customizationType ?? null,
       designProjectId: line.designProjectId,
       designSnapshot: line.designSnapshot,
     })),

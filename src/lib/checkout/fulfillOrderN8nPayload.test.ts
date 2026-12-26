@@ -111,3 +111,62 @@ test("field names match exactly what the real fetch body sends -- orderLineId, n
   assert.equal(payload.lines[0].orderLineId, "raw-line-id");
   assert.ok(!("id" in payload.lines[0]), "the n8n payload must use orderLineId, not a bare id, to avoid any ambiguity with order-level ids on the receiving end");
 });
+
+// Round 3B Phase 3's payload audit against the directive's required-field list: order/payment
+// status, the tax/shipping/subtotal breakdown, fulfillment method, and each line's own price are
+// all now included (using existing MapleOrderLine columns and the same amountBreakdown/fulfillment
+// already computed for the customer/owner emails) -- see buildN8nOrderConfirmationPayload's header
+// comment for the two fields (supplier SKU, special instructions) that remain genuinely absent
+// because the underlying data doesn't exist anywhere upstream, not because this builder omits it.
+test("includes explicit order/payment status, the amount breakdown, fulfillment method, and each line's own price", () => {
+  const payload = buildN8nOrderConfirmationPayload({
+    orderId: "order-5",
+    reference: "MO-TEST-5",
+    contactName: "Jamie Customer",
+    contactEmail: "jamie@example.com",
+    totalCents: 5999,
+    amountBreakdown: { subtotalCents: 5000, shippingCents: 500, taxCents: 499 },
+    fulfillment: { method: "pickup", pickupLabel: "Main Store", pickupAddressLine: "123 Main St, Ottawa, ON K1A 0A1", pickupHoursLines: ["Mon-Fri: 9am-5pm"] },
+    lines: [
+      {
+        id: "line-1",
+        productName: "Custom Hoodie",
+        categorySlug: "hoodies",
+        colourName: "Aquatic",
+        quantity: 1,
+        sizeBreakdown: { L: 1 },
+        unitPriceCents: 5999,
+        lineTotalCents: 5999,
+        customizationType: "CUSTOM",
+        designProjectId: "design-A",
+        designSnapshot: { sides: [] },
+      },
+    ],
+  });
+
+  assert.equal(payload.status, "PAID");
+  assert.equal(payload.paymentStatus, "PAID");
+  assert.deepEqual(payload.amountBreakdown, { subtotalCents: 5000, shippingCents: 500, taxCents: 499 });
+  assert.equal(payload.fulfillment?.method, "pickup");
+  assert.equal(payload.fulfillment?.pickupLabel, "Main Store");
+  assert.equal(payload.lines[0].unitPriceCents, 5999);
+  assert.equal(payload.lines[0].lineTotalCents, 5999);
+  assert.equal(payload.lines[0].customizationType, "CUSTOM");
+});
+
+test("amountBreakdown/fulfillment/line price fields default to null, never undefined or a thrown error, when omitted", () => {
+  const payload = buildN8nOrderConfirmationPayload({
+    orderId: "order-6",
+    reference: "MO-TEST-6",
+    contactName: "Jamie Customer",
+    contactEmail: "jamie@example.com",
+    totalCents: 1000,
+    lines: [{ id: "line-1", productName: "Blank Mug", categorySlug: "mugs", colourName: null, quantity: 1, sizeBreakdown: null, designProjectId: null, designSnapshot: null }],
+  });
+
+  assert.equal(payload.amountBreakdown, null);
+  assert.equal(payload.fulfillment, null);
+  assert.equal(payload.lines[0].unitPriceCents, null);
+  assert.equal(payload.lines[0].lineTotalCents, null);
+  assert.equal(payload.lines[0].customizationType, null);
+});
