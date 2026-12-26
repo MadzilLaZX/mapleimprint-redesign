@@ -14,6 +14,7 @@ import { PRODUCT_CATEGORIES, PRINT_METHODS, SECONDARY_CTA } from "@/lib/constant
 import { getProductsBySubcategory } from "@/lib/products";
 import { slugify } from "@/lib/slugify";
 import { resolveSubcategoryImage } from "@/lib/subcategoryImage";
+import { resolveProductPriceStatus } from "@/lib/studio/pricing";
 
 const methodsByCategory: Record<string, string[]> = {
   "custom-apparel": ["dtf-dtg"],
@@ -38,9 +39,14 @@ export async function generateMetadata({
   const { category } = await params;
   const cat = PRODUCT_CATEGORIES.find((c) => c.slug === category);
   if (!cat) return {};
+  const categoryProducts = cat.subcategories.flatMap((sub) => getProductsBySubcategory(cat.slug, slugify(sub)));
+  const isAllQuoteOnlyCategory =
+    categoryProducts.length > 0 && categoryProducts.every((p) => resolveProductPriceStatus(p) === "quote_required");
   return {
     title: cat.name,
-    description: `${cat.blurb} Instant customization for standard runs, guided quotes for bulk and business orders.`,
+    description: isAllQuoteOnlyCategory
+      ? `${cat.blurb} Personalize your design in Maple Studio and request a custom quote.`
+      : `${cat.blurb} Instant customization for standard runs, guided quotes for bulk and business orders.`,
     alternates: { canonical: `/products/${cat.slug}` },
   };
 }
@@ -58,23 +64,50 @@ export default async function CategoryPage({
     PRINT_METHODS.find((m) => m.slug === slug),
   ).filter(Boolean);
 
-  const faqItems = [
-    {
-      question: `Is there a minimum quantity for ${cat.name.toLowerCase()}?`,
-      answer:
-        "Most items in this category have no minimum for instant orders. Bulk pricing tiers apply automatically as quantity increases, and any method-specific minimum is shown before checkout.",
-    },
-    {
-      question: "How is this category priced?",
-      answer:
-        "Each product page states exactly what the base price includes and what changes it, such as decoration method, print locations or rush timing. If accurate live pricing isn't possible for a configuration, we mark it quote required instead of guessing.",
-    },
-    {
-      question: "What if I need this for a larger group or event?",
-      answer:
-        "Use the quote flow to describe quantities, sizing and a deadline. You'll get a scoped quote and a single proof to approve before production.",
-    },
-  ];
+  // Round 4B Phase 3: a category can be entirely quote-only (e.g. Wall Arts, today a single
+  // Custom Canvas Prints product with no confirmed production cost for any configuration) -- the
+  // generic "instant orders"/"bulk pricing tiers" FAQ copy below is false for that category and
+  // was a real customer-facing defect. Only swap the copy when EVERY product in the category is
+  // quote-required, so a mixed category keeps the normal instant-order wording.
+  const categoryProducts = cat.subcategories.flatMap((sub) => getProductsBySubcategory(cat.slug, slugify(sub)));
+  const isAllQuoteOnlyCategory =
+    categoryProducts.length > 0 && categoryProducts.every((p) => resolveProductPriceStatus(p) === "quote_required");
+
+  const faqItems = isAllQuoteOnlyCategory
+    ? [
+        {
+          question: `Is there a minimum quantity for ${cat.name.toLowerCase()}?`,
+          answer:
+            "There's no fixed minimum. Every item in this category is custom-configured and quoted individually, so quantity and sizing are scoped as part of your quote.",
+        },
+        {
+          question: "How is this category priced?",
+          answer:
+            "This category doesn't have confirmed production pricing for every configuration yet, so every order goes through a guided quote instead of an automated price. You'll describe your exact configuration in Maple Studio, then receive a firm quote within one business day.",
+        },
+        {
+          question: "What if I need this for a larger group or event?",
+          answer:
+            "Use the quote flow to describe quantities, sizing and a deadline. You'll get a scoped quote and a single proof to approve before production.",
+        },
+      ]
+    : [
+        {
+          question: `Is there a minimum quantity for ${cat.name.toLowerCase()}?`,
+          answer:
+            "Most items in this category have no minimum for instant orders. Bulk pricing tiers apply automatically as quantity increases, and any method-specific minimum is shown before checkout.",
+        },
+        {
+          question: "How is this category priced?",
+          answer:
+            "Each product page states exactly what the base price includes and what changes it, such as decoration method, print locations or rush timing. If accurate live pricing isn't possible for a configuration, we mark it quote required instead of guessing.",
+        },
+        {
+          question: "What if I need this for a larger group or event?",
+          answer:
+            "Use the quote flow to describe quantities, sizing and a deadline. You'll get a scoped quote and a single proof to approve before production.",
+        },
+      ];
 
   return (
     <>

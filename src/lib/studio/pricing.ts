@@ -203,7 +203,19 @@ const STRUCTURALLY_UNCHARTABLE_SUBCATEGORIES = new Set(["hats-accessories/bags",
  */
 export function resolveProductPriceStatus(product: CatalogueProduct): ProductPriceStatus {
   if (catalogueDisplayPrice(product) !== null) return "priced";
-  if (product.houseProductKind === "quote-only" || product.houseProductKind === "price-list") return "quote_required";
+  // "canvas-print" (Wall Arts) is architecturally identical to "quote-only" for this purpose: no
+  // production cost has been confirmed for any configuration, by design -- it just also gets a
+  // real Studio editor (canvasPrintCustomization.ts), unlike plain quote-only products. Missing it
+  // here was the root cause of a real customer-facing defect (Round 4B Phase 3): Wall Arts'
+  // Custom Canvas Prints fell through to "price_pending" and rendered the misleading "Price
+  // unavailable" wording (implying a transient supplier-data gap) instead of "Quote required".
+  if (
+    product.houseProductKind === "quote-only" ||
+    product.houseProductKind === "price-list" ||
+    product.houseProductKind === "canvas-print"
+  ) {
+    return "quote_required";
+  }
   if (STRUCTURALLY_UNCHARTABLE_SUBCATEGORIES.has(`${product.categorySlug}/${product.subcategorySlug}`)) return "quote_required";
   return "price_pending";
 }

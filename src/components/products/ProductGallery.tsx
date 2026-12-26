@@ -80,7 +80,16 @@ export function ProductGallery({
               </motion.div>
             </AnimatePresence>
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-muted">No image yet</div>
+            // Round 4B Phase 3: was a bespoke "No image yet" text block -- the one place on the
+            // site NOT using the shared ProductImage fallback (icon + "Image coming soon" +
+            // real brand subtitle), which every other product surface already shows consistently.
+            <ProductImage
+              src={null}
+              alt={product.name}
+              sizes="(min-width: 1024px) 50vw, 100vw"
+              iconClassName="size-10"
+              fallbackSubtitle={product.brandName}
+            />
           )}
         </div>
       </ViewTransition>

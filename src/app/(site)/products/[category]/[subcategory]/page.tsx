@@ -40,9 +40,13 @@ export async function generateMetadata({
   const { category, subcategory } = await params;
   const found = findSubcategory(category, subcategory);
   if (!found) return {};
+  const subProducts = getProductsBySubcategory(category, subcategory);
+  const isAllQuoteOnly = subProducts.length > 0 && subProducts.every((p) => resolveProductPriceStatus(p) === "quote_required");
   return {
     title: `${found.subLabel} — ${found.cat.name}`,
-    description: `Browse ${found.subLabel.toLowerCase()} from Maple Imprint, priced per quantity tier with instant customization.`,
+    description: isAllQuoteOnly
+      ? `Design your ${found.subLabel.toLowerCase()} in Maple Studio and request a custom quote from Maple Imprint.`
+      : `Browse ${found.subLabel.toLowerCase()} from Maple Imprint, priced per quantity tier with instant customization.`,
     alternates: { canonical: `/products/${category}/${subcategory}` },
   };
 }
@@ -101,15 +105,23 @@ export default async function SubcategoryPage({
   // sort controls on this static page reuses tested functionality rather than duplicating it.
   const sortByPriceHref = `/shop?category=${category}&subcategory=${subcategory}&sort=price-asc`;
 
+  // Round 4B Phase 3: "priced per quantity" is false for a subcategory where every product is
+  // genuinely quote-only (e.g. Wall Arts' canvas-prints) -- no automated price exists for any
+  // configuration, by design. Only swap the wording when every product here is quote-required, so
+  // a mixed subcategory keeps the normal "priced per quantity" copy.
+  const isAllQuoteOnlySubcategory = products.length > 0 && priced.length === 0 && quoteRequired.length === products.length;
+
   return (
     <>
       <PageHeader
         eyebrow={cat.name}
         title={subLabel}
         description={
-          products.length > 0
-            ? `${products.length} product${products.length === 1 ? "" : "s"} available, priced per quantity — no minimums to browse.`
-            : "New products are being added to this subcategory."
+          products.length === 0
+            ? "New products are being added to this subcategory."
+            : isAllQuoteOnlySubcategory
+              ? `${products.length} product${products.length === 1 ? "" : "s"} available — design yours in Maple Studio and request a custom quote.`
+              : `${products.length} product${products.length === 1 ? "" : "s"} available, priced per quantity — no minimums to browse.`
         }
       />
 

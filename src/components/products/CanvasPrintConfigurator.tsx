@@ -180,7 +180,8 @@ export function CanvasPrintConfigurator({ product }: { product: CatalogueProduct
       <div className="mt-6 rounded-2xl bg-white p-4">
         <p className="text-sm text-ink-900/80">
           Position your photo in Maple Studio, then we&apos;ll confirm the best options for your image and
-          send a firm quote within one business day — no automated price exists for canvas prints yet.
+          send a firm quote within one business day. Every canvas print is custom-quoted to your exact
+          size, depth and frame — never an automated estimate.
         </p>
       </div>
 
