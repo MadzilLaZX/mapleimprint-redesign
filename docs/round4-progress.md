@@ -5,11 +5,11 @@
 keep it current after every meaningful step, not just at the end.
 
 ## Current phase
-Phase 0 (discovery), 6, 7, 8, 9 done. `catalogueDisplayPrice()` stale-price regression found and
-fixed (commit `68c93e6`). Phase 2's first slice (Wall Arts category + "Custom Canvas Prints"
-quote-only product) just finished, live-verified, not yet committed. Next: commit Phase 2, then
-Phases 3-5 (Canvas Studio configurator/editing/visualization, the largest remaining body of work)
-and Phase 11/12 (three Studio modes + Engraving Studio, informed by the Phase 10 audit below).
+Phase 0 (discovery), 2, 6, 7, 8, 9 done. `catalogueDisplayPrice()` stale-price regression found
+and fixed (commit `68c93e6`). Phase 2 (Wall Arts category + "Custom Canvas Prints" quote-only
+product + full site integration) committed `a2f1815`, live-verified. Next: Phases 3-5 (Canvas
+Studio configurator/editing/visualization, the largest remaining body of work) and Phase 11/12
+(three Studio modes + Engraving Studio, informed by the Phase 10 audit below).
 
 ## Phase 0 — discovery (done)
 - Confirmed `checkout-recovery-round3` is already a strict superset of `master`,
@@ -99,10 +99,17 @@ re-saved verbatim here — re-run the same research fork prompt if the detail is
   produce it. Prioritize a genuine, accurate wrap/edge preview over a fancy 3D room render.
 
 ### Phase 2-5 — Wall Arts category + Canvas Studio + visualization
-**Status: Phase 2 (category + first real product) done. Phases 3-5 (interactive configurator,
-Studio canvas-editing extension, room/wrap visualization) not started.**
+**Status: Phase 2 (category + first real product + full site integration) done, commit `a2f1815`.
+Phases 3-5 (interactive configurator, Studio canvas-editing extension, room/wrap visualization)
+not started.**
 
-Phase 2 work (commit pending in this session):
+Phase 2 integration verified live (no per-surface wiring needed — all consume
+`PRODUCT_CATEGORIES`/`shopProducts.ts` generically): sitemap.xml lists all 3 new URLs
+(`/wall-arts`, `/wall-arts/canvas-prints`, `/wall-arts/canvas-prints/custom-canvas-prints`);
+homepage `ShopByNeed`/Footer show "Wall Arts"; `/shop` lists it; `ShopFilters` maps over
+`PRODUCT_CATEGORIES` so it appears in filters automatically.
+
+Phase 2 work (commit `a2f1815`):
 - Added a new `"wall-arts"` entry to `PRODUCT_CATEGORIES` (`src/lib/constants.ts`):
   `subcategories: ["Canvas Prints"]`. Appended at the end of the array, preserving the existing
   apparel-first homepage/nav order. This single addition propagates to `/products`,
@@ -349,12 +356,9 @@ commit, the rest not yet implemented.** Full fork report preserved in conversati
   "Procurement Concerns" tab, not yet built.
 
 ## Next action
-1. Commit the Wall Arts Phase 2 work (constants.ts, wallArtsCatalog.ts, catalogue.ts).
-2. Phase 2 remainder: integrate into nav dropdowns/mobile nav/homepage merchandising/search —
-   much of this should already propagate from `PRODUCT_CATEGORIES`, but verify live.
-3. Then Phases 3-5 (Canvas Studio configurator page, Konva editing extension, room/wrap
+1. Phases 3-5 (Canvas Studio configurator page, Konva editing extension, room/wrap
    visualization) — the largest remaining body of work, expect it to need its own dedicated pass.
-4. Phase 10 remainder: wire `calculateMugDecorationPrice()` into `drinkwareConfigFor`; decide on
+2. Phase 10 remainder: wire `calculateMugDecorationPrice()` into `drinkwareConfigFor`; decide on
    the dead `bundleDesignableAsMugWrap` flag.
-5. Phases 11-17 (three Studio modes, Engraving Studio, image coverage spreadsheet, 20 Playwright
+3. Phases 11-17 (three Studio modes, Engraving Studio, image coverage spreadsheet, 20 Playwright
    journeys, visual QA, final validation/Preview + 35-question report) — none started.
