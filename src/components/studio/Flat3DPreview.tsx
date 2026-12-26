@@ -44,9 +44,34 @@ function LoadingSpinnerOverlay() {
   );
 }
 
-function PieceModel({ texture, width, height, depth }: { texture: THREE.CanvasTexture | null; width: number; height: number; depth: number }) {
+function PieceModel({
+  texture,
+  width,
+  height,
+  depth,
+  frameColor,
+}: {
+  texture: THREE.CanvasTexture | null;
+  width: number;
+  height: number;
+  depth: number;
+  /** Round 4B Phase 4/5: canvas-print-only, honest illustrative frame visualization -- a thin
+   *  box sized slightly larger than the canvas face, sitting just behind it, colored to match the
+   *  customer's real selected frame finish (parsed from their own chosen option label, never
+   *  invented). Null/undefined for every other flat product (business cards, posters, etc.),
+   *  which render exactly as before. */
+  frameColor?: string | null;
+}) {
+  const frameMargin = Math.max(width, height) * 0.045;
+  const frameDepth = depth * 1.4;
   return (
     <group>
+      {frameColor && (
+        <mesh position={[0, 0, -depth / 2 - frameDepth / 2 + 0.002]} receiveShadow castShadow>
+          <boxGeometry args={[width + frameMargin * 2, height + frameMargin * 2, frameDepth]} />
+          <meshStandardMaterial color={frameColor} roughness={0.5} metalness={0.05} />
+        </mesh>
+      )}
       {/* Backing/edge box — plain stock color on every face; the front face sits just behind the
           design plane below so it never shows through or z-fights with it. */}
       <mesh castShadow receiveShadow>
@@ -74,6 +99,7 @@ function PieceModel({ texture, width, height, depth }: { texture: THREE.CanvasTe
     </group>
   );
 }
+
 
 // ---------------------------------------------------------------------------------------------
 // Bespoke accessory shapes. Each one reuses PieceModel's already-proven decal-plane technique
@@ -283,11 +309,20 @@ export function Flat3DPreview({
   widthIn,
   heightIn,
   kind = "flat",
+  depthIn,
+  frameColor,
 }: {
   objects: DesignObjectRecord[];
   widthIn: number;
   heightIn: number;
   kind?: AccessoryKind;
+  /** Canvas-print-only: the customer's real selected canvas depth, in inches (parsed by
+   *  parseCanvasFrameAndDepth). Undefined/null for every other product -- keeps the existing
+   *  generic thin-card depth formula below exactly as before. */
+  depthIn?: number | null;
+  /** Canvas-print-only: the customer's real selected frame finish's colour (parseCanvasFrameAndDepth),
+   *  or null for "Unframed"/every other product -- renders no frame mesh at all. */
+  frameColor?: string | null;
 }) {
   const [texture, setTexture] = useState<THREE.CanvasTexture | null>(null);
   const [loading, setLoading] = useState(true);
@@ -329,11 +364,13 @@ export function Flat3DPreview({
     const scale = MAX_DIM_UNITS / maxDim;
     const width = widthIn * scale;
     const height = heightIn * scale;
-    // Thin but visible — a real printed piece has an edge, even a business card; capped so a
-    // huge banner's depth doesn't look like a slab relative to its own face.
-    const depth = Math.min(0.08, Math.max(0.025, Math.min(width, height) * 0.03));
+    // A canvas print with a real selected depth uses that depth, scaled by the SAME factor as
+    // width/height -- so 1.5" Gallery Depth genuinely renders proportionally thicker than 0.75"
+    // Slim Depth on the exact same canvas, not a generic "thin card edge" guess. Every other flat
+    // product (no depthIn passed) keeps the original capped card-stock formula unchanged.
+    const depth = depthIn != null && depthIn > 0 ? depthIn * scale : Math.min(0.08, Math.max(0.025, Math.min(width, height) * 0.03));
     return { width, height, depth };
-  }, [widthIn, heightIn]);
+  }, [widthIn, heightIn, depthIn]);
 
   // Each bespoke shape reports its own real-world bounding box (independent of widthIn/heightIn,
   // which is a fixed 4x4 placeholder for every accessory product today — see StudioClient's
@@ -388,7 +425,17 @@ export function Flat3DPreview({
         {kind === "pen" && <PenModel texture={texture} />}
         {kind === "notebook" && <NotebookModel texture={texture} />}
         {kind === "phone-stand" && <PhoneStandModel texture={texture} />}
-        {kind === "flat" && <PieceModel texture={texture} width={dims.width} height={dims.height} depth={dims.depth} />}
+        {kind === "flat" && <PieceModel texture={texture} width={dims.width} height={dims.height} depth={dims.depth} frameColor={frameColor} />}
+        {/* Round 4B Phase 4/5: a plain, honestly-flat "wall" backdrop behind a framed canvas --
+            never a photographed room, just a neutral tint so the piece doesn't float against pure
+            void. Only shown when a real frame finish was selected (frameColor set), so every other
+            flat product's scene is completely unchanged. */}
+        {kind === "flat" && frameColor && (
+          <mesh position={[0, 0, -dims.depth * 2 - 0.3]}>
+            <planeGeometry args={[shadowScale * 1.4, shadowScale * 1.4]} />
+            <meshStandardMaterial color="#EDE9E0" roughness={1} metalness={0} />
+          </mesh>
+        )}
         <ContactShadows position={[0, shadowY, 0]} opacity={0.3} scale={shadowScale} blur={2.2} far={2} />
         <Environment preset="apartment" environmentIntensity={0.5} />
         <OrbitControls
@@ -401,6 +448,11 @@ export function Flat3DPreview({
           autoRotateSpeed={1.2}
         />
       </Canvas>
+      {kind === "flat" && frameColor && (
+        <p className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-ink-950/70 px-3 py-1 text-[11px] font-medium text-white">
+          Illustrative preview — not an actual photo of your space
+        </p>
+      )}
     </div>
   );
 }

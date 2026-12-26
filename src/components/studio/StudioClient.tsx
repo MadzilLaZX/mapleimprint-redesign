@@ -30,6 +30,7 @@ import { decorationProfileFor } from "@/lib/studio/productDecorationProfile";
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
 import { canvasPrintConfigFor } from "@/lib/studio/canvasPrintCustomization";
+import { parseCanvasFrameAndDepth } from "@/lib/studio/canvasFrameDepth";
 import { engravingAnswersSessionKey, type EngravingAnswer } from "@/lib/studio/engravingPersonalization";
 import { backgroundUrlFor, printAreaPixelBox, printAreaOverrideFor, printAreasOverlap, PRINT_AREAS } from "@/lib/studio/printAreas";
 import { viewGroupFor } from "@/lib/studio/garmentViews";
@@ -1873,6 +1874,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
                       widthIn={flatPrintAreaIn.widthIn}
                       heightIn={flatPrintAreaIn.heightIn}
                       kind={project ? accessoryKindFor(project.productSlug) : "flat"}
+                      {...(family === "canvas" ? parseCanvasFrameAndDepth(project?.colourName) : {})}
                     />
                   )}
                 </div>
