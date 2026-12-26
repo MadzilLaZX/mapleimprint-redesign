@@ -156,6 +156,19 @@ export const PRODUCT_CATEGORIES = [
     ],
     cover: "/images/products/personalized-engraving.jpg",
   },
+  {
+    slug: "wall-arts",
+    name: "Wall Arts",
+    blurb: "Personalized canvas prints and photo wall décor, designed from your own photos.",
+    // Round 4: only "Canvas Prints" ships as a real product this round -- framed canvas, photo
+    // posters, acrylic/metal wall art, multi-panel canvas and photo plaques were all investigated
+    // (see docs/round4-progress.md, Phase 2) but have no confirmed Maple-producible specs yet, so
+    // they are deliberately NOT listed here. Never list a subcategory with zero real products in
+    // it (the "never create empty storefront categories" rule) -- add to this array only once a
+    // real product exists for it.
+    subcategories: ["Canvas Prints"],
+    cover: "/images/products/wall-arts.jpg",
+  },
 ] as const;
 
 export const SOLUTIONS = [

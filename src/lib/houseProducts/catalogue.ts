@@ -26,6 +26,7 @@ import { JOTO_BLANKS_CATALOGUE_DRAFT } from "./jotoBlanksCatalogDraft";
 import { JOTO_DRINKWARE_CATALOGUE_DRAFT } from "./jotoDrinkwareCatalogDraft";
 import { JOTO_GIFTS_CATALOGUE } from "./jotoGiftsCatalog";
 import { JOTO_IMPORTED_CATALOGUE } from "./jotoImportedCatalog";
+import { WALL_ARTS_CATALOGUE } from "./wallArtsCatalog";
 
 /** Pulls a real "from" unit price out of a quote function at its cheapest realistic configuration,
  *  for the shop-grid tile — same role applyHouseMargin(rawPrice) plays for banner/card/flyer above,
@@ -517,4 +518,7 @@ export const HOUSE_PRODUCTS: CatalogueProduct[] = [
 
   // --- Joto products added by the import tool (scripts/joto-import) — generated, see that README.
   ...JOTO_IMPORTED_CATALOGUE,
+
+  // --- Wall Arts, Maple's new personalized canvas-print category (Round 4) -- see wallArtsCatalog.ts.
+  ...WALL_ARTS_CATALOGUE,
 ];

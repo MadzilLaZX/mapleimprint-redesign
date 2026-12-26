@@ -5,12 +5,11 @@
 keep it current after every meaningful step, not just at the end.
 
 ## Current phase
-Phase 0 (discovery) complete. Phase 7's pricing engine built, tested, and wired into the
-storefront + checkout (commits `233705c`, `e8b57c1`). Phases 1/6/10 research forks all returned —
-findings folded in below. Next: Phase 9's before/after spreadsheet, then Phase 8 (bulk tier
-inventory-tracking separation), then Phase 2-5 (Wall Arts/Canvas Studio, the largest remaining
-body of work) and Phase 11/12 (three Studio modes + Engraving Studio, informed by the Phase 10
-audit below).
+Phase 0 (discovery), 6, 7, 8, 9 done. `catalogueDisplayPrice()` stale-price regression found and
+fixed (commit `68c93e6`). Phase 2's first slice (Wall Arts category + "Custom Canvas Prints"
+quote-only product) just finished, live-verified, not yet committed. Next: commit Phase 2, then
+Phases 3-5 (Canvas Studio configurator/editing/visualization, the largest remaining body of work)
+and Phase 11/12 (three Studio modes + Engraving Studio, informed by the Phase 10 audit below).
 
 ## Phase 0 — discovery (done)
 - Confirmed `checkout-recovery-round3` is already a strict superset of `master`,
@@ -100,8 +99,43 @@ re-saved verbatim here — re-run the same research fork prompt if the detail is
   produce it. Prioritize a genuine, accurate wrap/edge preview over a fancy 3D room render.
 
 ### Phase 2-5 — Wall Arts category + Canvas Studio + visualization
-**Status: not started.** This is the largest unstarted body of work in the whole directive.
-Depends on understanding the existing Studio architecture more deeply (`CanvasStage.tsx`,
+**Status: Phase 2 (category + first real product) done. Phases 3-5 (interactive configurator,
+Studio canvas-editing extension, room/wrap visualization) not started.**
+
+Phase 2 work (commit pending in this session):
+- Added a new `"wall-arts"` entry to `PRODUCT_CATEGORIES` (`src/lib/constants.ts`):
+  `subcategories: ["Canvas Prints"]`. Appended at the end of the array, preserving the existing
+  apparel-first homepage/nav order. This single addition propagates to `/products`,
+  `/products/[category]`, `/products/[category]/[subcategory]`, the sitemap, `ShopByNeed`,
+  `Footer`, `ShopFilters`, `homepageFeatured.ts`, `shopProducts.ts` — all confirmed via the shared
+  `PRODUCT_CATEGORIES` architecture, no per-surface wiring needed.
+- New file `src/lib/houseProducts/wallArtsCatalog.ts`: one real, sellable product, **"Custom
+  Canvas Prints"** (`slug: custom-canvas-prints`), `houseProductKind: "quote-only"`, modeled
+  directly on the existing "Photo Panels" precedent (`catalogue.ts` ~L399-421) — same
+  `quote-only` + `quoteOnlyInfo.sizes`/`materials` pattern, same `printRuleVersion:
+  "house-v1-vistaprint-2026-12-27"` naming convention signaling VistaPrint-researched (not
+  Maple-confirmed) candidate specs. `startingPrice: null`, `images: []` (no real photography
+  exists yet for this brand-new line — tracked below, not faked). Wired into `catalogue.ts`'s
+  `HOUSE_PRODUCTS` aggregation.
+- The other 8 directive-named wall-art product types (framed canvas, photo posters, acrylic/metal
+  wall art, multi-panel canvas, photo plaques, etc.) have no confirmed Maple-producible specs —
+  deliberately NOT added, per the "never ship an empty/fabricated product" rule. "Photo Panels"
+  itself already exists under `gifts-promo`, not duplicated here.
+- **Known gap, disclosed not fixed:** the category's `cover: "/images/products/wall-arts.jpg"`
+  points at a file that does not exist (every other category has a real cover photo; this one
+  doesn't, since there's no Wall Arts photography yet). A missing local image under `next/image`
+  with a string `src` just 404s at the browser (shows a broken-image icon at the tile's
+  dimensions) — confirmed non-fatal, doesn't break the build or the page, but isn't premium.
+  Rather than borrow another category's unrelated photo (misleading) or fabricate a stock/AI
+  image (against the no-fabricated-imagery rule), left the path as the honest "needs this exact
+  file" placeholder it already reads as. **Owner action item:** supply a real Wall Arts /
+  Canvas Prints cover photo; flag again in the Phase 14 missing-image spreadsheet.
+- Verified live via dev server + curl: `/products` lists "Wall Arts"; `/products/wall-arts` shows
+  "Canvas Prints"; `/products/wall-arts/canvas-prints` lists "Custom Canvas Prints"; the product
+  page itself renders the `QuoteOnlyConfigurator` with a working "Request a quote" CTA. `tsc
+  --noEmit` clean, `eslint` clean, full `npm test` suite (853 tests) green, zero regressions.
+
+Phases 3-5 depend on understanding the existing Studio architecture more deeply (`CanvasStage.tsx`,
 `productDecorationProfile.ts`, `printAreas.ts`) before extending it for a non-garment,
 multi-photo, collage-capable product type. Expect this to need its own dedicated, deep pass —
 likely several sessions' worth given the directive's own scope (configurable size/depth/frame
@@ -252,35 +286,50 @@ commit, the rest not yet implemented.** Full fork report preserved in conversati
 **Status: not started.**
 
 ## Files changed so far
-- `.gitignore` — merge conflict resolution only (kept both branches' additions).
-- `docs/PROJECT-CONTINUITY.md` — merge conflict resolution, kept current, unchanged content.
-- `docs/PROJECT-CONTINUITY-2026-12-23-general-reference.md` — new, archived from
-  `docs/master-directive-tracking` branch.
+- `.gitignore`, `docs/PROJECT-CONTINUITY.md`, `docs/PROJECT-CONTINUITY-2026-12-23-general-reference.md`
+  — Phase 0 merge-conflict resolution (see Phase 0 above).
 - `docs/round4-progress.md` — this file.
-- `src/lib/houseProducts/pricing/individualRetailPricing.ts` + `.test.ts` — new, Phase 7's
+- `src/lib/houseProducts/pricing/individualRetailPricing.ts` + `.test.ts` — Phase 7's
   pricing-conversion engine (12 tests).
+- `src/lib/houseProducts/pricing/retailBundlePricingMonotonicity.test.ts` — Phase 8's
+  catalogue-wide boundary/monotonicity regression suite (6 tests, runs against real `PRODUCTS`).
 - `src/lib/houseProducts/pricing/bundles.ts` — added `retailBundleEntryFor()`.
 - `src/lib/products.ts` — added `bundleSoldAsWholeBundleOnly?: boolean`.
-- `src/lib/houseProducts/jotoDrinkwareCatalogDraft.ts` — flagged the 2 Group D starter-pack mugs.
+- `src/lib/houseProducts/jotoDrinkwareCatalogDraft.ts`, `jotoGiftsCatalog.ts`,
+  `jotoImportedCatalog.ts` — flagged the 2 Group D starter-pack mugs; rewrote 62 "sold by the
+  case/pack of N" description strings to "Sold individually."
 - `src/components/products/BundleConfigurator.tsx` — uses `retailBundleEntryFor`, "Quantity"
   wording, broadened `isSublimationGift()`.
-- `src/lib/checkout/priceCartItem.ts` — uses `retailBundleEntryFor`.
-- `src/lib/checkout/priceCartItem.test.ts` — updated the one test that hardcoded old case
-  pricing; added a 2-unit case.
-- `package.json` — registered the new test file in the `test` script.
-- (merged, not authored this round) `docs/image-inventory-2026-12-23.md`,
-  `docs/supplier-image-resources-2026-12-23.md`, `scripts/catalog-image-inventory.mjs`,
-  `catalogue-engine/OUTREACH_DRAFTS.md`, `scripts/image-import/README.md`,
-  `scripts/image-import/watch-and-import.mjs`, `docs/catalogue-pricing-audit-2026-12-23b.md`,
-  `docs/maple-imprint-master-readiness-report.md`, `docs/master-directive-progress-2026-12-23.md`,
-  `docs/migration-status-reconciliation-2026-12-23.md`.
+- `src/lib/checkout/priceCartItem.ts` (+ `.test.ts`) — uses `retailBundleEntryFor`; updated the
+  hardcoded-old-price test, added a 2-unit case.
+- `src/lib/studio/pricing.ts` (+ `.test.ts`) — added the missing `bundlePricing` branch to
+  `catalogueDisplayPrice()` (the stale-case-price regression fix); 3 new tests.
+- `docs/reports/retail-pricing-changes.xlsx` + `.csv` — Phase 9's mandatory before/after deliverable
+  (68 real bundlePricing entries, 8-tab workbook, no wholesale cost data).
+- `src/lib/constants.ts` — added the `"wall-arts"` category to `PRODUCT_CATEGORIES`.
+- `src/lib/houseProducts/wallArtsCatalog.ts` — new, Phase 2's "Custom Canvas Prints" quote-only
+  product.
+- `src/lib/houseProducts/catalogue.ts` — wired `WALL_ARTS_CATALOGUE` into `HOUSE_PRODUCTS`.
+- `package.json` — registered the new test files in the `test` script.
+- (merged, not authored this round) image-inventory/image-import-pipeline docs and scripts,
+  archived master-directive-tracking docs — see Phase 0 above for the full list.
 
 ## Commits this round
 - 3 merge commits folding in `feature/image-inventory`, `feature/image-import-pipeline-docs`,
   `docs/master-directive-tracking` (docs/scripts only, no app code).
-- `233705c` — Phase 7 pricing engine (`individualRetailPricing.ts` + tests + this progress doc).
+- `233705c` — Phase 7 pricing engine.
 - `e8b57c1` — wired the engine into `BundleConfigurator`/`priceCartItem`, fixed the
-  `isSublimationGift()` gating bug. 844/844 tests passing, tsc/eslint clean.
+  `isSublimationGift()` gating bug.
+- `de32508` — description cleanup ("Sold individually.").
+- `78d75e1` — Phase 8 catalogue-wide pricing-monotonicity regression tests.
+- `72476d4` — Phase 9 `retail-pricing-changes.xlsx`/`.csv` deliverable.
+- `24036e1` — progress doc update.
+- `68c93e6` — Phase 9 fix: `catalogueDisplayPrice()` was missing a `bundlePricing` branch, so
+  every converted product still showed its stale case/pack price on every listing surface except
+  the product page itself. Fixed centrally; 3 new tests.
+- `ab7a453` — progress doc update recording the fix.
+- (pending, this session) Phase 2: Wall Arts category + "Custom Canvas Prints" quote-only
+  product, live-verified, not yet committed.
 
 ## External dependencies / things only the owner can resolve
 - Everything already flagged in `docs/round-3c-production-readiness-package.md` (Production
@@ -289,17 +338,23 @@ commit, the rest not yet implemented.** Full fork report preserved in conversati
 - Phase 13's supplier-photo access (S&S Canada vs. Bangladesh-test Cloudflare 1009; SanMar Canada
   embedded-image restrictions) — do not re-investigate from scratch; read
   `docs/supplier-image-resources-2026-12-23.md` (just merged in) first.
-- **New**: the 2 Group D starter-pack mug products need the owner to confirm whether they should
-  become an individually-sellable randomized assortment, or stay a non-divisible curated pack
-  (currently defaulting to the latter, the safer choice, via `bundleSoldAsWholeBundleOnly`).
+- The 2 Group D starter-pack mug products need the owner to confirm whether they should become an
+  individually-sellable randomized assortment, or stay a non-divisible curated pack (currently
+  defaulting to the latter, the safer choice, via `bundleSoldAsWholeBundleOnly`).
+- **New**: Wall Arts has no real cover photo (`/images/products/wall-arts.jpg` doesn't exist) and
+  "Custom Canvas Prints" has no real product photography — both need the owner to supply real
+  images before this category looks finished; also flag in the Phase 14 missing-image spreadsheet.
+- Phase 8's "separate internal procurement/inventory tracking" model (customer quantity vs.
+  supplier pack size) is still an open gap, honestly disclosed in the Phase 9 spreadsheet's
+  "Procurement Concerns" tab, not yet built.
 
 ## Next action
-1. Verify Phase 9's rendering end-to-end on an actual product page in a browser (not just unit
-   tests) — load `/products/gifts-promo/.../sublimation-mug-11oz-white-case-36` (check the real
-   URL path) and confirm it shows $2.19, "Quantity", a working Customize button, and a correct
-   cart line, before considering Phase 7/9 fully verified rather than just unit-tested.
-2. Build the Phase 9 `docs/reports/retail-pricing-changes.xlsx`/`.csv` from the Phase 6 audit's
-   36-product table (re-run the catalogue-pack-case-audit fork prompt if that table isn't still
-   in conversation context).
-3. Then move to Phase 2-5 (Wall Arts/Canvas Studio) or Phase 11/12 (three Studio modes/Engraving
-   Studio) — both large, pick whichever the next session has the most contiguous context for.
+1. Commit the Wall Arts Phase 2 work (constants.ts, wallArtsCatalog.ts, catalogue.ts).
+2. Phase 2 remainder: integrate into nav dropdowns/mobile nav/homepage merchandising/search —
+   much of this should already propagate from `PRODUCT_CATEGORIES`, but verify live.
+3. Then Phases 3-5 (Canvas Studio configurator page, Konva editing extension, room/wrap
+   visualization) — the largest remaining body of work, expect it to need its own dedicated pass.
+4. Phase 10 remainder: wire `calculateMugDecorationPrice()` into `drinkwareConfigFor`; decide on
+   the dead `bundleDesignableAsMugWrap` flag.
+5. Phases 11-17 (three Studio modes, Engraving Studio, image coverage spreadsheet, 20 Playwright
+   journeys, visual QA, final validation/Preview + 35-question report) — none started.
