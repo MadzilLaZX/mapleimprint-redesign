@@ -19,7 +19,7 @@ import type { DesignSideType } from "./types";
 
 export type SupportStatus = "STANDARD" | "REVIEW_REQUIRED" | "UNAVAILABLE";
 
-export type ProductFamily = "tee" | "hoodie" | "jacket" | "joggers" | "headwear" | "accessory" | "business-card" | "postcard" | "flyer" | "poster" | "mug" | "banner" | "sticker";
+export type ProductFamily = "tee" | "hoodie" | "jacket" | "joggers" | "headwear" | "accessory" | "business-card" | "postcard" | "flyer" | "poster" | "mug" | "banner" | "sticker" | "canvas";
 
 // Section 20: how a location's editing view is constructed, independent of its SupportStatus.
 // Status answers "can the customer design this, and is it confirmed for production"; viewType
@@ -49,7 +49,8 @@ export type LocationViewType =
   | "POSTER_FLAT"
   | "MUG_WRAP_FLAT"
   | "BANNER_FLAT"
-  | "STICKER_FLAT";
+  | "STICKER_FLAT"
+  | "CANVAS_FLAT";
 
 export interface DecorationLocation {
   id: DesignSideType;
@@ -132,6 +133,11 @@ export function familyFor(categorySlug: string, subcategorySlug: string): Produc
   // the same generic "accessory" front/back locations — see BundleConfigurator.tsx for which of
   // these products actually get a Customize button (sublimation items only, not engraving ones).
   if (categorySlug === "personalized-engraving") return "accessory";
+  // Wall Arts / Canvas Prints (Round 4) — a real orderable house product (wallArtsCatalog.ts), its
+  // own family rather than falling through to "tee" below: a photo-fill canvas print has no
+  // garment front/back/chest layout at all, and its real size varies per order the same way a
+  // banner's does (see "canvas-face" in types.ts/printAreas.ts).
+  if (categorySlug === "wall-arts") return "canvas";
   return "tee";
 }
 
@@ -272,6 +278,15 @@ const STICKER_LOCATIONS: DecorationLocation[] = [
   { id: "sticker-face", label: "Sticker", group: "core", status: "STANDARD", viewType: "STICKER_FLAT", usesPlacementPreview: true, requiresManualReview: false, productionNotes: "Shape and size confirmed against the customer's order before production." },
 ];
 
+// One location only — like a banner, a canvas print's real dimensions vary per order (the
+// customer picks the size on the product page before Studio opens), so there's no fixed
+// PRINT_AREAS entry to trust. REVIEW_REQUIRED here means what it always means (Maple confirms
+// size/depth/frame and image quality before production) — honest regardless of how confident the
+// on-screen proof looks, same reasoning as poster/banner/mug above.
+const CANVAS_LOCATIONS: DecorationLocation[] = [
+  { id: "canvas-face", label: "Photo", group: "core", status: "REVIEW_REQUIRED", viewType: "CANVAS_FLAT", usesPlacementPreview: true, requiresManualReview: true, productionNotes: "Size, depth and frame confirmed against the customer's order before production." },
+];
+
 const PROFILES: Record<ProductFamily, DecorationLocation[]> = {
   tee: TEE_LOCATIONS,
   hoodie: HOODIE_LOCATIONS,
@@ -286,6 +301,7 @@ const PROFILES: Record<ProductFamily, DecorationLocation[]> = {
   mug: MUG_LOCATIONS,
   banner: BANNER_LOCATIONS,
   sticker: STICKER_LOCATIONS,
+  canvas: CANVAS_LOCATIONS,
 };
 
 /** hasBackPhoto lets a specific product drop "back" from STANDARD even where the family default

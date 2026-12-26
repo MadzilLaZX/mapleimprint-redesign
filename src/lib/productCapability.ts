@@ -24,7 +24,8 @@ export type ProductCapabilityKind =
   | "bundle"
   | "price-list"
   | "quote-only"
-  | "apparel";
+  | "apparel"
+  | "canvas-print";
 
 export interface ProductCapability {
   kind: ProductCapabilityKind;
@@ -32,13 +33,19 @@ export interface ProductCapability {
    *  supplier-tracked SKUs) -- never inferred from category. */
   canPurchaseBlank: boolean;
   /** True for anything with a real Studio configurator path (apparel, paper products, banners,
-   *  stickers, labels, posters, drinkware, promo, signs, packaging) -- false only for bundle,
-   *  price-list, and quote-only, which have no per-unit online design flow today. */
+   *  stickers, labels, posters, drinkware, promo, signs, packaging, canvas-print) -- false only for
+   *  bundle, price-list, and quote-only, which have no per-unit online design flow today. */
   canCustomizeOnline: boolean;
   /** True only for "bundle" -- the sole kind priced/purchased by case quantity rather than a
    *  single unit price. */
   requiresCaseQuantity: boolean;
-  /** True only for "quote-only" -- no automated online price exists at all for this product. */
+  /** True for "quote-only" and "canvas-print" -- no automated online price exists at all for
+   *  either (canvas-print still gets a real Studio editor, unlike plain quote-only, but the exit
+   *  flow is identical: Request a Quote, never checkout -- see canvasPrintCustomization.ts).
+   *  NOTE: unread by any runtime gating code today -- StudioClient derives its own quote-routing
+   *  per product type (drinkwareConfigFor/canvasPrintConfigFor), not from this field; kept
+   *  accurate here anyway since this object is the documented single source of truth for what each
+   *  kind means. */
   requiresQuote: boolean;
 }
 
@@ -48,7 +55,7 @@ function capabilityFor(kind: ProductCapabilityKind): ProductCapability {
     canPurchaseBlank: kind === "apparel",
     canCustomizeOnline: kind !== "bundle" && kind !== "price-list" && kind !== "quote-only",
     requiresCaseQuantity: kind === "bundle",
-    requiresQuote: kind === "quote-only",
+    requiresQuote: kind === "quote-only" || kind === "canvas-print",
   };
 }
 
@@ -69,6 +76,7 @@ export function resolveProductCapability(product: CatalogueProduct): ProductCapa
   if (product.bundlePricing && product.bundlePricing.length > 0) return capabilityFor("bundle");
   if (kind === "price-list") return capabilityFor("price-list");
   if (kind === "quote-only") return capabilityFor("quote-only");
+  if (kind === "canvas-print") return capabilityFor("canvas-print");
 
   // SAFETY NET (confirmed this round: zero currently-published products hit this today -- see
   // this function's own test for the exact catalogue-wide audit). A product with no recognized

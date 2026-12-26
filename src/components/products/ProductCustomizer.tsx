@@ -21,6 +21,7 @@ import { PromoConfigurator } from "@/components/products/PromoConfigurator";
 import { SignConfigurator } from "@/components/products/SignConfigurator";
 import { PackagingConfigurator } from "@/components/products/PackagingConfigurator";
 import { QuoteOnlyConfigurator } from "@/components/products/QuoteOnlyConfigurator";
+import { CanvasPrintConfigurator } from "@/components/products/CanvasPrintConfigurator";
 import { PriceListConfigurator } from "@/components/products/PriceListConfigurator";
 import { BundleConfigurator } from "@/components/products/BundleConfigurator";
 import type { DrinkwareKind } from "@/lib/houseProducts/pricing/drinkware";
@@ -102,6 +103,8 @@ export function ProductCustomizer(props: {
       );
     case "apparel":
       return <ApparelCustomizer {...props} />;
+    case "canvas-print":
+      return <CanvasPrintConfigurator product={product} />;
   }
 }
 

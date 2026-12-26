@@ -45,7 +45,12 @@ export type DesignSideType =
   // Stickers/labels (die-cut, kiss-cut, roll labels) — a real orderable house product
   // (src/lib/houseProducts/catalogue.ts) with no photography involved, same "flat print piece on
   // its own schematic" pattern as card-front/flyer-front/mug-wrap.
-  | "sticker-face";
+  | "sticker-face"
+  // Canvas prints (Round 4, Wall Arts) — like banner-face, the real size varies per order (the
+  // customer picks the canvas dimensions on the product page before Studio opens), so its
+  // PRINT_AREAS/PLACEMENT_GEOMETRY entry is a placeholder only; real dimensions live on this
+  // side's own DesignSide row, same override mechanism banner-face already established.
+  | "canvas-face";
 
 export type DesignObjectType = "image" | "text" | "shape" | "qr";
 // Native, Maple-owned shape primitives (STUDIO V4 brief, "do not depend on external libraries for
@@ -249,9 +254,17 @@ export interface CreateDesignProjectInput {
   colourName: string;
   sizeBreakdown: SizeQty[];
   totalQuantity: number;
-  pricingSnapshot: PricingSnapshot;
+  /** null only for a product with no automated pricing at all (e.g. canvas prints — no production
+   *  cost has been confirmed for ANY configuration, not even a blank/starting price), which is
+   *  different from "a real blank price exists but the decoration cost needs a quote" (drinkware):
+   *  that case still sends a real, non-null snapshot. Every price display already reads this
+   *  through `priceBreakdown`/`project.pricingSnapshot`, both already typed `| null` and gated
+   *  with `{priceBreakdown && (...)}` throughout — passing null here shows no price anywhere
+   *  rather than ever showing a fabricated one. */
+  pricingSnapshot: PricingSnapshot | null;
   mockupImages: Partial<Record<DesignSideType, string>>;
-  /** widthIn/heightIn are only meaningful for "banner-face" (its real size varies per order) —
-   *  every other DesignSideType ignores them and falls back to PRINT_AREAS[type] server-side. */
+  /** widthIn/heightIn are only meaningful for "banner-face"/"canvas-face" (their real size varies
+   *  per order) — every other DesignSideType ignores them and falls back to PRINT_AREAS[type]
+   *  server-side. */
   sides: { type: DesignSideType; widthIn?: number; heightIn?: number }[];
 }

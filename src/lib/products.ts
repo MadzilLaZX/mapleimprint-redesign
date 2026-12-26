@@ -114,12 +114,23 @@ export interface CatalogueProduct {
     | "packaging-tissue-paper"
     | "packaging-tape"
     | "quote-only"
-    | "price-list";
-  /** Set only alongside houseProductKind: "quote-only" — real sourced sizes/materials to display
-   *  on the product page even though live per-configuration pricing wasn't reliably found (see
-   *  QuoteOnlyConfigurator). Never invented copy; always the same real catalogue facts gathered
-   *  for every other house product, just without a price attached. */
+    | "price-list"
+    // Round 4: Wall Arts' "Custom Canvas Prints" — gets a real Studio editor (CanvasPrintConfigurator
+    // + a "canvas-face" print location) unlike plain "quote-only" products, which never reach
+    // Studio at all. Still requiresQuote: true throughout (canvasPrintCustomization.ts) since no
+    // production cost has been confirmed for any configuration.
+    | "canvas-print";
+  /** Set alongside houseProductKind: "quote-only" or "canvas-print" — real sourced sizes/materials
+   *  to display on the product page even though live per-configuration pricing wasn't reliably
+   *  found (see QuoteOnlyConfigurator / CanvasPrintConfigurator). Never invented copy; always the
+   *  same real catalogue facts gathered for every other house product, just without a price
+   *  attached. */
   quoteOnlyInfo?: { sizes?: string[]; materials?: string[] };
+  /** Set only on houseProductKind: "canvas-print" — the two independent choices
+   *  CanvasPrintConfigurator shows as separate pickers (depth and frame finish are not the same
+   *  choice, unlike quoteOnlyInfo.materials' flat list), sourced from the same real
+   *  VistaPrint-researched candidate options as quoteOnlyInfo — never invented. */
+  canvasPrintOptions?: { depths: string[]; frames: string[] };
   /** Set only on houseProductKind: "price-list" entries — the client catalogue's product ID
    *  (e.g. "MI-001") and its print specs, shown on the product page by PriceListConfigurator. */
   catalogueId?: string;

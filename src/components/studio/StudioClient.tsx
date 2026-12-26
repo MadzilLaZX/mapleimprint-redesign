@@ -29,6 +29,7 @@ import { MyStuffPanel } from "@/components/studio/panels/MyStuffPanel";
 import { decorationProfileFor } from "@/lib/studio/productDecorationProfile";
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
+import { canvasPrintConfigFor } from "@/lib/studio/canvasPrintCustomization";
 import { backgroundUrlFor, printAreaPixelBox, printAreaOverrideFor, printAreasOverlap, PRINT_AREAS } from "@/lib/studio/printAreas";
 import { viewGroupFor } from "@/lib/studio/garmentViews";
 import { resolveTemplateAssets, scaleTemplateObjects, type DesignTemplate } from "@/lib/studio/templates";
@@ -577,7 +578,10 @@ export function StudioClient({ projectId }: { projectId: string }) {
       })
     : null;
   const vesselKind = drinkwareConfig?.vesselKind;
-  const requiresQuote = drinkwareConfig?.requiresQuote ?? false;
+  // Canvas prints (Round 4) share the same "no automated price, route to Request a Quote" pattern
+  // as drinkware, but have no vessel to resolve — see canvasPrintCustomization.ts.
+  const canvasPrintConfig = project ? canvasPrintConfigFor(project) : null;
+  const requiresQuote = drinkwareConfig?.requiresQuote ?? canvasPrintConfig?.requiresQuote ?? false;
   // Banner's real dimensions vary per order (no fixed PRINT_AREAS entry to trust) — reuse the same
   // override lookup the 2D canvas already threads through for it, same reasoning as printAreaPixelBox.
   // "accessory" family (gifts-promo/packaging) reuses the generic "front"/"back" DesignSideType IDs
@@ -716,7 +720,13 @@ export function StudioClient({ projectId }: { projectId: string }) {
         img.onerror = resolve;
       });
       const naturalAspect = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
-      const fit = autoFitNormalized(activeSide, naturalAspect, 0.68, printAreaOverrideFor(project?.sides ?? [], activeSide));
+      // A canvas print's one photo IS the whole product -- it should default to filling the print
+      // area (contain-fit at near-100%), not the ~68% "decorative logo on a shirt" sizing every
+      // other location uses. Still contain-fit, not true cover/crop (no auto-cover helper exists
+      // yet, see CanvasPrintConfigurator's own scope note) -- the customer can crop/reposition
+      // manually via the existing Inspector crop tool if they want a tighter, cropped fill.
+      const uploadCoverage = activeSide === "canvas-face" ? 0.98 : 0.68;
+      const fit = autoFitNormalized(activeSide, naturalAspect, uploadCoverage, printAreaOverrideFor(project?.sides ?? [], activeSide));
 
       pushHistory(sides);
       const obj = emptyObject("image", {
@@ -1476,7 +1486,11 @@ export function StudioClient({ projectId }: { projectId: string }) {
   // starts in "success" already (see the load effect above), so browser Back after approving can't
   // reach a fresh, clickable button either.
   async function handleApproveAndAddToCart() {
-    if (!project || !priceBreakdown) return;
+    if (!project) return;
+    // A quote-routed project with no automated price at all (canvas prints — see
+    // canvasPrintCustomization.ts) has a null pricingSnapshot and therefore a null priceBreakdown
+    // by design (never a fabricated $0.00) -- only the real-checkout path below needs a real one.
+    if (!requiresQuote && !priceBreakdown) return;
     if (approveState === "adding" || approveState === "success") return;
     setApproveState("adding");
     try {
@@ -1513,6 +1527,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
         return;
       }
 
+      if (!priceBreakdown) return; // non-quote path always has a real pricingSnapshot -- see the guard above
       addItem(
         {
           id: `studio-${project.id}`,

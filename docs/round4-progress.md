@@ -6,11 +6,13 @@ keep it current after every meaningful step, not just at the end.
 
 ## Current phase
 Phase 0 (discovery), 2, 6, 7, 8, 9, 10 all done. `catalogueDisplayPrice()` stale-price regression
-found and fixed (commit `68c93e6`). Phase 2 (Wall Arts category + "Custom Canvas Prints"
-quote-only product + full site integration) committed `a2f1815`, live-verified. Phase 10's two
-open items investigated to definitive resolutions (no code change needed — see below). Next:
-Phases 3-5 (Canvas Studio configurator/editing/visualization, the largest remaining body of work)
-and Phase 11/12 (three Studio modes + Engraving Studio).
+found and fixed (commit `68c93e6`). Phase 2 (Wall Arts category + product + full site integration)
+committed `a2f1815`. Phase 10's two open items investigated to definitive resolutions (no code
+change needed). Phase 3's minimal safe version (real Studio photo editor for Canvas Prints,
+still quote-only, no fabricated price) built and live-verified this session, not yet committed as
+of writing this. Next: commit Phase 3, then Phase 4/5's remainder (deeper canvas-specific Studio
+editing beyond what's already generically covered, true room-scene visualization) and Phase 11/12
+(three Studio modes + Engraving Studio).
 
 ## Phase 0 — discovery (done)
 - Confirmed `checkout-recovery-round3` is already a strict superset of `master`,
@@ -100,9 +102,78 @@ re-saved verbatim here — re-run the same research fork prompt if the detail is
   produce it. Prioritize a genuine, accurate wrap/edge preview over a fancy 3D room render.
 
 ### Phase 2-5 — Wall Arts category + Canvas Studio + visualization
-**Status: Phase 2 (category + first real product + full site integration) done, commit `a2f1815`.
-Phases 3-5 (interactive configurator, Studio canvas-editing extension, room/wrap visualization)
-not started.**
+**Status: Phase 2 done (commit `a2f1815`). Phase 3's minimal safe version done this session (not
+yet committed as of writing this) — a real interactive Studio editor for Canvas Prints, still
+quote-only throughout, no fabricated price or specs. Phase 4 (deeper Konva editing extensions
+beyond what Studio already does generically) and Phase 5 (realistic room/wrap visualization beyond
+the generic Flat3DPreview every flat print piece already gets) not separately built — see below
+for why the generic 3D preview already covers most of what Phase 5 asked for.**
+
+**Phase 3 work** — researched via a dedicated investigation fork (traced `productDecorationProfile.ts`,
+`printAreas.ts`, `CanvasStage.tsx`, `StudioClient.tsx`, `drinkwareCustomization.ts` end-to-end) before
+writing any code, then implemented the smallest safe version it identified: a real Studio photo
+editor behind Canvas Prints' product page, not just a static info card, while never fabricating a
+price (no automated cost exists for any canvas-print configuration, unlike drinkware which at
+least has a real blank price).
+- New `houseProductKind: "canvas-print"` (distinct from plain `"quote-only"`, which never reaches
+  Studio at all) — `wallArtsCatalog.ts`'s product now uses it. New `canvasPrintOptions?: {
+  depths, frames }` field on `CatalogueProduct` (`products.ts`) for the two independent picker
+  choices (depth and frame aren't the same choice, unlike `quoteOnlyInfo.materials`' flat list).
+- New `src/components/products/CanvasPrintConfigurator.tsx`: size/orientation/depth/frame pickers
+  (all real VistaPrint-researched options from `wallArtsCatalog.ts`, no invented specs), then
+  POSTs to `/api/studio` with `pricingSnapshot: null` (not a fabricated $0) and opens Studio. Also
+  offers "Skip the editor — just request a quote" (same QuoteCartHandoff pattern as every other
+  quote-routed configurator).
+- New `src/lib/studio/canvasPrintCustomization.ts` (mirrors `drinkwareCustomization.ts`): keyed on
+  `categorySlug === "wall-arts" && subcategorySlug === "canvas-prints"`, not `houseProductKind` —
+  `DesignProjectRecord` (what StudioClient actually has) carries no `houseProductKind` field at
+  all, same reason `drinkwareConfigFor` doesn't key on it either. Always `requiresQuote: true`.
+- New `"canvas-face"` `DesignSideType` (`types.ts`) + `PRINT_AREAS`/`PLACEMENT_GEOMETRY` placeholder
+  entries + new `"canvas"` `ProductFamily` (`productDecorationProfile.ts`, one `REVIEW_REQUIRED`
+  location, mapped from `categorySlug === "wall-arts"` — without this mapping it would have
+  silently fallen through to the "tee" default and shown a t-shirt chest template, the exact
+  misrouting bug class already fixed once for stickers/engraving).
+- **Generalized `printAreaOverrideFor()`'s gate** (previously hardcoded to only `"banner-face"`)
+  to also cover `"canvas-face"` — both need their real customer-chosen width/height threaded into
+  the editing canvas instead of a fixed box, and the geometry function it already called
+  (`bannerPlacementGeometry`, despite its name) was already fully generic, needing zero changes
+  itself. Left poster-front's own pre-existing, separate gap (its chosen size is stored but never
+  actually read back into the editing box — confirmed via `PosterConfigurator.tsx:70` passing a
+  real size that `printAreaOverrideFor` then silently discards) untouched — a real, disclosed,
+  pre-existing issue, but fixing it wasn't needed for canvas prints and touching a live product's
+  editing geometry wasn't in scope for this pass.
+  - **NOTE: this is a plausible finding from the investigation fork's report, not independently
+    re-verified line-by-line in this session — if it matters later, confirm `PosterConfigurator.tsx`'s
+    actual size-passing behavior directly before relying on it.**
+- `CreateDesignProjectInput.pricingSnapshot` type widened to `PricingSnapshot | null` (matches
+  `DesignProjectRecord`'s own already-nullable field) — every price display in Studio
+  (`priceBreakdown`, `Inspector`, `ReviewPanel`) was already written `| null` and gated with
+  `{priceBreakdown && (...)}`, so passing `null` hides every price display consistently with zero
+  other UI changes needed. One real fix required: `handleApproveAndAddToCart`'s guard
+  (`StudioClient.tsx`) returned early on `!priceBreakdown` unconditionally, which would have
+  silently broken the "Approve & Request a Quote" button for canvas prints (and any future
+  no-price product) — narrowed to only require a real `priceBreakdown` on the non-quote
+  (real-checkout) path.
+- New-upload auto-fit coverage bumped to 0.98 (near-full-bleed) specifically for `"canvas-face"`,
+  vs. the ~0.68 "decorative logo" default every other location uses — a canvas print's one photo
+  IS the whole product. Still contain-fit, not true cover/crop (no auto-cover helper exists in this
+  codebase yet) — customer can crop/reposition manually via the existing Inspector crop tool.
+- The existing PPI/print-quality warning (`Inspector.tsx`'s `MIN_PRINT_PPI = 150`) and the generic
+  `Flat3DPreview` 2D/3D toggle (not in `FAMILIES_WITHOUT_3D`, so canvas gets it automatically, same
+  as poster/banner/sticker) both work for canvas prints with ZERO code changes — both were already
+  written generically enough to need no canvas-specific logic once the print-area override was
+  wired in. This is most of what Phase 5 ("realistic visualization") asked for in practice — a real
+  rotatable flat-object 3D preview, honestly not a "canvas hanging in a photographed room" scene
+  (that would need new procedural geometry/room art, not built this pass).
+- **Verified live** via a real dev server + Playwright (not just curl/unit tests): product page
+  renders all pickers correctly with no fabricated price; clicking "Position Your Photo" creates a
+  real DesignProject and opens Studio cleanly (zero console/page errors); Studio shows the correct
+  square print-area box for an 8"x8" selection, the REVIEW_REQUIRED "Special placement" notice, the
+  2D/3D toggle, and NO price panel anywhere in the UI. Image upload itself hit a 500 error from a
+  **pre-existing local-sandbox limitation** (`SUPABASE_SERVICE_ROLE_KEY` not set in this dev
+  environment's `.env.local`) — confirmed this is NOT a canvas-specific regression by reproducing
+  the identical error on the existing, already-shipped Posters product in the same session.
+  `tsc --noEmit`, full-project `eslint`, and all 853 `npm test` tests clean throughout.
 
 Phase 2 integration verified live (no per-surface wiring needed — all consume
 `PRODUCT_CATEGORIES`/`shopProducts.ts` generically): sitemap.xml lists all 3 new URLs
@@ -340,6 +411,19 @@ report preserved in conversation; key facts:
   product.
 - `src/lib/houseProducts/catalogue.ts` — wired `WALL_ARTS_CATALOGUE` into `HOUSE_PRODUCTS`.
 - `package.json` — registered the new test files in the `test` script.
+- Phase 3 (Canvas Studio editor): `src/lib/houseProducts/wallArtsCatalog.ts` (switched to
+  `houseProductKind: "canvas-print"`, added `canvasPrintOptions`), `src/lib/products.ts` (new
+  `houseProductKind` value + `canvasPrintOptions` field), `src/lib/productCapability.ts` (new
+  `"canvas-print"` capability kind), `src/components/products/ProductCustomizer.tsx` (new case),
+  new `src/components/products/CanvasPrintConfigurator.tsx`, new
+  `src/lib/studio/canvasPrintCustomization.ts`, `src/lib/studio/types.ts` (new `"canvas-face"`
+  DesignSideType, nullable `CreateDesignProjectInput.pricingSnapshot`),
+  `src/lib/studio/printAreas.ts` (new PRINT_AREAS/PLACEMENT_GEOMETRY entries, generalized
+  `printAreaOverrideFor`, new `"canvas-flat"` background), `src/lib/studio/productDecorationProfile.ts`
+  (new `"canvas"` ProductFamily + mapping), `src/lib/studio/templates.ts` (new Record entry, no
+  real templates yet), `src/components/studio/StudioClient.tsx` (wired `canvasPrintConfigFor`,
+  fixed the `handleApproveAndAddToCart` null-priceBreakdown guard, bumped upload auto-fit coverage
+  for canvas-face).
 - (merged, not authored this round) image-inventory/image-import-pipeline docs and scripts,
   archived master-directive-tracking docs — see Phase 0 above for the full list.
 
@@ -357,8 +441,11 @@ report preserved in conversation; key facts:
   every converted product still showed its stale case/pack price on every listing surface except
   the product page itself. Fixed centrally; 3 new tests.
 - `ab7a453` — progress doc update recording the fix.
-- (pending, this session) Phase 2: Wall Arts category + "Custom Canvas Prints" quote-only
-  product, live-verified, not yet committed.
+- `a2f1815` — Phase 2: Wall Arts category + "Custom Canvas Prints" product + site integration.
+- `72d88a7` — progress doc update marking Phase 2 fully done.
+- `db9bd31` — progress doc update closing out Phase 10's two open items.
+- (pending, this session) Phase 3: real Studio photo editor for Canvas Prints, live-verified via
+  Playwright, not yet committed.
 
 ## External dependencies / things only the owner can resolve
 - Everything already flagged in `docs/round-3c-production-readiness-package.md` (Production
@@ -382,9 +469,14 @@ report preserved in conversation; key facts:
   "Procurement Concerns" tab, not yet built.
 
 ## Next action
-1. Phase 10 is now fully closed — both open items investigated and resolved (see above), no
-   further action possible without owner input on real sublimation decoration costs.
-2. Phases 3-5 (Canvas Studio configurator page, Konva editing extension, room/wrap
-   visualization) — the largest remaining body of work, expect it to need its own dedicated pass.
-3. Phases 11-17 (three Studio modes, Engraving Studio, image coverage spreadsheet, 20 Playwright
+1. Commit Phase 3's Canvas Studio editor work (see Files changed above for the full list).
+2. Phase 4/5 remainder: a true canvas-specific editing affordance beyond what Studio already does
+   generically (e.g. a real auto-cover/crop-to-fill helper, rather than contain-fit at 98%
+   coverage) and a genuine room/wrap visualization scene (the generic `Flat3DPreview` rotatable-box
+   already gives SOME real 3D preview for free, same as poster/banner — a photographed-room scene
+   would be new procedural work, not started).
+3. Consider fixing the disclosed, pre-existing `printAreaOverrideFor`/poster-size gap (poster's own
+   chosen dimensions are stored but never read back into its editing box) — separate from canvas
+   prints, not required for this round, flagged for whoever picks it up next.
+4. Phases 11-17 (three Studio modes, Engraving Studio, image coverage spreadsheet, 20 Playwright
    journeys, visual QA, final validation/Preview + 35-question report) — none started.

@@ -77,6 +77,11 @@ export const PRINT_AREAS: Record<DesignSideType, { widthIn: number; heightIn: nu
   // range, used only for the editing canvas's own box (the customer's actual chosen size prints
   // from the same design scaled to spec, same as every other flat piece here).
   "sticker-face": { widthIn: 3, heightIn: 3, safeMarginIn: 0.125, confirmed: false },
+  // Placeholder only, same reasoning as "banner-face" above — a canvas print's real widthIn/
+  // heightIn always comes from its own DesignSide row (the customer's chosen size), passed as
+  // printAreaPixelBox's override param (see printAreaOverrideFor below). This entry exists only so
+  // the Record stays total and the /api/studio route has a sane fallback if a caller omits it.
+  "canvas-face": { widthIn: 16, heightIn: 20, safeMarginIn: 0.5, confirmed: false },
 };
 
 export interface PlacementGeometry {
@@ -157,6 +162,11 @@ export const PLACEMENT_GEOMETRY: Record<DesignSideType, PlacementGeometry> = {
   // Square box at the sticker-face PRINT_AREAS real aspect ratio (3x3in = 1:1), same centered
   // "generous but bounded" sizing as card-front/poster-front above.
   "sticker-face": { xFrac: 0.075, yFrac: 0.16, widthFrac: 0.85, heightFrac: 0.68, rotationDeg: 0 },
+  // Placeholder — never actually read for a real canvas-print project (both printAreaPixelBox and
+  // CanvasStage's boxFor compute the real box from bannerPlacementGeometry() instead whenever an
+  // override is supplied, which it always is for "canvas-face" — see printAreaOverrideFor below).
+  // Kept only so this Record stays total.
+  "canvas-face": { xFrac: 0.075, yFrac: 0.075, widthFrac: 0.85, heightFrac: 0.85, rotationDeg: 0 },
 };
 
 // A banner's real aspect ratio varies per order (2.5'x4' ~0.63 vs 8'x30' ~0.27 — over a 2x spread),
@@ -205,7 +215,8 @@ export type BackgroundKind =
   | "poster-flat"
   | "mug-wrap-flat"
   | "banner-flat"
-  | "sticker-face-flat";
+  | "sticker-face-flat"
+  | "canvas-flat";
 
 /** What kind of background a location's viewType calls for — this is what let Section 20's
  *  viewType enum replace the old hardcoded "is this front or back" special-casing. A schematic
@@ -249,6 +260,8 @@ export function backgroundKindFor(viewType: LocationViewType): BackgroundKind {
       return "banner-flat";
     case "STICKER_FLAT":
       return "sticker-face-flat";
+    case "CANVAS_FLAT":
+      return "canvas-flat";
     default:
       return "front-photo";
   }
@@ -266,15 +279,22 @@ export function printAreaPixelBox(
   return { width: g.widthFrac * CANVAS_NATURAL_WIDTH, height: g.heightFrac * CANVAS_NATURAL_HEIGHT };
 }
 
-/** Resolves a project's real per-side dimensions for the one DesignSideType that varies per order
- *  — "banner-face" — or undefined for every other location (which should keep using the fixed
- *  PRINT_AREAS/PLACEMENT_GEOMETRY constants). Shared by every printAreaPixelBox/CanvasStage caller
- *  that has access to a DesignProjectRecord's `sides`, so the override logic lives in one place. */
+// DesignSideTypes whose real size varies per order (chosen by the customer before Studio opens)
+// rather than being a fixed PRINT_AREAS/PLACEMENT_GEOMETRY constant. Both share the same generic
+// "fit centered at the real aspect ratio" geometry (bannerPlacementGeometry, despite its name —
+// it has no banner-specific content, just width/height in) — see printAreaOverrideFor below.
+const VARIABLE_SIZE_LOCATIONS: DesignSideType[] = ["banner-face", "canvas-face"];
+
+/** Resolves a project's real per-side dimensions for a DesignSideType that varies per order — see
+ *  VARIABLE_SIZE_LOCATIONS above — or undefined for every other location (which should keep using
+ *  the fixed PRINT_AREAS/PLACEMENT_GEOMETRY constants). Shared by every printAreaPixelBox/
+ *  CanvasStage caller that has access to a DesignProjectRecord's `sides`, so the override logic
+ *  lives in one place. */
 export function printAreaOverrideFor(
   sides: { sideType: DesignSideType; printAreaWidth: number; printAreaHeight: number }[],
   location: DesignSideType,
 ): { widthIn: number; heightIn: number } | undefined {
-  if (location !== "banner-face") return undefined;
+  if (!VARIABLE_SIZE_LOCATIONS.includes(location)) return undefined;
   const side = sides.find((s) => s.sideType === location);
   return side ? { widthIn: side.printAreaWidth, heightIn: side.printAreaHeight } : undefined;
 }
@@ -444,6 +464,8 @@ export function backgroundUrlFor(
       return printPieceSchematicSvg("Vinyl Banner");
     case "sticker-face-flat":
       return stickerIllustrationSvg();
+    case "canvas-flat":
+      return printPieceSchematicSvg("Canvas Print");
   }
   const key: DesignSideType = kind === "back-photo" ? "back" : "front";
   return mockupImages[key] ?? (usesPlacementPreview ? GENERIC_PLACEMENT_MOCKUP : null);

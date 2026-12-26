@@ -5448,6 +5448,10 @@ const RECOMMENDED_CATEGORY_ORDER: Record<ProductFamily, TemplateCategory[]> = {
   // own template sets were authored.
   banner: ["grand-opening", "sale", "announcement", "qr-cta"],
   sticker: ["business", "minimal", "events", "fundraisers", "streetwear"],
+  // A canvas print's one photo IS the whole product (see canvasPrintCustomization.ts) -- no
+  // seeded templates target "canvas-face" yet, same "architecture ready, no live templates for
+  // this family yet" gap as banner/sticker had before their own template sets were authored.
+  canvas: ["art", "minimal"],
 };
 
 /** Templates store a Maple asset id in `content` on image seeds (module-load time has no async
