@@ -144,6 +144,19 @@ const MOCKUP_LOAD_TIMEOUT_MS = 8000;
 function MockupImageLayer({ url, onStatusChange }: { url: string | null; onStatusChange?: (status: "idle" | "loading" | "loaded" | "failed") => void }) {
   const [retryCount, setRetryCount] = useState(0);
   const [status, setStatus] = useState<"idle" | "loading" | "loaded" | "failed">(url ? "loading" : "idle");
+  // The URL this component has actually RESOLVED a status for (set by onLoad/onError below), not
+  // merely the url it last started loading -- confirmed live-browser bug this round: `loadedUrl`
+  // was previously only ever written by the derived-state guard itself, never by onLoad/onError,
+  // so a perfectly successful load (confirmed: 200 OK, ~150ms, naturalWidth>0, DOM img.complete
+  // true) still showed "We couldn't load the product photo." + Retry. Sequence: onLoad sets
+  // status "loaded" -> re-render runs this guard -> `effectiveUrl !== loadedUrl` is STILL true
+  // (loadedUrl was never updated) -> guard stomps status straight back to "loading" -> the browser
+  // never re-fires onLoad for an unchanged <img src> that's already loaded -> nothing moves status
+  // again until MOCKUP_LOAD_TIMEOUT_MS elapses and the timeout flips it to "failed" -- a FALSE
+  // failure on an image that loaded fine and has been sitting in the DOM the whole time, invisible
+  // behind the error overlay. Updating `loadedUrl` from the resolution handlers themselves closes
+  // this gap: the guard below only fires again once the URL *actually* changes (new colour/
+  // location, or a genuine Retry), never immediately after its own successful resolution.
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
 
   // Re-enters "loading" whenever the URL itself changes (switching colour/location) or a retry is
@@ -199,8 +212,14 @@ function MockupImageLayer({ url, onStatusChange }: { url: string | null; onStatu
         alt=""
         className="h-full w-full object-cover"
         draggable={false}
-        onLoad={(e) => setStatus(e.currentTarget.naturalWidth > 0 ? "loaded" : "failed")}
-        onError={() => setStatus("failed")}
+        onLoad={(e) => {
+          setStatus(e.currentTarget.naturalWidth > 0 ? "loaded" : "failed");
+          setLoadedUrl(effectiveUrl);
+        }}
+        onError={() => {
+          setStatus("failed");
+          setLoadedUrl(effectiveUrl);
+        }}
       />
       {status === "loading" && (
         <div className="absolute inset-0 flex items-center justify-center bg-canvas">

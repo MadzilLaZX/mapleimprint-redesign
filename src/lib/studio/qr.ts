@@ -99,6 +99,24 @@ const QR_NULL_FIELDS = {
 
 export type WireDesignObject = Omit<DesignObjectRecord, keyof typeof QR_NULL_FIELDS>;
 
+/** Defense-in-depth for the PATCH /api/studio/[id] insert path: strips every qr* key (the same
+ *  set QR_NULL_FIELDS/WireDesignObject exclude) from whatever is about to be inserted into
+ *  `DesignObject`, regardless of whether it's already absent. The client is supposed to have run
+ *  every object through qrObjectToWire() first, so normally this is a no-op -- but this exact
+ *  class of bug has recurred twice now (see qrObjectToWire's own comment for the first instance,
+ *  and the confirmed Production PGRST204 "Could not find the 'qrLogoUrl' column" failure this
+ *  round, caused by the PATCH route re-adding qrLogoUrl itself right before the insert). A failed
+ *  insert here doesn't just fail to save -- the preceding DELETE in the same handler already
+ *  removed that side's previous objects, so it leaves the side empty. Run this immediately before
+ *  the `.insert()` call, not as a substitute for sending the correct shape in the first place. */
+export function stripNonColumnFields<T extends Record<string, unknown>>(obj: T): Omit<T, keyof typeof QR_NULL_FIELDS> {
+  const clean = { ...obj };
+  for (const key of Object.keys(QR_NULL_FIELDS)) {
+    delete clean[key as keyof T];
+  }
+  return clean;
+}
+
 /** Converts an in-app object into the shape actually sent to the API/DB. `DesignObject` is a real
  *  Postgres table with a fixed column set that has no qr* columns at all (see this file's header
  *  comment) — so EVERY object, not just `type: "qr"` ones, must have every qr* key stripped
