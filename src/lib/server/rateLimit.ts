@@ -9,9 +9,27 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  *  Accepts anything with a `Headers`-shaped `.get()` -- a route handler's real `Request`, or the
  *  `ReadonlyHeaders` a Server Component gets from `await headers()` (next/headers) -- so a page
  *  component (which never receives a `Request` object at all) can rate-limit itself the same way
- *  an API route does, without this file needing two near-duplicate implementations. */
+ *  an API route does, without this file needing two near-duplicate implementations.
+ *
+ *  PRODUCTION BUG (found via a genuine Square Sandbox test order this round, Round 3B Phase 5):
+ *  this used to duck-type on `"headers" in headerSource` to decide between the two shapes above --
+ *  but Next.js 16's own internal HeadersAdapter class (next/dist/server/web/spec-extension/
+ *  adapters/headers.js) gives every instance it wraps an OWN `headers` property as its own
+ *  implementation detail (`this.headers = new Proxy(rawHeaders, ...)`), and that's exactly the
+ *  object `await headers()` resolves to on at least one runtime path. So `"headers" in
+ *  headerSource` was true even for the direct ReadonlyHeaders case, and `headerSource.headers`
+ *  then pointed at HeadersAdapter's INTERNAL raw-object proxy -- which has no real `.get` method at
+ *  all -- rather than the real Headers-shaped object this function meant to use. The result: every
+ *  real request to the order-confirmation and quote-status pages 500'd with "headers.get is not a
+ *  function" in Preview (confirmed via Vercel runtime logs after a real order, MO-RMBNTN5C, was
+ *  placed and its confirmation page crashed). Checking for a directly callable `.get` first is
+ *  robust regardless of what internal properties either shape happens to also carry -- a real
+ *  `Request` never has its own `.get`, so it correctly falls through to `.headers.get`; a real
+ *  Headers-shaped object (native `Headers`, or whatever `await headers()` actually resolves to)
+ *  always exposes a working `.get` directly, by the Web Headers API contract next/headers itself
+ *  documents (`(await headers()).get('user-agent')`). */
 export function getClientIp(headerSource: { headers: { get(name: string): string | null } } | { get(name: string): string | null }): string {
-  const headers = "headers" in headerSource ? headerSource.headers : headerSource;
+  const headers = typeof (headerSource as { get?: unknown }).get === "function" ? (headerSource as { get(name: string): string | null }) : (headerSource as { headers: { get(name: string): string | null } }).headers;
   const forwarded = headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();

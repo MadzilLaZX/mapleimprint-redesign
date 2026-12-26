@@ -17,6 +17,35 @@ test("getClientIp returns a stable constant (never throws) when neither header i
   assert.equal(getClientIp(request), "unknown");
 });
 
+test("getClientIp works when passed a Headers-shaped object directly, not wrapped in a Request -- the Server Component / await headers() call shape", () => {
+  const headers = new Headers({ "x-forwarded-for": "203.0.113.5, 70.41.3.18" });
+  assert.equal(getClientIp(headers), "203.0.113.5");
+});
+
+// PRODUCTION BUG regression (Round 3B Phase 5, found via a genuine Square Sandbox test order):
+// Next.js 16's real `await headers()` resolves to an object that has a working `.get()` directly
+// AND its own `headers` property as an unrelated internal implementation detail (HeadersAdapter's
+// raw-object proxy, which has no usable `.get` of its own). The old `"headers" in headerSource`
+// duck-typing check picked that inner, non-functional object instead of using the outer object's
+// own real `.get` -- crashing every real request to the order-confirmation and quote-status pages
+// with "headers.get is not a function". This reproduces that exact shape without needing Next.js
+// itself: an object with a REAL callable `.get` plus an own `.headers` property whose own `.get`
+// would throw if ever reached.
+test("getClientIp prefers an object's own callable .get over a same-named but non-functional .headers property -- the real shape await headers() returns on at least one Next.js 16 runtime path", () => {
+  const trap = {
+    headers: {
+      get() {
+        throw new Error("must never be reached -- this is the internal HeadersAdapter raw-object proxy, not a real Headers");
+      },
+    },
+    get(name: string) {
+      if (name === "x-forwarded-for") return "203.0.113.5";
+      return null;
+    },
+  };
+  assert.equal(getClientIp(trap), "203.0.113.5");
+});
+
 function fakeSupabase(rpcImpl: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>) {
   return { rpc: rpcImpl } as unknown as Parameters<typeof checkRateLimit>[0];
 }
