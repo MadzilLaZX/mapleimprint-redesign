@@ -119,7 +119,15 @@ export interface CatalogueProduct {
     // + a "canvas-face" print location) unlike plain "quote-only" products, which never reach
     // Studio at all. Still requiresQuote: true throughout (canvasPrintCustomization.ts) since no
     // production cost has been confirmed for any configuration.
-    | "canvas-print";
+    | "canvas-print"
+    // Round 4 Phase 12: the 28 draft personalized-engraving products in engravingCatalogDraft.ts
+    // (every one status: "draft" -- unreachable by any customer today, pending the owner's
+    // physical blank measurement/sample approval; see that file's header). Unlike quote-only/
+    // canvas-print, these DO carry a real, owner-set flat retail price (startingPrice --
+    // "Suggested sell CAD" per the source brief) that already covers the finished personalized
+    // item, so once approved they check out normally through EngravingConfigurator + a template-
+    // driven personalization form, never a quote handoff.
+    | "engraving";
   /** Set alongside houseProductKind: "quote-only" or "canvas-print" — real sourced sizes/materials
    *  to display on the product page even though live per-configuration pricing wasn't reliably
    *  found (see QuoteOnlyConfigurator / CanvasPrintConfigurator). Never invented copy; always the

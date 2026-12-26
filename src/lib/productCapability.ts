@@ -25,7 +25,8 @@ export type ProductCapabilityKind =
   | "price-list"
   | "quote-only"
   | "apparel"
-  | "canvas-print";
+  | "canvas-print"
+  | "engraving";
 
 export interface ProductCapability {
   kind: ProductCapabilityKind;
@@ -55,6 +56,10 @@ function capabilityFor(kind: ProductCapabilityKind): ProductCapability {
     canPurchaseBlank: kind === "apparel",
     canCustomizeOnline: kind !== "bundle" && kind !== "price-list" && kind !== "quote-only",
     requiresCaseQuantity: kind === "bundle",
+    // "engraving" deliberately excluded: every entry's startingPrice is a real, owner-set flat
+    // "Suggested sell CAD" price already covering the finished personalized item (see
+    // engravingCatalogDraft.ts's header) -- unlike canvas-print, no quote is needed once a
+    // product is approved off draft.
     requiresQuote: kind === "quote-only" || kind === "canvas-print",
   };
 }
@@ -77,6 +82,7 @@ export function resolveProductCapability(product: CatalogueProduct): ProductCapa
   if (kind === "price-list") return capabilityFor("price-list");
   if (kind === "quote-only") return capabilityFor("quote-only");
   if (kind === "canvas-print") return capabilityFor("canvas-print");
+  if (kind === "engraving") return capabilityFor("engraving");
 
   // SAFETY NET (confirmed this round: zero currently-published products hit this today -- see
   // this function's own test for the exact catalogue-wide audit). A product with no recognized

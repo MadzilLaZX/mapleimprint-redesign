@@ -12,6 +12,7 @@ import { quoteBusinessCard, type CardQuoteInput } from "@/lib/houseProducts/pric
 import { quotePostcard, type PostcardQuoteInput } from "@/lib/houseProducts/pricing/postcards";
 import { quoteFlyer, type FlyerQuoteInput } from "@/lib/houseProducts/pricing/flyers";
 import { isQuoteError } from "@/lib/houseProducts/pricing/types";
+import { calculateEngravingTotalCents } from "@/lib/studio/engravingCustomization";
 import type { DesignProjectRecord } from "@/lib/studio/types";
 import { buildProductId } from "./packagingProfiles";
 import { inventoryProvider as defaultInventoryProvider, type InventoryProvider } from "./inventoryProvider";
@@ -254,6 +255,48 @@ export async function priceCartItem(
       1,
       snapshot.sides.filter((s) => s.objects.length > 0).length,
     );
+
+    // Engraving (Round 4 Phase 12): a flat, owner-set per-item price (startingPrice) that no
+    // configurator field (name/font/colour/shape/...) changes -- unlike every other kind below,
+    // there's no quoteX()/chart formula to recompute, just the catalogue's own number times
+    // quantity. Checked first, before the generic dispatch, and deliberately ignores
+    // snapshot.pricingSnapshot entirely (RLS lets a session PATCH its own DesignProject row,
+    // including pricingSnapshot, so trusting any client-posted figure here -- even as a fallback
+    // -- would let a customer set their own price for a real, instant-checkout product).
+    if (underlyingProduct.houseProductKind === "engraving") {
+      if (typeof underlyingProduct.startingPrice !== "number") {
+        return { ok: false, cartItemId: item.id, reason: "This design has no valid pricing." };
+      }
+      const engravingCents = calculateEngravingTotalCents(underlyingProduct.startingPrice, snapshot.totalQuantity);
+      const inventoryRejection = await checkInventoryOrReject(inventoryProvider, {
+        product: underlyingProduct,
+        colourName: snapshot.colourName,
+        sizeBreakdown: snapshot.sizeBreakdown,
+        quantity: snapshot.totalQuantity,
+      });
+      if (inventoryRejection) {
+        return { ok: false, cartItemId: item.id, reason: inventoryRejection };
+      }
+      return {
+        ok: true,
+        line: {
+          cartItemId: item.id,
+          productName: snapshot.productName,
+          categorySlug: snapshot.categorySlug,
+          colourName: snapshot.colourName,
+          sizeBreakdown: snapshot.sizeBreakdown,
+          quantity: snapshot.totalQuantity,
+          unitPriceCents: Math.round(engravingCents / snapshot.totalQuantity),
+          lineTotalCents: engravingCents,
+          customizationType: "CUSTOM",
+          designProjectId: item.designProjectId,
+          designFrozenRevision: project.frozenRevision,
+          designSnapshot: snapshot,
+          unitWeightLb: lineShippingWeightLb(underlyingProduct),
+          productId: buildProductId(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug),
+        },
+      };
+    }
 
     // Authoritative recompute, not the browser-controlled pricingSnapshot: calculateCustomizePrice
     // returns non-null exactly for the apparel/headwear chart-priced families (pricing.ts's

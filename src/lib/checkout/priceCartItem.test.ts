@@ -319,6 +319,36 @@ test("CUSTOM / HOUSE PRODUCT, DEFENSIVE: a malformed/tampered houseProductQuoteI
   if (result.ok) assert.equal(result.line.lineTotalCents, (10 + 4) * 250 * 100);
 });
 
+// --- Engraving (Round 4 Phase 12): real houseProductKind, but every catalogue entry is still
+// status: "draft" pending the owner's physical-sample approval, so it must be rejected the same
+// way CUSTOM / MISSING UNDERLYING PRODUCT is -- never silently priced. ---
+
+test("CUSTOM / ENGRAVING: a real engraving product is rejected as unavailable (still draft, pending owner sample approval) -- never silently priced", async () => {
+  const snapshot = frozenApparelSnapshot({
+    categorySlug: "personalized-engraving",
+    subcategorySlug: "home-gifts",
+    productSlug: "monogram-marble-and-wood-coaster-set",
+    colourName: "",
+    sizeBreakdown: [],
+    totalQuantity: 2,
+    pricingSnapshot: {
+      // A deliberately fraudulent low figure -- if this ever leaked into the charged total, it
+      // would prove the "never trust client input" rule broken for engraving specifically.
+      unitBasePrice: 0.01,
+      designFee: 0,
+      chartFirstLocationCost: 0,
+      chartAdditionalLocationCost: 0,
+      quantity: 2,
+      total: 0.02,
+      printRuleVersion: "test",
+    },
+  });
+  const frozen = { frozenAt: new Date().toISOString(), frozenRevision: 1, designSnapshot: snapshot };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, false, "a draft engraving product must never check out, whatever price the client posts");
+  if (!result.ok) assert.match(result.reason, /isn't available yet/i);
+});
+
 // --- BLANK branch: priced from the real static catalogue, never from client-sent fields ---
 
 test("BLANK: rejects a product that doesn't exist in the catalogue", async () => {
