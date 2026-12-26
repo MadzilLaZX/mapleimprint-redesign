@@ -379,8 +379,59 @@ report preserved in conversation; key facts:
 ### Phase 11-12 — three Studio modes + engraving Studio
 **Status: not started.** Depends on Phase 10's findings.
 
+### Phase 11-12 — three Studio modes + dedicated Engraving Studio
+**Status: Phase 12 (Engraving Studio) architecture-complete this session; "three Studio modes"
+(Phase 11) could not be re-derived — the original directive's exact wording for that specific
+sub-phase was lost to context compaction earlier in this session and no surviving definition
+exists anywhere in the repo (searched `docs/` directly). Flagged as a genuine ambiguity, not
+guessed at.**
+
+Phase 12: built the full "architecture ready, zero live behavioral change" pipeline for the 28
+draft personalized-engraving products (`src/lib/houseProducts/engravingCatalogDraft.ts`) —
+`parseCustomerInputs()` (generically parses the real `customerInputs` mini-DSL into a form
+schema, tested against all 28 real spec strings), a new `houseProductKind: "engraving"` +
+capability kind (`requiresQuote: false` — unlike canvas-print, `startingPrice` is already a real,
+owner-set flat retail price for the finished personalized item), a real tamper-resistant
+server-side price recompute in `priceCartItem.ts`, a new `"engraving"` `ProductFamily` + one
+`REVIEW_REQUIRED` `"engraving-face"` print location, and `EngravingConfigurator.tsx` — a
+personalization FORM (not a freeform Konva editor; every product is "Flat single-side layout")
+that hands its answers to `StudioClient` via a sessionStorage one-shot, same pattern as
+`QUOTE_PREFILL_KEY`.
+
+A real, non-obvious bug was caught and fixed along the way: `categorySlug`
+`"personalized-engraving"` is **not exclusive** to these 28 drafts — `jotoGiftsCatalog.ts`'s real,
+LIVE sublimation gift products share the exact same category *and* subcategory space (both use
+e.g. `"kitchen-gifts"`/`"business-gifts"`). A naive category-based family mapping would have
+silently hijacked those already-working live products' Studio routing. Fixed by threading an
+optional `productSlug` into `familyFor()`/`decorationProfileFor()` (same precedent as
+`preview3d.ts`'s `accessoryKindFor()`, which solved an identical disambiguation problem), checked
+against the real 28-slug set first. Locked in with regression tests proving both directions: a
+real Joto slug still resolves to `"accessory"`, every real draft engraving slug resolves to
+`"engraving"`.
+
+**Not done, and cannot be done this round**: actually publishing any of the 28 products (flipping
+`status: "draft"` → live). Every single entry's own `engravingTemplateMeta.templateStatus` reads
+"Pending physical blank measurement and sample approval" — a genuine, disclosed, unconfirmed-
+physical-measurement gap, not a technicality. This is an owner decision pending real physical
+sample approval, not something to unilaterally flip. Consequently this was verified via unit/
+integration tests against the real catalogue data, not a live-browser Playwright walkthrough —
+the product page, `/api/studio` POST route, and `priceCartItem.ts` each independently 404/reject
+drafts, so there is genuinely no live URL to screenshot today.
+
 ### Phase 13-14 — image coverage + missing-image spreadsheet
-**Status: not started.**
+**Status: Phase 14 (missing-image spreadsheet) done this session. Phase 13 (maximizing real photo
+coverage across the whole catalogue) not attempted — would require either new real photography
+(out of scope for a coding session) or chasing down supplier-side image access per
+`docs/supplier-image-resources-2026-12-23.md`, already flagged as owner/supplier-dependent.**
+
+`docs/reports/missing-product-photography.xlsx` + `.csv` — real, catalogue-wide audit (scanned the
+live `PRODUCTS` array for `images.length === 0`): 74 rows total — **36 live, customer-facing
+products** genuinely missing photography today (mostly Berne/Columbia/Devon & Jones apparel SKUs —
+a real supplier-image gap, not a code bug) plus the 38 draft personalized-engraving products
+(expected — `engravingCatalogDraft.ts`'s own header says `images: []` is deliberate, "Exclude Blank
+costs... from all public feeds"). Two-tab workbook (Summary + Missing Photography), sortable/
+filterable, Arial throughout, no wholesale cost data. This is the real customer-facing photography
+gap to action — the 36 live rows are what actually affects the storefront today.
 
 ### Phase 15-17 — testing, visual QA, final validation/Preview
 **Status: not started.**
@@ -426,6 +477,19 @@ report preserved in conversation; key facts:
   for canvas-face).
 - (merged, not authored this round) image-inventory/image-import-pipeline docs and scripts,
   archived master-directive-tracking docs — see Phase 0 above for the full list.
+- Phase 12 (Engraving Studio): new `src/lib/studio/engravingPersonalization.ts` (+ `.test.ts`) and
+  `src/lib/studio/engravingCustomization.ts` (+ `.test.ts`), `src/lib/houseProducts/
+  engravingCatalogDraft.ts` (tagged all 28 entries `houseProductKind: "engraving"`),
+  `src/lib/products.ts` (new union value), `src/lib/productCapability.ts` (new `"engraving"`
+  kind), `src/lib/checkout/priceCartItem.ts` (+ `.test.ts`, tamper-resistance regression),
+  `src/lib/studio/productDecorationProfile.ts` (+ `.test.ts`, new family + Joto-collision
+  disambiguation), `src/lib/studio/types.ts`/`printAreas.ts`/`templates.ts` (new
+  `"engraving-face"` location plumbing), new `src/components/products/EngravingConfigurator.tsx`,
+  `src/components/products/ProductCustomizer.tsx` (new case), `src/components/studio/
+  StudioClient.tsx` (sessionStorage auto-seed effect), `src/components/studio/PreviewMode.tsx`/
+  `ReviewPanel.tsx`/`src/app/api/studio/[id]/locations/route.ts` (threaded `productSlug` through).
+- `docs/reports/missing-product-photography.xlsx` + `.csv` — Phase 14's deliverable (74 real rows:
+  36 live + 38 draft, scanned directly from `PRODUCTS`).
 
 ## Commits this round
 - 3 merge commits folding in `feature/image-inventory`, `feature/image-import-pipeline-docs`,
@@ -444,8 +508,16 @@ report preserved in conversation; key facts:
 - `a2f1815` — Phase 2: Wall Arts category + "Custom Canvas Prints" product + site integration.
 - `72d88a7` — progress doc update marking Phase 2 fully done.
 - `db9bd31` — progress doc update closing out Phase 10's two open items.
-- (pending, this session) Phase 3: real Studio photo editor for Canvas Prints, live-verified via
-  Playwright, not yet committed.
+- `a674ed7` — Phase 3: real Studio photo editor for Canvas Prints, live-verified via Playwright.
+- `8939a3b` — Phase 12 (1/2): Engraving Studio pricing/capability foundation (houseProductKind
+  tagging, `engravingPersonalization.ts`/`engravingCustomization.ts`, `priceCartItem.ts`
+  tamper-resistant recompute).
+- `4c8dad5` — Phase 12 (2/2): engraving `ProductFamily`, print location & geometry (incl. the
+  Joto-collision disambiguation fix + regression tests).
+- `2ba6041` — Phase 12 (3/2): `EngravingConfigurator.tsx` UI + `StudioClient` sessionStorage
+  auto-seed wiring.
+- (pending) Phase 14: missing-product-photography spreadsheet.
+- (pending) this progress-doc update.
 
 ## External dependencies / things only the owner can resolve
 - Everything already flagged in `docs/round-3c-production-readiness-package.md` (Production
@@ -463,20 +535,37 @@ report preserved in conversation; key facts:
   formula, not approved production costs, so drinkware correctly stays quote-only until then.
 - **New**: Wall Arts has no real cover photo (`/images/products/wall-arts.jpg` doesn't exist) and
   "Custom Canvas Prints" has no real product photography — both need the owner to supply real
-  images before this category looks finished; also flag in the Phase 14 missing-image spreadsheet.
+  images before this category looks finished; also in the Phase 14 missing-image spreadsheet (see
+  below).
 - Phase 8's "separate internal procurement/inventory tracking" model (customer quantity vs.
   supplier pack size) is still an open gap, honestly disclosed in the Phase 9 spreadsheet's
   "Procurement Concerns" tab, not yet built.
+- **New (Phase 14)**: `docs/reports/missing-product-photography.xlsx` — 36 real, LIVE,
+  customer-facing products (mostly Berne/Columbia/Devon & Jones apparel SKUs) have zero photos
+  today. This is a real storefront gap, not a code bug — needs the owner (or supplier image
+  access per `docs/supplier-image-resources-2026-12-23.md`) to supply real photography.
+- **New (Phase 12)**: the 28 draft personalized-engraving products cannot go live until the owner
+  physically confirms each product's real engraving zone/sample (every entry's own
+  `engravingTemplateMeta.templateStatus` says so) — the Studio/checkout architecture is fully built
+  and tested, ready the moment that confirmation happens and a product's `status` is flipped off
+  `"draft"`.
+- **New**: "three Studio modes" (Phase 11 of the original directive) could not be addressed this
+  session — its exact wording was lost to an earlier context compaction and no surviving
+  definition exists in this repo. If this still matters, the owner needs to re-state what the
+  three modes were meant to be; re-guessing risked building the wrong thing.
 
 ## Next action
-1. Commit Phase 3's Canvas Studio editor work (see Files changed above for the full list).
-2. Phase 4/5 remainder: a true canvas-specific editing affordance beyond what Studio already does
+1. Phase 4/5 remainder: a true canvas-specific editing affordance beyond what Studio already does
    generically (e.g. a real auto-cover/crop-to-fill helper, rather than contain-fit at 98%
    coverage) and a genuine room/wrap visualization scene (the generic `Flat3DPreview` rotatable-box
    already gives SOME real 3D preview for free, same as poster/banner — a photographed-room scene
    would be new procedural work, not started).
-3. Consider fixing the disclosed, pre-existing `printAreaOverrideFor`/poster-size gap (poster's own
+2. Consider fixing the disclosed, pre-existing `printAreaOverrideFor`/poster-size gap (poster's own
    chosen dimensions are stored but never read back into its editing box) — separate from canvas
    prints, not required for this round, flagged for whoever picks it up next.
-4. Phases 11-17 (three Studio modes, Engraving Studio, image coverage spreadsheet, 20 Playwright
-   journeys, visual QA, final validation/Preview + 35-question report) — none started.
+3. Phases 15-17: the 20 Playwright customer journeys, desktop/mobile visual QA, and a final
+   deployed Vercel Preview + consolidated report with real evidence and remaining external
+   blockers — none started yet this session.
+4. Phase 11 ("three Studio modes") and un-publishing the 28 engraving products are both genuinely
+   blocked on the owner (lost spec / physical sample approval respectively) — not revisited further
+   without new input from them.
