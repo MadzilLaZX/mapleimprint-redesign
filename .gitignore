@@ -69,3 +69,7 @@ scripts/joto-import/.cache/
 # Generated reports (catalog-image-inventory.mjs, etc.) -- regeneratable from source, not an
 # artifact to track; large (per-product JSON across the whole catalogue)
 /reports/
+
+# Image import pipeline: raw supplier archives dropped here for watch-and-import.mjs to process --
+# never commit a supplier's raw image archive to this repo
+scripts/image-import/incoming/
