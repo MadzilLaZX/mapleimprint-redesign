@@ -3,6 +3,7 @@ import { sendEmail } from "@/lib/automation/email/resend";
 import { orderConfirmationEmail, adminOrderPaidEmail, adminOrderRefundedEmail } from "@/lib/automation/email/templates";
 import { triggerDesignExport } from "@/lib/studio/exportDesign";
 import { appendOrderRow, appendRefundRow } from "@/lib/automation/sheets";
+import { canDispatchRealFulfillmentSideEffect, captureSimulatedDispatch } from "@/lib/server/externalDispatchGuard";
 
 /**
  * The single place an order is marked PAID and notified — called from BOTH the synchronous
@@ -177,24 +178,39 @@ export async function markOrderPaidAndNotify(
   // above. Reuses the Google service account already configured for the lead log (sheets.ts);
   // no new credential or scope needed. isCustomized is derived from designProjectId's presence,
   // never the design content itself.
-  try {
-    await appendOrderRow({
+  //
+  // Gated on canDispatchRealFulfillmentSideEffect -- this round's audit found Sheets logging had
+  // no environment cross-check of its own, trusting only whether GOOGLE_SHEET_ID happened to be
+  // configured for the current deployment. That's accidentally safe today (Preview has no Google
+  // credentials), but not a reliable guarantee; this makes it one.
+  const orderRowPayload = {
+    reference: transitioned.reference,
+    contactName: transitioned.contactName,
+    contactEmail: transitioned.contactEmail,
+    fulfillmentMethod: fulfillment.method,
+    lines: (lines ?? []).map((l) => ({
+      productName: l.productName as string,
+      quantity: l.quantity as number,
+      isCustomized: l.designProjectId != null,
+    })),
+    subtotalCents: amountBreakdown?.subtotalCents,
+    taxCents: amountBreakdown?.taxCents,
+    shippingCents: amountBreakdown?.shippingCents,
+    totalCents: transitioned.totalCents,
+  };
+  if (canDispatchRealFulfillmentSideEffect()) {
+    try {
+      await appendOrderRow(orderRowPayload);
+    } catch (err) {
+      console.error("[checkout] order log (Google Sheets) failed:", err);
+    }
+  } else {
+    captureSimulatedDispatch({
+      kind: "sheets-order-row",
       reference: transitioned.reference,
-      contactName: transitioned.contactName,
-      contactEmail: transitioned.contactEmail,
-      fulfillmentMethod: fulfillment.method,
-      lines: (lines ?? []).map((l) => ({
-        productName: l.productName as string,
-        quantity: l.quantity as number,
-        isCustomized: l.designProjectId != null,
-      })),
-      subtotalCents: amountBreakdown?.subtotalCents,
-      taxCents: amountBreakdown?.taxCents,
-      shippingCents: amountBreakdown?.shippingCents,
-      totalCents: transitioned.totalCents,
+      reason: "not a Production deployment with a Production Square environment",
+      detail: orderRowPayload,
     });
-  } catch (err) {
-    console.error("[checkout] order log (Google Sheets) failed:", err);
   }
 
   // Production file export (300dpi PNG + SVG where vector-eligible) for every CUSTOM line —
@@ -214,26 +230,44 @@ export async function markOrderPaidAndNotify(
   // PAID transition above. Each line's designSnapshot already carries every asset URL and layout
   // field n8n needs to build that item's Asset file (logos/PNGs) and Design file (the layout spec)
   // — nothing new had to be captured here, just forwarded.
+  //
+  // THE critical fix from Round 3B's audit: this used to fire the instant N8N_ORDER_CONFIRMATION_
+  // WEBHOOK_URL was merely *set* -- true on Preview, which carries a real, working webhook URL
+  // pointed at n8n's real production automation and a real shared Google Drive folder. A genuine
+  // Square Sandbox payment completed against the deployed Preview would therefore have triggered
+  // real external automation despite being a test transaction. canDispatchRealFulfillmentSideEffect
+  // requires BOTH VERCEL_ENV and the configured Square environment to independently claim
+  // "production" -- an enabled webhook URL alone is no longer sufficient. Outside that pairing, the
+  // exact payload that would have been sent is captured locally instead (Phase 3's test
+  // fulfillment receiver), so the integration remains fully inspectable without ever reaching n8n.
+  const n8nPayload = buildN8nOrderConfirmationPayload({
+    orderId,
+    reference: transitioned.reference,
+    contactName: transitioned.contactName,
+    contactEmail: transitioned.contactEmail,
+    totalCents: transitioned.totalCents,
+    lines: lines ?? [],
+  });
   const n8nWebhookUrl = process.env.N8N_ORDER_CONFIRMATION_WEBHOOK_URL;
-  if (n8nWebhookUrl) {
+  if (n8nWebhookUrl && canDispatchRealFulfillmentSideEffect()) {
     try {
       await fetch(n8nWebhookUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          buildN8nOrderConfirmationPayload({
-            orderId,
-            reference: transitioned.reference,
-            contactName: transitioned.contactName,
-            contactEmail: transitioned.contactEmail,
-            totalCents: transitioned.totalCents,
-            lines: lines ?? [],
-          }),
-        ),
+        body: JSON.stringify(n8nPayload),
       });
     } catch (err) {
       console.error("[checkout] n8n order-confirmation webhook failed:", err);
     }
+  } else {
+    captureSimulatedDispatch({
+      kind: "n8n-order-confirmation",
+      reference: transitioned.reference,
+      reason: n8nWebhookUrl
+        ? "not a Production deployment with a Production Square environment"
+        : "N8N_ORDER_CONFIRMATION_WEBHOOK_URL is not configured",
+      detail: n8nPayload,
+    });
   }
 }
 
@@ -376,15 +410,25 @@ export async function recordRefundAndNotify(
   // whose email failed -- a cosmetic duplicate in a log, never a financial or correctness issue,
   // and far preferable to never logging the refund to Sheets at all if this IS the only attempt
   // that ever reaches this far).
-  try {
-    await appendRefundRow({
-      reference: result.order_reference as string,
-      contactName: result.contact_name ?? "",
-      contactEmail: result.contact_email ?? "",
-      refundedCents,
-      isFullRefund,
+  const refundRowPayload = {
+    reference: result.order_reference as string,
+    contactName: result.contact_name ?? "",
+    contactEmail: result.contact_email ?? "",
+    refundedCents,
+    isFullRefund,
+  };
+  if (canDispatchRealFulfillmentSideEffect()) {
+    try {
+      await appendRefundRow(refundRowPayload);
+    } catch (err) {
+      console.error("[checkout] refund log (Google Sheets) failed:", err);
+    }
+  } else {
+    captureSimulatedDispatch({
+      kind: "sheets-refund-row",
+      reference: refundRowPayload.reference,
+      reason: "not a Production deployment with a Production Square environment",
+      detail: refundRowPayload,
     });
-  } catch (err) {
-    console.error("[checkout] refund log (Google Sheets) failed:", err);
   }
 }

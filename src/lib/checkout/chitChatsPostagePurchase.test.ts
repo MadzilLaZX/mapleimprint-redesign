@@ -319,10 +319,24 @@ test("fetchChitChatsShipment: network failure throws a clear, non-ambiguous erro
 // is not incidental test plumbing, it's the realistic shape of the only way these code paths will
 // ever actually be reachable once real purchasing is activated.
 function withRealAdapterReachable<T>(fn: () => Promise<T>): Promise<T> {
+  const ORIGINAL_VERCEL_ENV = process.env.VERCEL_ENV;
+  const ORIGINAL_SQUARE_ENV = process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT;
   return withFakeCredentials(() =>
     withPostagePurchaseClaimGate(() => {
       process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
-      return fn();
+      // isChitChatsPostagePurchaseEnabled now also requires a genuine Production deployment
+      // (canDispatchRealFulfillmentSideEffect) -- these tests are exercising the real adapter's
+      // OWN behavior once reachable, not the environment gate itself (see
+      // chitChatsPostagePurchaseGate.test.ts for that), so they simulate the one deployment shape
+      // where the flag being on is actually meaningful.
+      process.env.VERCEL_ENV = "production";
+      process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT = "production";
+      return fn().finally(() => {
+        if (ORIGINAL_VERCEL_ENV === undefined) delete process.env.VERCEL_ENV;
+        else process.env.VERCEL_ENV = ORIGINAL_VERCEL_ENV;
+        if (ORIGINAL_SQUARE_ENV === undefined) delete process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT;
+        else process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT = ORIGINAL_SQUARE_ENV;
+      });
     }),
   );
 }
@@ -570,10 +584,24 @@ test("durable claim gate OFF (default): purchasePostageForOrder never consults t
 
 function withRealPurchaseGate<T>(fn: () => Promise<T>): Promise<T> {
   const ORIGINAL = process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED;
+  const ORIGINAL_VERCEL_ENV = process.env.VERCEL_ENV;
+  const ORIGINAL_SQUARE_ENV = process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT;
   process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = "true";
+  // isChitChatsPostagePurchaseEnabled() also requires a genuine Production deployment now
+  // (canDispatchRealFulfillmentSideEffect) -- these FAIL-CLOSED tests are specifically about the
+  // claim-coordination invariant, which only matters once the flag is genuinely "enabled," so the
+  // Production pairing has to be real here or every test in this block would silently degrade into
+  // re-testing the already-covered "flag disabled" path instead of claim-coordination fail-closed
+  // behavior.
+  process.env.VERCEL_ENV = "production";
+  process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT = "production";
   return fn().finally(() => {
     if (ORIGINAL === undefined) delete process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED;
     else process.env.CHIT_CHATS_POSTAGE_PURCHASE_ENABLED = ORIGINAL;
+    if (ORIGINAL_VERCEL_ENV === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = ORIGINAL_VERCEL_ENV;
+    if (ORIGINAL_SQUARE_ENV === undefined) delete process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT;
+    else process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT = ORIGINAL_SQUARE_ENV;
   });
 }
 
