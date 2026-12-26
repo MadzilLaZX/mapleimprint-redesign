@@ -5,7 +5,7 @@ import { Stage, Layer, Image as KonvaImage, Rect, Circle, Ellipse, Line, Arrow, 
 import useImage from "use-image";
 import type Konva from "konva";
 import { cn } from "@/lib/cn";
-import { CANVAS_NATURAL_WIDTH, CANVAS_NATURAL_HEIGHT, PLACEMENT_GEOMETRY, bannerPlacementGeometry } from "@/lib/studio/printAreas";
+import { CANVAS_NATURAL_WIDTH, CANVAS_NATURAL_HEIGHT, PLACEMENT_GEOMETRY, PRINT_AREAS, bannerPlacementGeometry } from "@/lib/studio/printAreas";
 import { layoutCurvedText } from "@/lib/studio/curvedText";
 import { localPointToStage } from "@/lib/studio/localCoordinates";
 import type { DesignObjectRecord, DesignSideType } from "@/lib/studio/types";
@@ -1070,6 +1070,31 @@ function boxFor(location: DesignSideType, override?: { widthIn: number; heightIn
   };
 }
 
+/** Safe-area/bleed guide inset, in the same local box-pixel coordinates as `boxFor`'s box. Round
+ *  4B Phase 4/5: PRINT_AREAS.safeMarginIn has existed since the print-area model was built but was
+ *  never actually drawn anywhere (confirmed by direct code search) -- a real, disclosed gap. This
+ *  converts the real safeMarginIn (inches) into a pixel inset using the SAME widthIn/heightIn the
+ *  box's own pixel size was computed from (the real per-order override for a variable-size
+ *  location like canvas-face, or the fixed PRINT_AREAS entry otherwise), so the guide always
+ *  matches the box it's drawn inside, never a mismatched placeholder ratio. Returns null when the
+ *  inset would consume the whole box (a pathological tiny print area), rather than draw a
+ *  nonsensical inverted/negative rectangle. */
+function safeMarginInsetFor(
+  location: DesignSideType,
+  box: { width: number; height: number },
+  override?: { widthIn: number; heightIn: number },
+) {
+  const areaIn = override ?? PRINT_AREAS[location];
+  const { safeMarginIn } = PRINT_AREAS[location];
+  if (safeMarginIn <= 0 || areaIn.widthIn <= 0 || areaIn.heightIn <= 0) return null;
+  const insetX = (safeMarginIn / areaIn.widthIn) * box.width;
+  const insetY = (safeMarginIn / areaIn.heightIn) * box.height;
+  const width = box.width - insetX * 2;
+  const height = box.height - insetY * 2;
+  if (width <= 0 || height <= 0) return null;
+  return { x: insetX, y: insetY, width, height };
+}
+
 export function CanvasStage({
   layers,
   mockupUrl,
@@ -1370,7 +1395,8 @@ export function CanvasStage({
         obj,
         onClickSwitch: !interactive && !readOnly && onSwitchLocation ? () => onSwitchLocation(layer.location) : undefined,
       }));
-    return { layer, box, groupCenterX, groupCenterY, rotationDeg, shouldClip: rotationDeg !== 0, interactive, renderObjects };
+    const safeMarginInset = safeMarginInsetFor(layer.location, box, layer.printAreaOverrideIn);
+    return { layer, box, groupCenterX, groupCenterY, rotationDeg, shouldClip: rotationDeg !== 0, interactive, renderObjects, safeMarginInset };
   });
 
   return (
@@ -1416,7 +1442,7 @@ export function CanvasStage({
           className="absolute inset-0 z-0 overflow-hidden rounded-3xl"
         >
           <Layer>
-            {preparedLayers.map(({ layer, box, groupCenterX, groupCenterY, rotationDeg, shouldClip, interactive, renderObjects }) => {
+            {preparedLayers.map(({ layer, box, groupCenterX, groupCenterY, rotationDeg, shouldClip, interactive, renderObjects, safeMarginInset }) => {
               return (
                 // This Group IS the print area's local coordinate space (Section 8/9 of the earlier
                 // brief) — positioned at the mockup location's center and rotated by rotationDeg,
@@ -1449,6 +1475,23 @@ export function CanvasStage({
                       dash={[6, 6]}
                       listening={false}
                       opacity={0.55}
+                    />
+                  )}
+                  {/* Round 4B Phase 4/5: the real safe-area/bleed guide PRINT_AREAS.safeMarginIn
+                      always carried but never drew -- a thinner, differently-dashed inner
+                      boundary so it reads as "keep clear of this" without being confused for the
+                      outer print-area edge above. */}
+                  {interactive && !readOnly && safeMarginInset && (
+                    <Rect
+                      x={safeMarginInset.x}
+                      y={safeMarginInset.y}
+                      width={safeMarginInset.width}
+                      height={safeMarginInset.height}
+                      stroke="#2563EB"
+                      strokeWidth={1}
+                      dash={[2, 4]}
+                      listening={false}
+                      opacity={0.45}
                     />
                   )}
                   {interactive && guides.v !== null && (

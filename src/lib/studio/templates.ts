@@ -116,7 +116,11 @@ export type TemplateCategory =
   | "concert"
   | "art"
   | "announcement"
-  | "qr-cta";
+  | "qr-cta"
+  // Canvas prints (Round 4B Phase 4) — multi-photo collage layouts, its own category rather than
+  // folding into "art" (which means something else: a single styled composition, not a grid of
+  // photo slots).
+  | "collage";
 
 export type TemplateObjectSeed = Omit<DesignObjectRecord, "id">;
 export type ProductOrientation = "portrait" | "landscape" | "square";
@@ -5377,7 +5381,83 @@ const PRO_SPECS: ProSpec[] = [
   },
 ];
 
-export const MAPLE_TEMPLATES: DesignTemplate[] = [...SPECS.map(build), ...CREATIVE_SPECS.map(cbuild), ...PRO_SPECS.map(pbuild), ...FLAT_PRINT_TEMPLATES, ...SOCIAL_QR_TEMPLATES];
+// Round 4B Phase 4: canvas-face's first real templates -- multi-photo collage layouts. Each
+// region is a rectangle "slot" placeholder paired with a centered label, both sharing the same
+// `name` (e.g. "Photo slot 1") -- StudioClient's handleUploadFile() matches on that name to fill
+// the selected slot's exact bounds and remove the placeholder pair, instead of the ordinary
+// whole-print-area auto-fit. A small gap between slots (not edge-to-edge) reads as a deliberate
+// grid rather than one photo accidentally split by lines.
+function photoSlot(name: string, x: number, y: number, w: number, h: number, label: string): TemplateObjectSeed[] {
+  return [
+    shapeSeed({ name, shapeKind: "rectangle", fill: "#EDE8DD", strokeColor: "#B9AE9A", strokeWidth: 1.5, normalizedX: x, normalizedY: y, normalizedWidth: w, normalizedHeight: h }),
+    textSeed({ name, content: label, fontSize: 14, fill: "#8A8070", align: "center", normalizedX: x, normalizedY: y + h / 2 - 0.035, normalizedWidth: w, normalizedHeight: 0.07 }),
+  ];
+}
+
+const CANVAS_COLLAGE_TEMPLATES: DesignTemplate[] = [
+  {
+    id: "tpl-canvas-collage-2up",
+    name: "Two Photos, Side by Side",
+    category: "collage",
+    thumbnailUrl: "",
+    productFamilies: ["canvas"],
+    compatiblePrintAreas: ["canvas-face"],
+    tags: ["collage", "multi-photo", "two-up"],
+    linkedAssetIds: [],
+    featured: true,
+    licenseMetadata: "Maple Imprint internal demo template.",
+    status: "published",
+    createdAt: NOW,
+    updatedAt: NOW,
+    objects: [
+      ...photoSlot("Photo slot 1", 0.04, 0.04, 0.44, 0.92, "+ Photo 1"),
+      ...photoSlot("Photo slot 2", 0.52, 0.04, 0.44, 0.92, "+ Photo 2"),
+    ],
+  },
+  {
+    id: "tpl-canvas-collage-3up",
+    name: "Three Photos, Equal Columns",
+    category: "collage",
+    thumbnailUrl: "",
+    productFamilies: ["canvas"],
+    compatiblePrintAreas: ["canvas-face"],
+    tags: ["collage", "multi-photo", "three-up"],
+    linkedAssetIds: [],
+    featured: true,
+    licenseMetadata: "Maple Imprint internal demo template.",
+    status: "published",
+    createdAt: NOW,
+    updatedAt: NOW,
+    objects: [
+      ...photoSlot("Photo slot 1", 0.03, 0.04, 0.30, 0.92, "+ Photo 1"),
+      ...photoSlot("Photo slot 2", 0.35, 0.04, 0.30, 0.92, "+ Photo 2"),
+      ...photoSlot("Photo slot 3", 0.67, 0.04, 0.30, 0.92, "+ Photo 3"),
+    ],
+  },
+  {
+    id: "tpl-canvas-collage-grid4",
+    name: "Four Photos, Grid",
+    category: "collage",
+    thumbnailUrl: "",
+    productFamilies: ["canvas"],
+    compatiblePrintAreas: ["canvas-face"],
+    tags: ["collage", "multi-photo", "grid", "four-up"],
+    linkedAssetIds: [],
+    featured: false,
+    licenseMetadata: "Maple Imprint internal demo template.",
+    status: "published",
+    createdAt: NOW,
+    updatedAt: NOW,
+    objects: [
+      ...photoSlot("Photo slot 1", 0.04, 0.04, 0.44, 0.44, "+ Photo 1"),
+      ...photoSlot("Photo slot 2", 0.52, 0.04, 0.44, 0.44, "+ Photo 2"),
+      ...photoSlot("Photo slot 3", 0.04, 0.52, 0.44, 0.44, "+ Photo 3"),
+      ...photoSlot("Photo slot 4", 0.52, 0.52, 0.44, 0.44, "+ Photo 4"),
+    ],
+  },
+];
+
+export const MAPLE_TEMPLATES: DesignTemplate[] = [...SPECS.map(build), ...CREATIVE_SPECS.map(cbuild), ...PRO_SPECS.map(pbuild), ...FLAT_PRINT_TEMPLATES, ...SOCIAL_QR_TEMPLATES, ...CANVAS_COLLAGE_TEMPLATES];
 
 export const TEMPLATE_CATEGORIES: { id: TemplateCategory; label: string }[] = [
   { id: "business", label: "Business" },
@@ -5422,6 +5502,7 @@ export const TEMPLATE_CATEGORIES: { id: TemplateCategory; label: string }[] = [
   { id: "art", label: "Art" },
   { id: "announcement", label: "Announcement" },
   { id: "qr-cta", label: "QR Call-to-Action" },
+  { id: "collage", label: "Photo Collage" },
 ];
 
 /** Per-family priority order (Section 10) — used only to SORT the "Recommended" view, never to
@@ -5448,10 +5529,10 @@ const RECOMMENDED_CATEGORY_ORDER: Record<ProductFamily, TemplateCategory[]> = {
   // own template sets were authored.
   banner: ["grand-opening", "sale", "announcement", "qr-cta"],
   sticker: ["business", "minimal", "events", "fundraisers", "streetwear"],
-  // A canvas print's one photo IS the whole product (see canvasPrintCustomization.ts) -- no
-  // seeded templates target "canvas-face" yet, same "architecture ready, no live templates for
-  // this family yet" gap as banner/sticker had before their own template sets were authored.
-  canvas: ["art", "minimal"],
+  // A canvas print's one photo IS the whole product by default (see canvasPrintCustomization.ts),
+  // but Round 4B Phase 4 added real "collage" templates (multi-photo slot layouts) below --
+  // recommended first since it's the one category genuinely built for this family.
+  canvas: ["collage", "art", "minimal"],
   // Engraving is a text-driven personalization form (EngravingConfigurator.tsx), not a freeform
   // Designs-panel flow -- no seeded templates target "engraving-face" either, same gap as canvas.
   engraving: ["minimal", "family"],

@@ -781,13 +781,24 @@ export function StudioClient({ projectId }: { projectId: string }) {
         img.onerror = resolve;
       });
       const naturalAspect = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
-      // A canvas print's one photo IS the whole product -- it should default to filling the print
-      // area (contain-fit at near-100%), not the ~68% "decorative logo on a shirt" sizing every
-      // other location uses. Still contain-fit, not true cover/crop (no auto-cover helper exists
-      // yet, see CanvasPrintConfigurator's own scope note) -- the customer can crop/reposition
-      // manually via the existing Inspector crop tool if they want a tighter, cropped fill.
+
+      // Round 4B Phase 4: a multi-photo collage template (see templates.ts's "collage" category)
+      // seeds a rectangle "slot" placeholder (name "Photo slot N") paired with a text label of the
+      // same name per region -- selecting a slot and uploading now fills THAT region instead of
+      // the whole print area, then removes the placeholder and its label. Nothing changes for the
+      // ordinary single-photo flow (no slot selected): same auto-fit as before.
+      const selectedObj = selectedId ? activeObjects.find((o) => o.id === selectedId) : null;
+      const fillingSlot = selectedObj?.type === "shape" && !!selectedObj.name?.startsWith("Photo slot") ? selectedObj : null;
+
       const uploadCoverage = activeSide === "canvas-face" ? 0.98 : 0.68;
-      const fit = autoFitNormalized(activeSide, naturalAspect, uploadCoverage, printAreaOverrideFor(project?.sides ?? [], activeSide));
+      const fit = fillingSlot
+        ? { normalizedWidth: fillingSlot.normalizedWidth, normalizedHeight: fillingSlot.normalizedHeight, normalizedX: fillingSlot.normalizedX, normalizedY: fillingSlot.normalizedY }
+        // A canvas print's one photo IS the whole product -- it should default to filling the
+        // print area (contain-fit at near-100%), not the ~68% "decorative logo on a shirt" sizing
+        // every other location uses. Still contain-fit, not true cover/crop (no auto-cover helper
+        // exists yet, see CanvasPrintConfigurator's own scope note) -- the customer can crop/
+        // reposition manually via the existing Inspector crop tool for a tighter, cropped fill.
+        : autoFitNormalized(activeSide, naturalAspect, uploadCoverage, printAreaOverrideFor(project?.sides ?? [], activeSide));
 
       pushHistory(sides);
       const obj = emptyObject("image", {
@@ -798,7 +809,10 @@ export function StudioClient({ projectId }: { projectId: string }) {
         normalizedX: fit.normalizedX,
         normalizedY: fit.normalizedY,
       });
-      applySides({ ...sides, [activeSide]: [...activeObjects, obj] });
+      const remaining = fillingSlot
+        ? activeObjects.filter((o) => o.name !== fillingSlot.name)
+        : activeObjects;
+      applySides({ ...sides, [activeSide]: [...remaining, obj] });
       setSelectedId(obj.id);
       setShowOnboarding(false);
       setRecentUploads((prev) => [{ url: data.url, name: file.name }, ...prev].slice(0, 12));
@@ -1896,7 +1910,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
                     // tap-target problem for the customer too, not just a test artifact. Dropping
                     // below it on mobile (lg:top-3, since the price pill is lg:hidden) removes the
                     // overlap instead of just resizing the already-adequately-sized dismiss button.
-                    priceBreakdown ? "top-14 lg:top-3" : "top-3",
+                    priceBreakdown || requiresQuote ? "top-14 lg:top-3" : "top-3",
                   )}
                 >
                   <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-ink-950/90 py-1.5 pl-3.5 pr-1.5 text-xs font-medium text-white shadow-lg">
@@ -1961,14 +1975,19 @@ export function StudioClient({ projectId }: { projectId: string }) {
               )}
 
               {/* Mobile has no permanent price/details panel — this pill is the entry point into
-                  InspectorDock's bottom sheet when nothing is selected on canvas. */}
-              {priceBreakdown && (
+                  InspectorDock's bottom sheet when nothing is selected on canvas. Round 4B Phase 4:
+                  a quote-only product (requiresQuote, e.g. canvas prints) has no priceBreakdown at
+                  all, so this pill used to disappear entirely on mobile once nothing was selected
+                  -- a real, confirmed gap: no way back into Layers/product info after applying a
+                  multi-object template, which deliberately leaves nothing selected. Shown without a
+                  price for that case instead of omitted outright. */}
+              {(priceBreakdown || requiresQuote) && (
                 <button
                   type="button"
                   onClick={() => setMobileInspectorOpen(true)}
                   className="absolute right-3 top-3 z-10 rounded-full bg-ink-950/90 px-3 py-1.5 text-xs font-semibold text-white shadow-lg lg:hidden"
                 >
-                  ${priceBreakdown.total.toFixed(2)} · Details
+                  {priceBreakdown ? `$${priceBreakdown.total.toFixed(2)} · Details` : "Details"}
                 </button>
               )}
             </div>
