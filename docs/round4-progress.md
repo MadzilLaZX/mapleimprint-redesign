@@ -5,14 +5,14 @@
 keep it current after every meaningful step, not just at the end.
 
 ## Current phase
-Phase 0 (discovery), 2, 6, 7, 8, 9, 10 all done. `catalogueDisplayPrice()` stale-price regression
-found and fixed (commit `68c93e6`). Phase 2 (Wall Arts category + product + full site integration)
-committed `a2f1815`. Phase 10's two open items investigated to definitive resolutions (no code
-change needed). Phase 3's minimal safe version (real Studio photo editor for Canvas Prints,
-still quote-only, no fabricated price) built and live-verified this session, not yet committed as
-of writing this. Next: commit Phase 3, then Phase 4/5's remainder (deeper canvas-specific Studio
-editing beyond what's already generically covered, true room-scene visualization) and Phase 11/12
-(three Studio modes + Engraving Studio).
+Phases 0, 2, 3, 6, 7, 8, 9, 10, 12, 14 done. Phase 15's deliverable is
+`docs/round4-consolidated-report.md` — the full consolidated report with evidence, the live
+Preview link, and the remaining owner-dependent blockers. Remaining, in order of value: Phase 4/5
+(advanced canvas editing + real room visualization — new procedural 3D work, not started), Phase
+13 (closing the 36-SKU/28-engraving photo gap — needs real photography or supplier access, not
+independently actionable). Phase 11 ("three Studio modes") and the literal "20 customer journeys"
+enumeration are both confirmed lost to an earlier context compaction with no surviving definition
+anywhere in `docs/` — disclosed in the consolidated report rather than guessed at.
 
 ## Phase 0 — discovery (done)
 - Confirmed `checkout-recovery-round3` is already a strict superset of `master`,
