@@ -5,11 +5,12 @@
 keep it current after every meaningful step, not just at the end.
 
 ## Current phase
-Phase 0 (discovery), 2, 6, 7, 8, 9 done. `catalogueDisplayPrice()` stale-price regression found
-and fixed (commit `68c93e6`). Phase 2 (Wall Arts category + "Custom Canvas Prints" quote-only
-product + full site integration) committed `a2f1815`, live-verified. Next: Phases 3-5 (Canvas
-Studio configurator/editing/visualization, the largest remaining body of work) and Phase 11/12
-(three Studio modes + Engraving Studio, informed by the Phase 10 audit below).
+Phase 0 (discovery), 2, 6, 7, 8, 9, 10 all done. `catalogueDisplayPrice()` stale-price regression
+found and fixed (commit `68c93e6`). Phase 2 (Wall Arts category + "Custom Canvas Prints"
+quote-only product + full site integration) committed `a2f1815`, live-verified. Phase 10's two
+open items investigated to definitive resolutions (no code change needed — see below). Next:
+Phases 3-5 (Canvas Studio configurator/editing/visualization, the largest remaining body of work)
+and Phase 11/12 (three Studio modes + Engraving Studio).
 
 ## Phase 0 — discovery (done)
 - Confirmed `checkout-recovery-round3` is already a strict superset of `master`,
@@ -256,25 +257,46 @@ text was cleaned up) to avoid a riskier, broader rename touching SEO titles/brea
 names/search — flagged as a disclosed scope boundary, not an oversight.
 
 ### Phase 10 — universal customization audit
-**Status: audit done (research only); 2 of its findable fixes already applied in Phase 7's
-commit, the rest not yet implemented.** Full fork report preserved in conversation; key facts:
+**Status: done.** Real bug found and fixed (`isSublimationGift()` gating). Both remaining open
+items investigated to a definitive resolution rather than left as TODOs — see below for why
+`bundleDesignableAsMugWrap` stays as a data-integrity assertion and why drinkware correctly stays
+quote-only (not a gap — `calculateMugDecorationPrice()`'s numbers are an unconfirmed placeholder,
+wiring them in would mean charging an unapproved, possibly-wrong decoration price). Full fork
+report preserved in conversation; key facts:
 - **Gating logic**: `resolveProductCapability()` (`src/lib/productCapability.ts:55-82`) routes by
   `houseProductKind` first, then `bundlePricing.length > 0` → `BundleConfigurator`. *Inside*
   BundleConfigurator, a second, narrower check (`designable = Boolean(drinkwareCfg) ||
   isSublimationGift(product)`) decides whether a Customize button appears at all.
   `drinkwareConfigFor()` (`src/lib/studio/drinkwareCustomization.ts`) is true for
   `categorySlug === "drinkware"` minus `engraved-personalized` subcategory.
-- **Confirmed dead code**: `bundleDesignableAsMugWrap` (set on 40+ products, asserted by
-  `catalogueCapability.test.ts`) is read by **zero** gating code — category/subcategory alone
-  decides. Misleading but harmless; worth either wiring it in as the real per-product override it
-  looks like, or removing it, in a later pass — not done yet.
+- **`bundleDesignableAsMugWrap` — investigated and resolved, decision: leave as-is.** Confirmed
+  read by zero runtime gating code (grepped `BundleConfigurator.tsx`, `StudioClient.tsx`,
+  `priceCartItem.ts`, `productCapability.ts` — no hits outside the test file); category/subcategory
+  alone decides eligibility via `drinkwareConfigFor`'s `categorySlug === "drinkware"` heuristic,
+  which makes the flag redundant with that heuristic, not a bug it's covering for. Decided to
+  **keep it as a data-integrity audit signal, not wire it into runtime logic**: it costs nothing
+  to keep, `catalogueCapability.test.ts` already uses it as a real regression check (a future Joto
+  import of a non-cylindrical vessel wrongly treated as wrap-designable would fail that test), and
+  removing it would mean touching 40+ data entries for zero behavioural gain. Not dead-in-the-bad
+  sense — it's an assertion target, not unused data.
 - **Bug found and fixed** (commit `e8b57c1`): `isSublimationGift()`'s category restriction
   incorrectly blocked Customize on genuine sublimation gifts-promo products. Fixed.
-- **Confirmed real gap, not a bug**: drinkware/mug products have `calculateMugDecorationPrice()`
-  (`studio/pricing.ts`) already written but **nothing wires it in** — `drinkwareConfigFor` sets
-  `requiresQuote: true` unconditionally, so no mug/tumbler/bottle gets instant customization
-  pricing today, only a quote path. Wiring this in is real, scoped work for a later pass (would
-  give instant pricing to dozens of now-individually-sellable drinkware products) — not done yet.
+- **`calculateMugDecorationPrice()` wiring — investigated, decision: correctly NOT wired, stays
+  quote-only.** Traced why: the function short-circuits on `product.priceTiers === null`, and
+  **every drinkware product in the real catalogue has `priceTiers: null`** — the 3 chart-based
+  `houseProductKind: "drinkware-*"` products (tumblers/water-bottles/pint-glasses) price via a
+  flat `startingPrice` with no tiers, and the real Joto sublimation mugs price via `bundlePricing`
+  instead. So "wiring it in" as literally described would be a no-op for every live product; making
+  it actually fire would require fabricating a new blank-price/tier source. More importantly,
+  `MUG_CHART`'s own header comment says its $ figures are "the pricing FORMULA only... honestly
+  deferred until a real mug product exists to test against" — written speculatively before any
+  real mug existed, for a generic "one-side vs. wrap-around decoration mode" choice that doesn't
+  even match how dye-sublimation mug printing actually works (full-wrap transfer, not a
+  partial-coverage choice). Real sublimation mugs exist now, but nobody has confirmed MUG_CHART's
+  numbers against their actual production cost — charging customers an invented decoration price
+  the owner never approved would violate the no-fabricated-pricing rule. Correctly stays
+  quote-only until the owner confirms real per-unit decoration costs for the sublimation-wrap
+  process; not a bug, not further actionable without that input.
 - **Confirmed deliberate, correct, not a bug**: `engraved-personalized` drinkware exclusion, all
   `engraving-*` slugged products (no Studio UI built for laser engraving at all — this is exactly
   Phase 12's Engraving Studio ask), and the 25 `ENGRAVING_CATALOGUE_DRAFT` products' `"draft"`
@@ -348,6 +370,10 @@ commit, the rest not yet implemented.** Full fork report preserved in conversati
 - The 2 Group D starter-pack mug products need the owner to confirm whether they should become an
   individually-sellable randomized assortment, or stay a non-divisible curated pack (currently
   defaulting to the latter, the safer choice, via `bundleSoldAsWholeBundleOnly`).
+- **New**: if the owner wants instant (non-quote) checkout pricing for sublimation drinkware
+  customization, they need to confirm real per-unit decoration costs for the actual wrap-transfer
+  process — `MUG_CHART`'s $ figures in `src/lib/studio/pricing.ts` are an unconfirmed placeholder
+  formula, not approved production costs, so drinkware correctly stays quote-only until then.
 - **New**: Wall Arts has no real cover photo (`/images/products/wall-arts.jpg` doesn't exist) and
   "Custom Canvas Prints" has no real product photography — both need the owner to supply real
   images before this category looks finished; also flag in the Phase 14 missing-image spreadsheet.
@@ -356,9 +382,9 @@ commit, the rest not yet implemented.** Full fork report preserved in conversati
   "Procurement Concerns" tab, not yet built.
 
 ## Next action
-1. Phases 3-5 (Canvas Studio configurator page, Konva editing extension, room/wrap
+1. Phase 10 is now fully closed — both open items investigated and resolved (see above), no
+   further action possible without owner input on real sublimation decoration costs.
+2. Phases 3-5 (Canvas Studio configurator page, Konva editing extension, room/wrap
    visualization) — the largest remaining body of work, expect it to need its own dedicated pass.
-2. Phase 10 remainder: wire `calculateMugDecorationPrice()` into `drinkwareConfigFor`; decide on
-   the dead `bundleDesignableAsMugWrap` flag.
 3. Phases 11-17 (three Studio modes, Engraving Studio, image coverage spreadsheet, 20 Playwright
    journeys, visual QA, final validation/Preview + 35-question report) — none started.
