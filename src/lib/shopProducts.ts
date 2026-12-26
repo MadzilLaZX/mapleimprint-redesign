@@ -2,7 +2,7 @@ import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { slugify } from "@/lib/slugify";
 import { getProductsBySubcategory } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
-import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
+import { priceUnitLabel, retailProductName } from "@/lib/houseProducts/pricing/bundles";
 import { resolveSubcategoryImage } from "@/lib/subcategoryImage";
 import { catalogueDisplayPrice, resolveProductPriceStatus, type ProductPriceStatus } from "@/lib/studio/pricing";
 
@@ -73,7 +73,7 @@ export const SHOP_PRODUCTS: ShopProduct[] = PRODUCT_CATEGORIES.flatMap((cat) =>
         const hero = defaultColour ? heroImageFor(p, defaultColour) : (p.images[0] ?? null);
         return {
           id: `${cat.slug}-${subSlug}-${p.slug}`,
-          name: p.name,
+          name: retailProductName(p),
           categorySlug: cat.slug,
           categoryName: cat.name,
           subcategorySlug: subSlug,

@@ -12,7 +12,7 @@ import { CompactProductCard } from "@/components/shop/CompactProductCard";
 import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { getProductsBySubcategory, subcategorySlugify } from "@/lib/products";
 import { defaultColourFor, heroImageFor } from "@/lib/productVariant";
-import { priceUnitLabel } from "@/lib/houseProducts/pricing/bundles";
+import { priceUnitLabel, retailProductName } from "@/lib/houseProducts/pricing/bundles";
 import { isKnownUnreliableImageHost, partitionByPriceStatus, pickCheapestRepresentative, sortByImageReliability } from "@/lib/shopQuery";
 import { catalogueDisplayPrice, resolveProductPriceStatus } from "@/lib/studio/pricing";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
@@ -189,7 +189,7 @@ export default async function SubcategoryPage({
                     href={productHref}
                     id={product.slug}
                     eyebrow={product.brandName}
-                    name={product.name}
+                    name={retailProductName(product)}
                     startingPrice={displayPrice}
                     priceUnit={priceUnitLabel(product)}
                     priceStatus={resolveProductPriceStatus(product)}
@@ -217,7 +217,7 @@ export default async function SubcategoryPage({
                     <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
                       <ProductImage
                         src={cover?.url ?? null}
-                        alt={product.name}
+                        alt={retailProductName(product)}
                         sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
                         priority={i < 4}
                         className="object-cover transition-transform duration-700 ease-[var(--ease-premium)] group-hover:scale-105"
@@ -228,7 +228,7 @@ export default async function SubcategoryPage({
                         {product.brandName}
                       </p>
                       <h3 className="mt-1 line-clamp-2 h-[2.5rem] font-display text-sm font-semibold leading-snug text-ink-900">
-                        {product.name}
+                        {retailProductName(product)}
                       </h3>
                       <div className="mt-auto pt-2">
                         {displayPrice !== null && (

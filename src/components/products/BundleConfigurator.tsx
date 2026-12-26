@@ -353,7 +353,12 @@ export function BundleConfigurator({
               "Add to cart — blank"
             )}
           </button>
-          <p className="mt-2 text-center text-xs text-muted">Undecorated packs, no printing.</p>
+          {/* Round 4B Phase 1: this copy is wrong once a product has been converted to
+              individual-retail pricing (isUnit) -- a customer buying 1 item never sees a "pack"
+              at all. Only the genuine multi-item-per-bundle case still says "packs". */}
+          <p className="mt-2 text-center text-xs text-muted">
+            {isUnit ? "Blank item, no printing." : "Undecorated packs, no printing."}
+          </p>
 
           <button
             type="button"

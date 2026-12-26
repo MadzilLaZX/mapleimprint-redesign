@@ -7,6 +7,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { FinalCTA } from "@/components/home/FinalCTA";
 import { PRODUCT_CATEGORIES } from "@/lib/constants";
 import { PRODUCTS, getProduct, subcategorySlugify } from "@/lib/products";
+import { retailProductName } from "@/lib/houseProducts/pricing/bundles";
 import { ProductDetail } from "@/components/products/ProductDetail";
 import { calculateCustomizePrice } from "@/lib/studio/pricing";
 import { buildProductJsonLd } from "@/lib/productJsonLd";
@@ -33,10 +34,13 @@ export async function generateMetadata({
   const { category, subcategory, product } = await params;
   const p = getProduct(category, subcategory, product);
   if (!p || p.status === "draft") return {};
-  const title = `${p.name} — ${p.brandName}`;
+  // Round 4B Phase 1: strip any wholesale-packaging suffix ("Case of 36") from the customer-facing
+  // name wherever it's shown, including metadata/OG -- see retailProductName()'s own header.
+  const name = retailProductName(p);
+  const title = `${name} — ${p.brandName}`;
   const description = p.description
     ? p.description.replace(/\s+/g, " ").trim().slice(0, 155)
-    : `${p.name} from Maple Imprint, custom decorated.`;
+    : `${name} from Maple Imprint, custom decorated.`;
   const canonicalPath = `/products/${p.categorySlug}/${p.subcategorySlug}/${p.slug}`;
   const primaryImage = p.images[0]?.url;
   return {
@@ -49,7 +53,7 @@ export async function generateMetadata({
       url: canonicalPath,
       // Falls back to the site-wide default OG image (layout.tsx) when this product has none --
       // never fabricates a photo, same rule as the catalogue image audit this round.
-      ...(primaryImage ? { images: [{ url: primaryImage, alt: p.name }] } : {}),
+      ...(primaryImage ? { images: [{ url: primaryImage, alt: name }] } : {}),
     },
   };
 }
@@ -67,16 +71,22 @@ export default async function ProductDetailPage({
   // priceCartItem.ts uses the same lookup and has no reason to special-case drafts there).
   if (!p || p.status === "draft") notFound();
 
+  // Round 4B Phase 1: the retail display name (strips any wholesale "Case of 36"/"Pack of 5"
+  // suffix) feeds every customer-facing surface below, including ProductDetail -> the
+  // configurator tree, so a cart line/quote summary/Studio project name built from this page can
+  // never reintroduce the wholesale wording retailProductName() already stripped at the title.
+  // `p` itself is kept unchanged for anything that needs real catalogue identity (pricing, slugs).
+  const displayP = { ...p, name: retailProductName(p) };
   const cat = PRODUCT_CATEGORIES.find((c) => c.slug === p.categorySlug);
   const categoryName = cat?.name ?? p.categorySlug;
   const subcategoryName = cat?.subcategories.find((s) => subcategorySlugify(s) === p.subcategorySlug) ?? p.subcategorySlug;
   const canonicalPath = `/products/${p.categorySlug}/${p.subcategorySlug}/${p.slug}`;
-  const productJsonLd = buildProductJsonLd(p, canonicalPath);
+  const productJsonLd = buildProductJsonLd(displayP, canonicalPath);
   const breadcrumbs = [
     { name: "Products", href: "/products" },
     { name: categoryName, href: `/products/${p.categorySlug}` },
     { name: subcategoryName, href: `/products/${p.categorySlug}/${p.subcategorySlug}` },
-    { name: p.name },
+    { name: displayP.name },
   ];
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(breadcrumbs, SITE_URL);
 
@@ -86,7 +96,7 @@ export default async function ProductDetailPage({
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
       <PageHeader
         eyebrow={`${p.brandName} · ${p.subcategorySlug.replace(/-/g, " ")}`}
-        title={p.name}
+        title={displayP.name}
         breadcrumbs={breadcrumbs}
       />
 
@@ -96,7 +106,7 @@ export default async function ProductDetailPage({
           real options) can be taller than the viewport, which left it stuck at opacity:0 until
           the customer scrolled. */}
       <Section tone="canvas">
-        <ProductDetail product={p} categoryName={categoryName} />
+        <ProductDetail product={displayP} categoryName={categoryName} />
       </Section>
 
       {/* Price-listed print products show their own tier table in PriceListConfigurator. */}

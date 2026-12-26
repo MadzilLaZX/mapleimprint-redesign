@@ -70,8 +70,58 @@ export function bundleUnitLabel(entry: Pick<SupplierBundlePricing, "sellUnit" | 
   return `${entry.sellUnit} of ${entry.itemsPerBundle}`;
 }
 
-/** Label for a product's "From" price on shop/listing tiles — "unit" for every non-bundle product. */
+/** The entry a listing/title surface should treat as "the" bundle entry when no specific option has
+ *  been chosen yet — the same default (first option value, or the universal entry) `catalogueDisplayPrice()`
+ *  already uses, so a card's price and its unit label/title always describe the same entry. */
+function defaultBundleEntryFor(product: CatalogueProduct): SupplierBundlePricing | null {
+  const option = bundleOption(product)?.values[0] ?? null;
+  return bundleEntryFor(product, option);
+}
+
+/** Label for a product's "From" price on shop/listing tiles.
+ *
+ * BUG found and fixed (Round 4B Phase 1, owner-verified on the live Preview): this previously read
+ * the RAW, un-converted bundlePricing entry directly, so a product whose price had already been
+ * converted to individual-retail pricing (e.g. "$2.19") still showed its old wholesale unit label
+ * ("case of 36") right next to that per-item price — a misleading "$2.19 / case of 36". Fixed by
+ * reading the SAME retail-converted entry retailBundleEntryFor() already prices the product page
+ * and checkout from (via defaultBundleEntryFor's default-option convention), so the price and the
+ * label describing it can never disagree again. Still returns the genuine wholesale label for a
+ * product explicitly opted out via `bundleSoldAsWholeBundleOnly` (a real non-divisible pack). */
 export function priceUnitLabel(product: CatalogueProduct): string {
-  const first = product.bundlePricing?.[0];
-  return first ? bundleUnitLabel(first) : "unit";
+  const raw = defaultBundleEntryFor(product);
+  if (!raw) return "unit";
+  const entry = product.bundleSoldAsWholeBundleOnly ? raw : convertBundleEntryToIndividualUnits(raw);
+  return bundleUnitLabel(entry);
+}
+
+/** The exact trailing wholesale-packaging suffix catalogue `name` fields bake in (e.g.
+ *  " — Case of 36", " — Pack of 5") for a given raw bundle entry — constructed from that entry's
+ *  own real sellUnit/itemsPerBundle, never a loose pattern, so it only ever matches a suffix that
+ *  genuinely corresponds to this product's real wholesale packaging data. */
+function wholesaleNameSuffix(entry: Pick<SupplierBundlePricing, "sellUnit" | "itemsPerBundle">): string | null {
+  if (entry.sellUnit === "unit") return null;
+  const word = entry.sellUnit.charAt(0).toUpperCase() + entry.sellUnit.slice(1);
+  return ` — ${word} of ${entry.itemsPerBundle}`;
+}
+
+/** The customer-facing retail product name — strips a trailing wholesale-packaging suffix
+ *  ("— Case of 36", "— Pack of 5") from `product.name` whenever this product has genuinely been
+ *  converted to individual-retail pricing (i.e. the same condition `retailBundleEntryFor()` uses),
+ *  so a title never advertises "Case of 36" next to an already-individual price.
+ *
+ * Deliberately NOT a blind regex over arbitrary text: the suffix removed is constructed from this
+ * exact product's own real bundlePricing entry (sellUnit + itemsPerBundle), and only an EXACT
+ * trailing match is stripped — a product's own catalogue data is the only source of truth for what
+ * counts as "its" wholesale suffix. A product that opts out via `bundleSoldAsWholeBundleOnly` (a
+ * genuine non-divisible set/kit, where "1 unit" wouldn't mean anything specific) keeps its real
+ * packaging wording untouched, exactly as the directive requires. Products with no bundlePricing
+ * at all (the overwhelming majority of the catalogue) pass through completely unchanged. */
+export function retailProductName(product: CatalogueProduct): string {
+  if (product.bundleSoldAsWholeBundleOnly) return product.name;
+  const raw = defaultBundleEntryFor(product);
+  if (!raw) return product.name;
+  const suffix = wholesaleNameSuffix(raw);
+  if (!suffix || !product.name.endsWith(suffix)) return product.name;
+  return product.name.slice(0, -suffix.length);
 }
