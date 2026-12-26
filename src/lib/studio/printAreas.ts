@@ -82,6 +82,12 @@ export const PRINT_AREAS: Record<DesignSideType, { widthIn: number; heightIn: nu
   // printAreaPixelBox's override param (see printAreaOverrideFor below). This entry exists only so
   // the Record stays total and the /api/studio route has a sane fallback if a caller omits it.
   "canvas-face": { widthIn: 16, heightIn: 20, safeMarginIn: 0.5, confirmed: false },
+  // Placeholder only, same reasoning as "canvas-face" above -- an engraving zone's real widthIn/
+  // heightIn always comes from its own DesignSide row, set at creation from the specific product's
+  // own (still-provisional) engravingTemplateMeta.zoneInstructions, passed as printAreaPixelBox's
+  // override param. 2x1in here is a representative small-item placeholder, never the real
+  // production dimension for any specific product.
+  "engraving-face": { widthIn: 2, heightIn: 1, safeMarginIn: 0.1, confirmed: false },
 };
 
 export interface PlacementGeometry {
@@ -167,6 +173,10 @@ export const PLACEMENT_GEOMETRY: Record<DesignSideType, PlacementGeometry> = {
   // override is supplied, which it always is for "canvas-face" — see printAreaOverrideFor below).
   // Kept only so this Record stays total.
   "canvas-face": { xFrac: 0.075, yFrac: 0.075, widthFrac: 0.85, heightFrac: 0.85, rotationDeg: 0 },
+  // Placeholder, same reasoning as "canvas-face" immediately above -- real geometry always comes
+  // from bannerPlacementGeometry() via an override once "engraving-face" is added to
+  // VARIABLE_SIZE_LOCATIONS below.
+  "engraving-face": { xFrac: 0.075, yFrac: 0.075, widthFrac: 0.85, heightFrac: 0.85, rotationDeg: 0 },
 };
 
 // A banner's real aspect ratio varies per order (2.5'x4' ~0.63 vs 8'x30' ~0.27 — over a 2x spread),
@@ -216,7 +226,8 @@ export type BackgroundKind =
   | "mug-wrap-flat"
   | "banner-flat"
   | "sticker-face-flat"
-  | "canvas-flat";
+  | "canvas-flat"
+  | "engraving-flat";
 
 /** What kind of background a location's viewType calls for — this is what let Section 20's
  *  viewType enum replace the old hardcoded "is this front or back" special-casing. A schematic
@@ -262,6 +273,8 @@ export function backgroundKindFor(viewType: LocationViewType): BackgroundKind {
       return "sticker-face-flat";
     case "CANVAS_FLAT":
       return "canvas-flat";
+    case "ENGRAVING_FLAT":
+      return "engraving-flat";
     default:
       return "front-photo";
   }
@@ -283,7 +296,7 @@ export function printAreaPixelBox(
 // rather than being a fixed PRINT_AREAS/PLACEMENT_GEOMETRY constant. Both share the same generic
 // "fit centered at the real aspect ratio" geometry (bannerPlacementGeometry, despite its name —
 // it has no banner-specific content, just width/height in) — see printAreaOverrideFor below.
-const VARIABLE_SIZE_LOCATIONS: DesignSideType[] = ["banner-face", "canvas-face"];
+const VARIABLE_SIZE_LOCATIONS: DesignSideType[] = ["banner-face", "canvas-face", "engraving-face"];
 
 /** Resolves a project's real per-side dimensions for a DesignSideType that varies per order — see
  *  VARIABLE_SIZE_LOCATIONS above — or undefined for every other location (which should keep using
@@ -466,6 +479,8 @@ export function backgroundUrlFor(
       return stickerIllustrationSvg();
     case "canvas-flat":
       return printPieceSchematicSvg("Canvas Print");
+    case "engraving-flat":
+      return printPieceSchematicSvg("Engraving");
   }
   const key: DesignSideType = kind === "back-photo" ? "back" : "front";
   return mockupImages[key] ?? (usesPlacementPreview ? GENERIC_PLACEMENT_MOCKUP : null);

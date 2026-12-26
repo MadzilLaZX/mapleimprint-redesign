@@ -40,6 +40,27 @@ function humanizeKey(key: string): string {
  *  an ordered list of form fields. Unknown token shapes are skipped rather than guessed at --
  *  every real spec string in the catalogue today matches `key` or `key:number`, confirmed by
  *  testing this function against all 27 distinct strings actually present there. */
+/** A single filled-in answer to one EngravingField, exactly as EngravingConfigurator.tsx collects
+ *  it and stashes it in sessionStorage for StudioClient to pick up once the project it created
+ *  loads. `value` is the raw text the customer typed for every kind except "logo-upload", where
+ *  it's a data: URI (same convention Studio's own clipart library already uses for inline image
+ *  objects -- see signDesignProjectUrls.ts's own comment on that). */
+export interface EngravingAnswer {
+  key: string;
+  label: string;
+  kind: EngravingFieldKind;
+  value: string;
+}
+
+/** sessionStorage handoff key for one specific just-created DesignProject's engraving answers --
+ *  mirrors CartProvider.tsx's QUOTE_PREFILL_KEY/QUOTE_CART_LINES_KEY pattern (write once right
+ *  before navigating, read once and removeItem on the other side), just scoped per-project since,
+ *  unlike the quote handoff, more than one engraving design could plausibly be in flight in the
+ *  same tab (e.g. two browser tabs each starting a different personalized gift). */
+export function engravingAnswersSessionKey(projectId: string): string {
+  return `mi-engraving-answers-${projectId}`;
+}
+
 export function parseCustomerInputs(spec: string): EngravingField[] {
   return spec
     .split(";")

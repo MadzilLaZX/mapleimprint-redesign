@@ -29,13 +29,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const { data: project, error: projectError } = await supabase
     .from("DesignProject")
-    .select("categorySlug, subcategorySlug, mockupImages")
+    .select("categorySlug, subcategorySlug, productSlug, mockupImages")
     .eq("id", id)
     .maybeSingle();
   if (projectError || !project) return NextResponse.json({ error: "Design not found." }, { status: 404 });
 
   const hasBackPhoto = Boolean((project.mockupImages as Record<string, string> | null)?.back);
-  const profile = decorationProfileFor(project.categorySlug, project.subcategorySlug, hasBackPhoto);
+  const profile = decorationProfileFor(project.categorySlug, project.subcategorySlug, hasBackPhoto, project.productSlug);
   const location = profile.locations.find((l) => l.id === body.sideType);
   if (!location || location.status === "UNAVAILABLE") {
     return NextResponse.json({ error: "That location isn't available for this product." }, { status: 400 });

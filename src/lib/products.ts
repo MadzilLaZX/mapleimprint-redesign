@@ -183,9 +183,10 @@ export interface CatalogueProduct {
   /** Optional design-template metadata, set only on src/lib/houseProducts/engravingCatalogDraft.ts
    *  entries, carried over from the xTool M1 Developer Catalog's "Design templates" sheet for
    *  whenever the personalization-input UI that sheet describes (character-limited customer text
-   *  fields, layout/zone rules, text/stroke minimums) actually gets built. No component reads
-   *  this field today — it is not wired into ProductCustomizer or any other UI, deliberately out
-   *  of scope for this pass. Contains no supplier/cost data (that lives only in
+   *  fields, layout/zone rules, text/stroke minimums) actually gets built. Round 4 Phase 12: now
+   *  read by EngravingConfigurator.tsx (via engravingPersonalization.ts's parseCustomerInputs) —
+   *  still has zero live effect on any customer today, since every product carrying this field is
+   *  status: "draft". Contains no supplier/cost data (that lives only in
    *  engravingInternalOnly.ts, never imported by any customer-facing file — see that file's own
    *  header for how this was verified). */
   engravingTemplateMeta?: {

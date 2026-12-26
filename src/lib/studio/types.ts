@@ -50,7 +50,13 @@ export type DesignSideType =
   // customer picks the canvas dimensions on the product page before Studio opens), so its
   // PRINT_AREAS/PLACEMENT_GEOMETRY entry is a placeholder only; real dimensions live on this
   // side's own DesignSide row, same override mechanism banner-face already established.
-  | "canvas-face";
+  | "canvas-face"
+  // Personalized engraving (Round 4 Phase 12, architecture-only -- see productDecorationProfile.ts's
+  // ENGRAVING_SLUGS comment: every engraving product is status: "draft", unreachable by any
+  // customer today). One flat single-side layout per product, same "real size varies, no fixed
+  // PRINT_AREAS/PLACEMENT_GEOMETRY entry" pattern as canvas-face/banner-face -- except engraving's
+  // "size" is the product's own confirmed-later physical engraving zone, not a customer choice.
+  | "engraving-face";
 
 export type DesignObjectType = "image" | "text" | "shape" | "qr";
 // Native, Maple-owned shape primitives (STUDIO V4 brief, "do not depend on external libraries for

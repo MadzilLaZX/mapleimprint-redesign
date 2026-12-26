@@ -16,10 +16,21 @@
 // that hasn't been verified — see printAreas.ts's PLACEMENT_PREVIEW_GEOMETRY comment.
 
 import type { DesignSideType } from "./types";
+import { ENGRAVING_CATALOGUE_DRAFT } from "@/lib/houseProducts/engravingCatalogDraft";
 
 export type SupportStatus = "STANDARD" | "REVIEW_REQUIRED" | "UNAVAILABLE";
 
-export type ProductFamily = "tee" | "hoodie" | "jacket" | "joggers" | "headwear" | "accessory" | "business-card" | "postcard" | "flyer" | "poster" | "mug" | "banner" | "sticker" | "canvas";
+export type ProductFamily = "tee" | "hoodie" | "jacket" | "joggers" | "headwear" | "accessory" | "business-card" | "postcard" | "flyer" | "poster" | "mug" | "banner" | "sticker" | "canvas" | "engraving";
+
+// The 28 draft personalized-engraving product slugs (engravingCatalogDraft.ts) -- needed because
+// categorySlug "personalized-engraving" is NOT exclusive to them: jotoGiftsCatalog.ts's real,
+// LIVE sublimation gift products (coasters, kitchen towels, etc.) share the exact same
+// categorySlug/subcategorySlug space (e.g. both use "kitchen-gifts"/"business-gifts"), so
+// familyFor() can't tell these two product sets apart by category/subcategory alone -- the same
+// "can't be told apart by that alone" problem preview3d.ts's accessoryKindFor() already solved by
+// keying on productSlug instead. A blanket categorySlug-based "engraving" mapping would have
+// silently hijacked the live Joto products' (correct, working) "accessory" Studio routing.
+const ENGRAVING_SLUGS = new Set(ENGRAVING_CATALOGUE_DRAFT.map((p) => p.slug));
 
 // Section 20: how a location's editing view is constructed, independent of its SupportStatus.
 // Status answers "can the customer design this, and is it confirmed for production"; viewType
@@ -50,7 +61,8 @@ export type LocationViewType =
   | "MUG_WRAP_FLAT"
   | "BANNER_FLAT"
   | "STICKER_FLAT"
-  | "CANVAS_FLAT";
+  | "CANVAS_FLAT"
+  | "ENGRAVING_FLAT";
 
 export interface DecorationLocation {
   id: DesignSideType;
@@ -74,7 +86,10 @@ export interface ProductDecorationProfile {
  *  (src/lib/generated/products.json). Anything not explicitly a hoodie/jogger/headwear/accessory
  *  falls back to "tee" — a torso garment with a conventional front/back/chest layout, which is
  *  true for every remaining subcategory (polos, button-ups, sweaters, workwear shirts, etc). */
-export function familyFor(categorySlug: string, subcategorySlug: string): ProductFamily {
+export function familyFor(categorySlug: string, subcategorySlug: string, productSlug?: string): ProductFamily {
+  // Checked first, before any categorySlug/subcategorySlug branch below -- see ENGRAVING_SLUGS'
+  // own comment for why these 28 slugs can't be recognized by category/subcategory alone.
+  if (productSlug && ENGRAVING_SLUGS.has(productSlug)) return "engraving";
   if (subcategorySlug === "hoodies-sweatshirts") return "hoodie";
   // Previously shared the "hoodie" family, which incorrectly offered "Hood" and "Pocket" decoration
   // locations on jackets -- most jackets have neither a hood nor a kangaroo pocket (that's a
@@ -287,6 +302,16 @@ const CANVAS_LOCATIONS: DecorationLocation[] = [
   { id: "canvas-face", label: "Photo", group: "core", status: "REVIEW_REQUIRED", viewType: "CANVAS_FLAT", usesPlacementPreview: true, requiresManualReview: true, productionNotes: "Size, depth and frame confirmed against the customer's order before production." },
 ];
 
+// Round 4 Phase 12 (architecture-only -- see familyFor()'s own comment: unreachable today, every
+// engraving product is status: "draft"). Generic, honest productionNotes here deliberately: the
+// REAL per-product zone/stroke specifics (e.g. "provisional 30 x 15 mm artwork") live on each
+// product's own engravingTemplateMeta and are shown by EngravingConfigurator.tsx directly --
+// folding 28 different real specs into one shared family-level string would average away real,
+// product-specific data.
+const ENGRAVING_LOCATIONS: DecorationLocation[] = [
+  { id: "engraving-face", label: "Engraving", group: "core", status: "REVIEW_REQUIRED", viewType: "ENGRAVING_FLAT", usesPlacementPreview: true, requiresManualReview: true, productionNotes: "Exact engraving zone and text legibility confirmed per product before production." },
+];
+
 const PROFILES: Record<ProductFamily, DecorationLocation[]> = {
   tee: TEE_LOCATIONS,
   hoodie: HOODIE_LOCATIONS,
@@ -302,6 +327,7 @@ const PROFILES: Record<ProductFamily, DecorationLocation[]> = {
   banner: BANNER_LOCATIONS,
   sticker: STICKER_LOCATIONS,
   canvas: CANVAS_LOCATIONS,
+  engraving: ENGRAVING_LOCATIONS,
 };
 
 /** hasBackPhoto lets a specific product drop "back" from STANDARD even where the family default
@@ -309,8 +335,13 @@ const PROFILES: Record<ProductFamily, DecorationLocation[]> = {
  *  only have a front photo). A dropped STANDARD "back" does not reappear as REVIEW_REQUIRED — if
  *  there's genuinely no back photo at all, offering a preview of it would still be a placement
  *  nobody can see mocked up. */
-export function decorationProfileFor(categorySlug: string, subcategorySlug: string, hasBackPhoto: boolean): ProductDecorationProfile {
-  const family = familyFor(categorySlug, subcategorySlug);
+export function decorationProfileFor(
+  categorySlug: string,
+  subcategorySlug: string,
+  hasBackPhoto: boolean,
+  productSlug?: string,
+): ProductDecorationProfile {
+  const family = familyFor(categorySlug, subcategorySlug, productSlug);
   const base = PROFILES[family];
   const locations = hasBackPhoto
     ? base
@@ -318,8 +349,8 @@ export function decorationProfileFor(categorySlug: string, subcategorySlug: stri
   return { family, locations };
 }
 
-export function standardLocationsFor(categorySlug: string, subcategorySlug: string, hasBackPhoto: boolean): DesignSideType[] {
-  return decorationProfileFor(categorySlug, subcategorySlug, hasBackPhoto)
+export function standardLocationsFor(categorySlug: string, subcategorySlug: string, hasBackPhoto: boolean, productSlug?: string): DesignSideType[] {
+  return decorationProfileFor(categorySlug, subcategorySlug, hasBackPhoto, productSlug)
     .locations.filter((l) => l.status === "STANDARD")
     .map((l) => l.id);
 }

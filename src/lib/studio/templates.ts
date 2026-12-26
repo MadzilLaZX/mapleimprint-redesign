@@ -5452,6 +5452,9 @@ const RECOMMENDED_CATEGORY_ORDER: Record<ProductFamily, TemplateCategory[]> = {
   // seeded templates target "canvas-face" yet, same "architecture ready, no live templates for
   // this family yet" gap as banner/sticker had before their own template sets were authored.
   canvas: ["art", "minimal"],
+  // Engraving is a text-driven personalization form (EngravingConfigurator.tsx), not a freeform
+  // Designs-panel flow -- no seeded templates target "engraving-face" either, same gap as canvas.
+  engraving: ["minimal", "family"],
 };
 
 /** Templates store a Maple asset id in `content` on image seeds (module-load time has no async
