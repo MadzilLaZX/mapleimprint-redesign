@@ -174,19 +174,33 @@ case-based inventory units anywhere. Also need the full quantity-tier boundary t
 Group A products (mug, tumbler) so far, as part of Phase 7's own test file.
 
 ### Phase 9 — site-wide retail pricing rollout + before/after report
-**Status: partially done.** The pricing itself now resolves correctly everywhere that calls
+**Status: mostly done.** Pricing resolves correctly everywhere that calls
 `retailBundleEntryFor`/`bundleUnitPrice`/`bundleCartTiers` (product page, cart, checkout
-recompute) since they all share the one conversion. Wholesale-language removal and the "Quantity"
-relabel done in `BundleConfigurator.tsx`. **Still outstanding**: the mandatory
-`docs/reports/retail-pricing-changes.xlsx`/`.csv` deliverable (needs the Phase 6 fork's full
-36-product table, not yet assembled into a workbook); checking product listing/search/SEO
-metadata/structured-data surfaces beyond the PDP+cart+checkout (homepage featured products,
-category pages, `catalogueDisplayPrice()` consumers) for any place still showing a stale
-case-price `startingPrice` instead of the new individual rate — `startingPrice` itself was NOT
-changed on any product (by design, since it's the real supplier case/pack price used for
-`bundleCartTiers(entry)[0].pricePerUnit` — wait, that now resolves through the converted entry
-too, so it should already be correct; needs a direct visual check on an actual rendered product
-listing page before calling this fully done).
+recompute). Wholesale-language removal (62 "Sold by the case/pack of N" descriptions →
+"Sold individually") and the "Quantity" relabel both done and verified live against a real dev
+server (commits `e8b57c1`, `de32508`) — confirmed on the mug/tumbler/tote-bag product pages.
+**Mandatory spreadsheet deliverable done**:
+`E:\mapleimprint-redesign\docs\reports\retail-pricing-changes.xlsx` +
+`E:\mapleimprint-redesign\docs\reports\retail-pricing-changes.csv` — built from a direct Node
+dump of `HOUSE_PRODUCTS` (every real `bundlePricing` entry, zero hand-transcription risk), not a
+copy of the fork's prose summary. 68 total entries: 65 converted (Group A), 1 already-individual
+pre-Round-4, 2 Group D exceptions. 8 tabs: Executive Summary, Converted Products (with a native
+Excel `=CEILING(price/qty-0.09,0.1)+0.09` formula column that independently re-derives the same
+rounding rule — verified by hand to match the Python-computed value on all 65 rows), Genuine
+Retail Sets / Production Minimums / Pricing Exceptions (all correctly empty, with an explanatory
+note each), Procurement Concerns (documents the Phase 8 gap honestly), Tier Changes (the 37
+multi-tier products' before/after ladders side by side), and "Needing Clarification" (Excel's
+31-char sheet-name limit forced a shortened tab name — the full "Products Requiring
+Clarification" name is written as the tab's own title cell). **Disclosed limitation**: this
+Windows sandbox's LibreOffice recalc tool failed (`socket.AF_UNIX` doesn't exist on Windows), so
+the formula column has no cached value until a real spreadsheet app opens and recalculates it —
+verified the formula's correctness independently in Python instead (0 mismatches across all 65
+rows) rather than claiming a clean recalc that didn't actually run.
+**Still outstanding**: a direct visual check of a listing/search/homepage-featured page (not just
+a single PDP) for any surface still showing a stale price; product `name` fields (e.g. "— Case of
+36") were deliberately left unchanged (only `description` text was cleaned up) to avoid a riskier,
+broader rename touching SEO titles/breadcrumbs/cart line names/search — flagged as a disclosed
+scope boundary, not an oversight.
 
 ### Phase 10 — universal customization audit
 **Status: audit done (research only); 2 of its findable fixes already applied in Phase 7's
