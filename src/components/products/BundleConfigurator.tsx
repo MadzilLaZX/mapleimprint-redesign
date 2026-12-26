@@ -28,17 +28,34 @@ import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel
 /** Sublimation-printed gifts (coasters, kitchen towels, plaques, tote bags, photo panels,
  *  keychains, etc.) are a real decoration process this site can offer today, using the same
  *  generic "accessory" front location every other photo-less gift/promo product already uses
- *  (see productDecorationProfile.ts). Laser-engraving items are a different decoration process
- *  with no template built for it — explicitly excluded here, the same precedent
- *  drinkwareCustomization.ts already set for engraved-personalized drinkware. The
- *  "sublimation-" slug prefix is real, existing catalogue data confirmed across every genuine
- *  sublimation product in jotoGiftsCatalog.ts/jotoImportedCatalog.ts, regardless of which
- *  category they're filed under — a Round 4 catalogue audit found several (the sublimation
- *  canvas tote bag, photo panels, a bookmark, two keychains) incorrectly excluded here just
- *  because they're filed under "gifts-promo" rather than "personalized-engraving", despite
- *  having an identical decoration process/pricing shape to the ones that already worked. */
+ *  (see productDecorationProfile.ts). The "sublimation-" slug prefix is real, existing catalogue
+ *  data confirmed across every genuine sublimation product in jotoGiftsCatalog.ts/
+ *  jotoImportedCatalog.ts, regardless of which category they're filed under — a Round 4
+ *  catalogue audit found several (the sublimation canvas tote bag, photo panels, a bookmark, two
+ *  keychains) incorrectly excluded here just because they're filed under "gifts-promo" rather
+ *  than "personalized-engraving", despite having an identical decoration process/pricing shape
+ *  to the ones that already worked. */
 function isSublimationGift(product: CatalogueProduct): boolean {
   return product.slug.startsWith("sublimation-");
+}
+
+/** Round 4B Phase 6: laser-engraved gifts (coasters, cutting boards, passport holders, slate
+ *  ornaments, notebooks, flasks, etc. — 18 real, LIVE, orderable products across
+ *  jotoGiftsCatalog.ts/jotoDrinkwareCatalogDraft.ts, each one's own catalogue description already
+ *  disclosing it "engraves to a contrasting colour"/equivalent) used to be the ONE decoration
+ *  process explicitly excluded from `designable` below, with no way to even START a design.
+ *  Owner clarification (Round 4B): design-creation permission is separate from mockup
+ *  availability, physical sample approval, instant pricing and production approval — a customer
+ *  should be able to personalize their engraving and submit it for a staff-reviewed quote even
+ *  though no engraving-specific mockup/template exists yet. This reuses the exact same generic
+ *  "accessory" front/back Blank Studio locations sublimation gifts already get (no engraving
+ *  geometry invented) and the exact same always-quote flow (never instant paid checkout of a
+ *  customized item) drinkware/sublimation gifts already use below — it only turns the entry point
+ *  on. The unrelated 28-product engravingCatalogDraft.ts line (status: "draft", a different flat-
+ *  rate pricing model, EngravingConfigurator) is untouched by this. "engraving-" is a real,
+ *  existing slug prefix confirmed across every one of these 18 products. */
+function isLaserEngravingGift(product: CatalogueProduct): boolean {
+  return product.slug.startsWith("engraving-");
 }
 
 const MONEY = new Intl.NumberFormat("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -72,10 +89,12 @@ export function BundleConfigurator({
   const [studioError, setStudioError] = useState<string | null>(null);
   // Drinkware bundle products (Joto) are customizable — they get "Customize" + "Request Custom
   // Quote" alongside the blank "Add to cart". Non-drinkware bundles keep the existing two actions,
-  // except sublimation gifts (see isSublimationGift above), which get the same three actions using
-  // the generic "accessory" family's front location instead of drinkware's mug-wrap.
+  // except sublimation gifts and laser-engraving gifts (see isSublimationGift/
+  // isLaserEngravingGift above), which get the same three actions using the generic "accessory"
+  // family's front location instead of drinkware's mug-wrap.
   const drinkwareCfg = drinkwareConfigFor(product);
-  const designable = Boolean(drinkwareCfg) || isSublimationGift(product);
+  const isEngraving = isLaserEngravingGift(product);
+  const designable = Boolean(drinkwareCfg) || isSublimationGift(product) || isEngraving;
   const designLocations = drinkwareCfg?.locations ?? standardLocationsFor(product.categorySlug, product.subcategorySlug, false);
 
   // Show the chosen option's own photos when it has any (colours/finishes); size options have none,
@@ -328,9 +347,19 @@ export function BundleConfigurator({
             disabled={unitPrice === null || startingStudio}
             className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3.5 text-sm font-semibold text-ink-950 transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {startingStudio ? <SpinnerGap className="size-4 animate-spin" weight="bold" /> : "Customize Your Product →"}
+            {startingStudio ? (
+              <SpinnerGap className="size-4 animate-spin" weight="bold" />
+            ) : isEngraving ? (
+              "Start Your Engraving Design →"
+            ) : (
+              "Customize Your Product →"
+            )}
           </button>
-          <p className="mt-2 text-center text-xs text-muted">Add your logo, text or artwork in Maple Studio.</p>
+          <p className="mt-2 text-center text-xs text-muted">
+            {isEngraving
+              ? "Personalize names, text or a logo in Maple Studio — our team confirms placement and sends a proof before engraving."
+              : "Add your logo, text or artwork in Maple Studio."}
+          </p>
           {studioError && (
             <CustomizeFailurePanel
               message={studioError}

@@ -145,8 +145,9 @@ export function familyFor(categorySlug: string, subcategorySlug: string, product
   // any Customize entry point built for them would have silently fallen through to "tee" below and
   // shown a 12x16in t-shirt chest template, the exact misrouting bug class already fixed once for
   // stickers (see the comment above). As physically varied as gifts-promo/packaging, so it reuses
-  // the same generic "accessory" front/back locations — see BundleConfigurator.tsx for which of
-  // these products actually get a Customize button (sublimation items only, not engraving ones).
+  // the same generic "accessory" front/back locations — see BundleConfigurator.tsx's
+  // isSublimationGift/isLaserEngravingGift for which of these products get a Customize/"Start
+  // Your Engraving Design" button (Round 4B Phase 6: both sublimation AND engraving slugs now do).
   if (categorySlug === "personalized-engraving") return "accessory";
   // Wall Arts / Canvas Prints (Round 4) — a real orderable house product (wallArtsCatalog.ts), its
   // own family rather than falling through to "tee" below: a photo-fill canvas print has no
