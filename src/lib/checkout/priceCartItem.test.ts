@@ -519,14 +519,14 @@ test("HOUSE-MADE PRODUCTS end-to-end: a real house product still rejects to quot
   if (!result.ok) assert.match(result.reason, /custom quote/i);
 });
 
-test("BUNDLE PRODUCTS end-to-end: a real supplier-bundle product (drinkware case pricing) is completely unaffected by the new check", async () => {
+test("BUNDLE PRODUCTS end-to-end: a real supplier-bundle product is priced at its individual-retail rate (Round 4), not its old case price, and is otherwise unaffected by the inventory check", async () => {
   const result = await priceCartItem(
     {
       id: "x",
       name: "Sublimation mug",
       categorySlug: "drinkware",
       categoryName: "Drinkware",
-      quantity: 1, // 1 case
+      quantity: 1, // 1 individual mug, not 1 case -- Round 4 converted this product to per-unit retail pricing
       customizationType: "BLANK",
       productSlug: "sublimation-mug-11oz-white-case-36",
       subcategorySlug: "mugs",
@@ -534,7 +534,27 @@ test("BUNDLE PRODUCTS end-to-end: a real supplier-bundle product (drinkware case
     fakeSupabase({}),
   );
   assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.line.lineTotalCents, 7722);
+  // $77.22/case of 36, rounded up to the smallest 9-ending cent: $2.19/mug (see
+  // individualRetailPricing.test.ts for the full worked derivation).
+  if (result.ok) assert.equal(result.line.lineTotalCents, 219);
+});
+
+test("BUNDLE PRODUCTS, two individual units: quantity 2 is two mugs at the per-unit rate, not a second case", async () => {
+  const result = await priceCartItem(
+    {
+      id: "x",
+      name: "Sublimation mug",
+      categorySlug: "drinkware",
+      categoryName: "Drinkware",
+      quantity: 2,
+      customizationType: "BLANK",
+      productSlug: "sublimation-mug-11oz-white-case-36",
+      subcategorySlug: "mugs",
+    },
+    fakeSupabase({}),
+  );
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.line.lineTotalCents, 438); // 2 x $2.19
 });
 
 test("SUPPLIER SERVICE FAILURE: an inventory check that throws fails CLOSED -- the item is rejected, never silently treated as available", async () => {

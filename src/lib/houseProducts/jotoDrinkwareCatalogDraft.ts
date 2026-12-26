@@ -694,6 +694,12 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
       },
     ],
     bundleDesignableAsMugWrap: true,
+    // Round 4 catalogue audit: this is a mixed assortment of 36 DIFFERENT mugs sold as one
+    // curated pack, not 36 interchangeable units — "1 unit" has no defined meaning (which of the
+    // assorted mugs?), so it's excluded from the individual-retail conversion every other
+    // ordinary case/pack product gets. Flagged for the owner to confirm whether this should stay
+    // a non-divisible sample pack or become an individually-sellable (randomized) assortment.
+    bundleSoldAsWholeBundleOnly: true,
   },
   {
     slug: "sublimation-mug-starter-pack-15oz-36",
@@ -723,6 +729,8 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
       },
     ],
     bundleDesignableAsMugWrap: true,
+    // See the matching note on the 11oz starter pack above.
+    bundleSoldAsWholeBundleOnly: true,
   },
 
   // --- Batch 2 (2026-10-21): tumblers, glassware, bottles --------------------------------------

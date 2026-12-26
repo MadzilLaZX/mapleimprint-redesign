@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getProduct, type CatalogueProduct } from "@/lib/products";
 import { blankUnitPrice, calculateCustomizePrice } from "@/lib/studio/pricing";
-import { bundleEntryFor, bundleUnitPrice, isValidBundleOption } from "@/lib/houseProducts/pricing/bundles";
+import { bundleUnitPrice, isValidBundleOption, retailBundleEntryFor } from "@/lib/houseProducts/pricing/bundles";
 import { quoteSticker, type StickerQuoteInput } from "@/lib/houseProducts/pricing/stickers";
 import { quoteLabel, type LabelQuoteInput } from "@/lib/houseProducts/pricing/labels";
 import { quotePoster, type PosterQuoteInput } from "@/lib/houseProducts/pricing/posters";
@@ -340,7 +340,7 @@ export async function priceCartItem(
       if (!isValidBundleOption(product, option)) {
         return { ok: false, cartItemId: item.id, reason: "The option chosen for this item is no longer available." };
       }
-      const entry = bundleEntryFor(product, option);
+      const entry = retailBundleEntryFor(product, option);
       const perBundle = entry ? bundleUnitPrice(entry, item.quantity) : null;
       if (perBundle === null) {
         return { ok: false, cartItemId: item.id, reason: "This quantity isn't available for this item." };

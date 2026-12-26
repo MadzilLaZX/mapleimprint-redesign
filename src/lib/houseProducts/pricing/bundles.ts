@@ -6,6 +6,7 @@
 // (via CartItem.priceTiers built by bundleCartTiers) and priceCartItem (the server-side
 // recompute before charging), so all three price an order identically.
 import type { CatalogueProduct, SupplierBundlePricing } from "@/lib/products";
+import { convertBundleEntryToIndividualUnits } from "./individualRetailPricing";
 
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -20,6 +21,19 @@ export function bundleEntryFor(product: CatalogueProduct, option: string | null)
     entries.find((e) => e.appliesTo === undefined) ??
     null
   );
+}
+
+/** The pricing entry to actually sell from — same as bundleEntryFor, except case/pack entries
+ *  are converted to individual-unit retail pricing (Round 4 Phase 7: an ordinary customer can
+ *  buy 1 mug, not a whole case), unless the product opts out via `bundleSoldAsWholeBundleOnly`
+ *  (reserved for a genuine non-divisible pack, e.g. a mixed sample pack of 36 assorted mugs,
+ *  where "1 unit" wouldn't mean anything specific). This is the ONE place that decides individual
+ *  vs. case/pack pricing — BundleConfigurator (display) and priceCartItem (server-side recompute)
+ *  both call this instead of bundleEntryFor, so neither can diverge from the other. */
+export function retailBundleEntryFor(product: CatalogueProduct, option: string | null): SupplierBundlePricing | null {
+  const entry = bundleEntryFor(product, option);
+  if (!entry || product.bundleSoldAsWholeBundleOnly) return entry;
+  return convertBundleEntryToIndividualUnits(entry);
 }
 
 /** The one selectable option group (colour, size or finish) — every bundle product has at most one. */

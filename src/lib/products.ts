@@ -138,6 +138,14 @@ export interface CatalogueProduct {
    *  items, no Studio/Customize path at all. This flag turns that path on in BundleConfigurator
    *  without changing which configurator renders or how the product is priced. */
   bundleDesignableAsMugWrap?: boolean;
+  /** Round 4 Phase 7: by default, every case/pack bundlePricing entry is sold at an individual-
+   *  unit retail price derived from its own data (bundles.ts's retailBundleEntryFor) — customers
+   *  no longer have to buy a whole case to get one item. Set this true ONLY for a genuine
+   *  non-divisible pack where "1 unit" wouldn't mean anything specific (e.g. a mixed sample pack
+   *  of assorted mugs sold as one curated set) — confirmed by a real catalogue audit to currently
+   *  apply only to the two "starter pack" mug products, pending the owner's classification of
+   *  those as a genuine set vs. an individually-sellable assortment. */
+  bundleSoldAsWholeBundleOnly?: boolean;
   /** Selectable options confirmed on the supplier page (colour/size/finish), shown as choices by
    *  BundleConfigurator and validated server-side at checkout. */
   productOptions?: { name: string; values: string[]; note?: string }[];

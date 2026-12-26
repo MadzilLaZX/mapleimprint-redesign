@@ -13,10 +13,10 @@ import {
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
 import {
   bundleCartTiers,
-  bundleEntryFor,
   bundleOption,
   bundleUnitLabel,
   bundleUnitPrice,
+  retailBundleEntryFor,
 } from "@/lib/houseProducts/pricing/bundles";
 import { getOrCreateClientSessionToken } from "@/lib/studio/session";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
@@ -25,15 +25,20 @@ import type { CatalogueProduct } from "@/lib/products";
 import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
 import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
 
-/** Sublimation-printed personalized-engraving gifts (coasters, kitchen towels, plaques, etc.) are
- *  a real decoration process this site can offer today, using the same generic "accessory" front
- *  location every other photo-less gift/promo product already uses (see productDecorationProfile.ts).
- *  Laser-engraving items in this same category are a different decoration process with no template
- *  built for it — explicitly excluded here, the same precedent drinkwareCustomization.ts already
- *  set for engraved-personalized drinkware. The "sublimation-"/"engraving-" slug prefix is real,
- *  existing catalogue data (confirmed across every row in jotoGiftsCatalog.ts), not inferred. */
+/** Sublimation-printed gifts (coasters, kitchen towels, plaques, tote bags, photo panels,
+ *  keychains, etc.) are a real decoration process this site can offer today, using the same
+ *  generic "accessory" front location every other photo-less gift/promo product already uses
+ *  (see productDecorationProfile.ts). Laser-engraving items are a different decoration process
+ *  with no template built for it — explicitly excluded here, the same precedent
+ *  drinkwareCustomization.ts already set for engraved-personalized drinkware. The
+ *  "sublimation-" slug prefix is real, existing catalogue data confirmed across every genuine
+ *  sublimation product in jotoGiftsCatalog.ts/jotoImportedCatalog.ts, regardless of which
+ *  category they're filed under — a Round 4 catalogue audit found several (the sublimation
+ *  canvas tote bag, photo panels, a bookmark, two keychains) incorrectly excluded here just
+ *  because they're filed under "gifts-promo" rather than "personalized-engraving", despite
+ *  having an identical decoration process/pricing shape to the ones that already worked. */
 function isSublimationGift(product: CatalogueProduct): boolean {
-  return product.categorySlug === "personalized-engraving" && product.slug.startsWith("sublimation-");
+  return product.slug.startsWith("sublimation-");
 }
 
 const MONEY = new Intl.NumberFormat("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -57,7 +62,7 @@ export function BundleConfigurator({
   const router = useRouter();
   const optionGroup = bundleOption(product);
   const [option, setOption] = useState<string | null>(optionGroup?.values[0] ?? null);
-  const entry = bundleEntryFor(product, option);
+  const entry = retailBundleEntryFor(product, option);
   const minBundles = entry?.tiers[0]?.bundleCount ?? 1;
   const [qtyText, setQtyText] = useState(String(minBundles));
   const qty = Math.max(minBundles, Math.floor(Number(qtyText)) || minBundles);
@@ -273,12 +278,12 @@ export function BundleConfigurator({
 
       <div className="mt-6">
         <label htmlFor="bundle-qty" className="text-xs font-semibold uppercase tracking-wide text-ink-900/70">
-          Number of {bundleWord}s
+          {isUnit ? "Quantity" : `Number of ${bundleWord}s`}
         </label>
         <div className="mt-2 flex items-center gap-3">
           <button
             type="button"
-            aria-label={`Decrease number of ${bundleWord}s`}
+            aria-label={isUnit ? "Decrease quantity" : `Decrease number of ${bundleWord}s`}
             onClick={() => setQty(qty - 1)}
             disabled={qty <= minBundles}
             className="flex size-10 items-center justify-center rounded-full bg-white text-ink-900 disabled:opacity-40"
@@ -297,7 +302,7 @@ export function BundleConfigurator({
           />
           <button
             type="button"
-            aria-label={`Increase number of ${bundleWord}s`}
+            aria-label={isUnit ? "Increase quantity" : `Increase number of ${bundleWord}s`}
             onClick={() => setQty(qty + 1)}
             className="flex size-10 items-center justify-center rounded-full bg-white text-ink-900"
           >
