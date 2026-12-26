@@ -164,14 +164,19 @@ encodes "quantity means cases" for these products under real use. Revisit if thi
 real launch, or if staging/preview ever accumulates carts worth preserving across this change.
 
 ### Phase 8 — bulk pricing and inventory integrity
-**Status: not started.** The pricing-tier math itself is done (Phase 7); what's left is the
-*separate internal tracking* requirement — customer order quantity vs. supplier pack size vs.
-procurement/inventory/weight must stay distinct even though they now share a "quantity" number in
-the cart. Need to check `src/lib/checkout/inventoryProvider.ts` and shipping-weight lookup
-(`lineShippingWeightLb`, confirmed working/tested above) to see what, if anything, assumes
-case-based inventory units anywhere. Also need the full quantity-tier boundary test sweep
-(1,2,3,5,10,25,50,100,custom) the directive asks for — only did boundary tests for 2 of the 36
-Group A products (mug, tumbler) so far, as part of Phase 7's own test file.
+**Status: pricing-correctness part done; inventory-separation part not started.**
+`retailBundlePricingMonotonicity.test.ts` (commit `78d75e1`) exercises EVERY real bundlePricing
+entry in the live catalogue (68, not a hand-picked sample) and proves: unit price never rises
+with quantity; crossing a tier threshold never costs more than staying just below it; total price
+for a larger quantity is never less than for a smaller one; every converted product's lowest tier
+genuinely starts at 1; Group D stays excluded. This is Phase 8's "test every tier boundary...
+identify unintended total-price drops" requirement, satisfied catalogue-wide.
+**Still not done**: the *separate internal tracking* requirement — customer order quantity vs.
+supplier pack size vs. procurement/inventory/weight must stay distinct even though they now share
+one "quantity" number in the cart. Need to check `src/lib/checkout/inventoryProvider.ts` and
+shipping-weight lookup (`lineShippingWeightLb`, confirmed already correct/tested) for any
+case-based-inventory assumption; no dedicated procurement-tracking model exists yet (disclosed in
+the Phase 9 spreadsheet's "Procurement Concerns" tab, not silently skipped).
 
 ### Phase 9 — site-wide retail pricing rollout + before/after report
 **Status: mostly done.** Pricing resolves correctly everywhere that calls
