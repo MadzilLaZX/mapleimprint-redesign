@@ -1,6 +1,93 @@
 # Project Continuity — Round 3 (Checkout, Payments, Cart, Order Processing)
 
-Last updated: 2026-12-27, mid-session during Round 3B (work continues after this point).
+Last updated: 2026-12-27, late in Round 3B (Phases 1–3, 5, 7 (partial), 8, 9 now complete; see
+immediately below for the latest status — the "Round 3B update" sections further down are kept for
+history but are now superseded by this one).
+
+## Round 3B update (2026-12-27, continued) — Phases 2/3/5/8/9 complete, real bug found and fixed
+
+Since the update below (Phase 1 fix only), this session additionally completed:
+
+- **Phase 2 (Preview isolation preflight):** `src/lib/server/previewIsolationPreflight.ts` —
+  `runPreviewIsolationPreflight()` checks VERCEL_ENV, Square environment, Square application-id
+  shape, Supabase-project-is-not-Production, and that the dispatch guard actually blocks for this
+  deployment shape. Exposed read-only via `GET /api/admin/dev/preview-isolation-preflight`
+  (staff-session-gated, Production-refusing). 6 new tests.
+- **Phase 3 (test fulfillment receiver):** `GET/DELETE /api/admin/dev/fulfillment-capture` exposes
+  the in-process simulated-dispatch log. Audited `buildN8nOrderConfirmationPayload()` against the
+  directive's required-field list (no written n8n contract doc exists anywhere in the repo) and
+  closed every gap possible without a migration: added `status`/`paymentStatus`, `amountBreakdown`,
+  `fulfillment`, and per-line `unitPriceCents`/`lineTotalCents`/`customizationType`. Two fields
+  remain genuinely absent and are documented as such in `fulfillOrder.ts`'s header comment: a
+  per-line supplier SKU (no such column exists) and free-text special/customer instructions
+  (checkout collects no such field anywhere in this codebase).
+- **A real, previously-unknown production-breaking bug was found and fixed**: the order-confirmation
+  page and `/quote/[reference]/status` both 500'd on every real request
+  ("TypeError: b.get is not a function"). Root cause: Next.js 16.2.12's `HeadersAdapter` internal
+  class gives every instance its own `.headers` property as an implementation detail, which
+  collided with `getClientIp()`'s old `"headers" in headerSource` duck-typing check in
+  `src/lib/server/rateLimit.ts`. Fixed by checking `typeof headerSource.get === "function"` first.
+  Found only because a genuine Sandbox payment was actually placed and its confirmation page
+  checked — no existing test caught this. Fixed with a regression test (commit `a2a5e1f`).
+- **Phase 5 — six genuine Square Sandbox transactions executed against the deployed Preview**,
+  using official Sandbox test nonces (`cnon:card-nonce-ok` / `-declined` / `-rejected-cvv`) sent
+  directly as `source_id` to the server's own `/api/checkout/pay` (confirmed via Square's own docs
+  that this is valid without a browser/Web Payments SDK):
+  - **A** — blank T-shirt, pickup: `MO-RMBNTN5C`, $15.81 total.
+  - **B** — the exact previously-failed design (Gildan hoodie, Aquatic, L, qty 1, front+back QR
+    via Studio): `MO-8V3U2S5G` then, after discovering the first run's fake pricingSnapshot
+    numbers were accidentally chosen to coincide with $52.99 either way, a cleaner re-run with
+    deliberately absurd fake snapshot values (`MO-FPFS9JCP`) — the charged price was still exactly
+    $52.99, proving the server independently recomputed it via `calculateCustomizePrice()` from
+    today's real catalogue data (blank $47.99 − $20 chart cost + 2×printing) rather than trusting
+    either the browser's real or deliberately-fake snapshot.
+  - **C** — mixed cart (blank T-shirt + CUSTOM qty-2 T-shirt with QR + blank beanie ×3):
+    `MO-NUD8C5TE`, three correctly-priced independent lines, one combined tax calculation.
+  - **D** — declined (`cnon:card-nonce-declined`), declined again differently
+    (`-rejected-cvv`), then a successful retry on the same `checkoutAttemptId`: `MO-WERG2U6P`.
+    A further retry after success returned the SAME order reference, not a new charge.
+  - **E** — simulated interrupted checkout (client-aborted connection), then retry on the same
+    `checkoutAttemptId`: `MO-7Y4UQ7UW`, exactly one order; a second retry returned the same
+    reference.
+  - **F** — three concurrent duplicate submissions with the identical `idempotencyKey` +
+    `checkoutAttemptId`: exactly one (`MO-2KM6SEQT`) succeeded, the other two failed cleanly
+    (502, no false success) — duplicate-payment prevention held under genuine concurrency.
+  - All seven resulting confirmation pages (A–F plus B's two runs) verified live, 200, surviving
+    refresh.
+- **Phase 6 (webhook delivery) — partially verified, one piece externally unconfirmable**: the
+  webhook route (`src/app/api/webhooks/square/route.ts`) correctly verifies Square's HMAC
+  signature against raw bytes, dedups via a unique constraint on `squareEventId`, links
+  `payment.*`/`refund.*` events to the right order, and reuses the same idempotent
+  `markOrderPaidAndNotify` path the synchronous `/api/checkout/pay` handler already uses (so a
+  late/duplicate webhook for an already-PAID order is safe, confirmed by Phase 1's tests). Preview
+  has both `SQUARE_WEBHOOK_SIGNATURE_KEY` and `SQUARE_WEBHOOK_NOTIFICATION_URL` configured
+  (confirmed present, values never read). What could **not** be independently confirmed this
+  session: whether Square's own Sandbox Developer Dashboard webhook subscription is actually
+  pointed at this specific branch Preview's current alias, and whether a real webhook delivery
+  landed in `ProcessedWebhookEvent` for any of the six test orders above (would require either DB
+  read access, not authenticated this session, or the owner checking Square's dashboard directly).
+- **Phase 8 (pricing integrity) — fully traced with code-level evidence**, directly answering the
+  owner's pushback that "doesn't trust client prices" alone was insufficient:
+  `computeQuote.ts`/`pay/route.ts` both derive `totalCents` only from server-side
+  `priceCartItem()` (never a client-sent total), and the SAME value is what's charged to Square.
+  `priceCartItem`'s CUSTOM branch resolves the underlying product server-side from the client's
+  slug alone (a lookup key, not a price) and calls `calculateCustomizePrice()`, which takes only
+  `(product, quantity, printLocationsCount)` — never a browser-supplied price. Test Order B above
+  is now a genuine, executed proof of this, not just a code-reading argument.
+- **Phase 9 (migration + backup readiness)** — delegated to a fork agent;
+  `docs/migration-and-backup-readiness-2026-12-27.md` (commit `56dec05`) confirms 021+023 must
+  deploy together, 011→014 remains the hard checkout-activation blocker, 024's rate-limiting
+  fail-open is unchanged, and definitively answers that **no real encrypted backup of real
+  Production data has ever been completed and verified** — tooling exists but has only been
+  tested against synthetic data.
+- **Final validation (this pass):** `tsc --noEmit` clean, `eslint` clean, **822/822 unit tests
+  passing**, production build succeeds. Playwright/desktop-mobile visual review (Phase 10/11's
+  remaining UX items) was **not** run this session — see the final report for what that leaves
+  open.
+
+Still outstanding: Phase 10 (loading states, payment-button behavior, accessibility/mobile pass —
+not started this session), the unresolved half of Phase 6 above, and confirming Square's Sandbox
+dashboard webhook subscription target with the owner.
 
 ## Round 3B update (2026-12-27) — the n8n/fulfillment safety finding below is now FIXED
 
