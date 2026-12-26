@@ -1,6 +1,43 @@
 # Project Continuity — Round 3 (Checkout, Payments, Cart, Order Processing)
 
-Last updated: 2026-12-26, mid-session (work continues after this point).
+Last updated: 2026-12-27, mid-session during Round 3B (work continues after this point).
+
+## Round 3B update (2026-12-27) — the n8n/fulfillment safety finding below is now FIXED
+
+The "IMPORTANT — unresolved safety finding" section below is **resolved as of commit `6ebf111`**
+("Phase 1: centralized, environment-aware fulfillment side-effect guard"). Summary of the fix (full
+detail in that commit message and in `src/lib/server/externalDispatchGuard.ts`'s own header
+comment):
+
+- New `canDispatchRealFulfillmentSideEffect()` — true only when `VERCEL_ENV==="production"` AND
+  the configured Square environment is also `"production"` (reuses `squareEnvironmentGuard.ts`'s
+  existing pairing rather than inventing a second notion of "is this really Production").
+- `fulfillOrder.ts`'s n8n webhook call and Google Sheets order/refund row logging, and
+  `chitChatsPostagePurchaseGate.ts`'s `isChitChatsPostagePurchaseEnabled()`, all now require this
+  check in addition to their existing feature flag/credential checks.
+- Every blocked dispatch is captured in-process with its full would-be payload
+  (`captureSimulatedDispatch`/`getSimulatedDispatchLog`) instead of silently no-op'd, readable via
+  a new staff-session-gated, Production-refusing route: `GET /api/admin/dev/fulfillment-capture`.
+- Regression coverage: `externalDispatchGuard.test.ts` (the guard function itself),
+  `fulfillOrderExternalDispatchGuard.test.ts` (end-to-end through `markOrderPaidAndNotify` with a
+  fake Supabase client — confirms `fetch` is never called outside genuine Production, confirms it
+  IS called when genuinely Production, confirms the full n8n payload is captured when blocked), and
+  updated `chitChatsPostagePurchaseGate.test.ts`/`chitChatsPostagePurchase.test.ts` to cover "flag
+  on, but not Production" as a distinct refused case. 812/812 unit tests passing, `tsc --noEmit`
+  and lint clean.
+
+**This means option (a)/(b) from the original note below is no longer needed before Sandbox
+payment testing against the deployed Preview** — real Sandbox payments against Preview can now
+safely proceed without triggering live n8n automation, regardless of whether
+`N8N_ORDER_CONFIRMATION_WEBHOOK_URL` stays configured there.
+
+Still outstanding from Round 3B's own directive (not yet done, picking up here): Phase 2 (a real
+automated preflight-verification mechanism for Preview isolation, beyond this round's one-time
+manual confirmation), Phase 4 (push + verify the new Preview build), Phase 5 (the six genuine
+Square Sandbox test orders A–F), Phase 6 (real Sandbox webhook delivery verification), Phase 7
+(per-order DB record verification), Phase 8 (the user's explicit pricing-integrity pushback —
+trace every price source, not just "doesn't trust client prices"), Phase 9 (migration runbook +
+backup verification), Phase 10 (remaining UX review items), Phase 11 (final validation pass).
 
 ## Current branch state
 
