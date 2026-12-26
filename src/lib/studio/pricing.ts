@@ -33,6 +33,7 @@
 
 import type { CatalogueProduct } from "@/lib/products";
 import { familyFor, type ProductFamily } from "@/lib/studio/productDecorationProfile";
+import { bundleOption, bundleUnitPrice, retailBundleEntryFor } from "@/lib/houseProducts/pricing/bundles";
 
 export interface ChartTier {
   minQty: number;
@@ -147,6 +148,19 @@ export function blankUnitPrice(product: CatalogueProduct): number | null {
  */
 export function catalogueDisplayPrice(product: CatalogueProduct): number | null {
   if (product.startingPrice === null) return null;
+  // Round 4: a case/pack bundlePricing product's own startingPrice is still the OLD case/pack
+  // total (e.g. $77.22 for a case of 36 mugs) — every catalogue listing surface must show the
+  // real individual retail price instead, the same one retailBundleEntryFor() already prices the
+  // product page and checkout from, or this would silently regress to quoting a stale wholesale
+  // figure everywhere except the product page itself. Mirrors BundleConfigurator's own default
+  // option selection (its productOptions group's first value) so the "from" price shown here
+  // matches what a customer actually sees first when they open the product.
+  if (product.bundlePricing && product.bundlePricing.length > 0) {
+    const option = bundleOption(product)?.values[0] ?? null;
+    const entry = retailBundleEntryFor(product, option);
+    const unitPrice = entry ? bundleUnitPrice(entry, entry.tiers[0]?.bundleCount ?? 1) : null;
+    return unitPrice ?? product.startingPrice;
+  }
   if (product.houseProductKind) return product.startingPrice;
   if (product.priceTiers === null) return product.startingPrice;
   return blankUnitPrice(product);

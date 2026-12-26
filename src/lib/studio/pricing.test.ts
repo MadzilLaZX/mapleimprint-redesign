@@ -134,6 +134,68 @@ test("catalogueDisplayPrice: a house product with no apparel priceTiers (busines
   assert.equal(catalogueDisplayPrice(businessCards), 12.5);
 });
 
+test("catalogueDisplayPrice: ROUND 4 BUG -- a bundlePricing (case/pack) product must show its NEW individual retail price, not the stale case/pack startingPrice", () => {
+  // Real shape: the 11oz mug, case of 36 at $77.22 -- catalogueDisplayPrice() used to fall through
+  // to the raw startingPrice ($77.22) for every bundlePricing product, since it has no
+  // houseProductKind and priceTiers is null, same as a flat-priced house product. Every catalogue
+  // listing surface (homepage featured, shop, category pages, search, structured data) calls this
+  // function, so this bug would have shown "$77.22" everywhere except the product page itself,
+  // which prices correctly through retailBundleEntryFor() directly.
+  const mug = houseProduct({
+    houseProductKind: undefined,
+    startingPrice: 77.22,
+    priceTiers: null,
+    bundlePricing: [
+      {
+        sellUnit: "case",
+        itemsPerBundle: 36,
+        tiers: [
+          { bundleCount: 1, totalItems: 36, perItemCad: null, totalCad: 77.22 },
+          { bundleCount: 60, totalItems: 2160, perItemCad: 1.82, totalCad: 3931.2 },
+        ],
+      },
+    ],
+  });
+  assert.equal(catalogueDisplayPrice(mug), 2.19, 'must show "From $2.19", never "From $77.22"');
+});
+
+test("catalogueDisplayPrice: a bundlePricing product excluded from conversion (bundleSoldAsWholeBundleOnly) keeps showing its real whole-pack price", () => {
+  const starterPack = houseProduct({
+    houseProductKind: undefined,
+    startingPrice: 116.99,
+    priceTiers: null,
+    bundleSoldAsWholeBundleOnly: true,
+    bundlePricing: [
+      { sellUnit: "pack", itemsPerBundle: 36, tiers: [{ bundleCount: 1, totalItems: 36, perItemCad: null, totalCad: 116.99 }] },
+    ],
+  });
+  assert.equal(catalogueDisplayPrice(starterPack), 116.99);
+});
+
+test("catalogueDisplayPrice: a bundlePricing product with per-option variants (e.g. 11oz/15oz) shows the FIRST option's individual price, matching the product page's own default selection", () => {
+  const blackMug = houseProduct({
+    houseProductKind: undefined,
+    startingPrice: 124.2,
+    priceTiers: null,
+    productOptions: [{ name: "Size", values: ["11oz", "15oz"] }],
+    bundlePricing: [
+      {
+        sellUnit: "case",
+        itemsPerBundle: 36,
+        appliesTo: "11oz",
+        tiers: [{ bundleCount: 1, totalItems: 36, perItemCad: 3.45, totalCad: 124.2 }],
+      },
+      {
+        sellUnit: "case",
+        itemsPerBundle: 36,
+        appliesTo: "15oz",
+        tiers: [{ bundleCount: 1, totalItems: 36, perItemCad: 4.94, totalCad: 177.84 }],
+      },
+    ],
+  });
+  assert.equal(catalogueDisplayPrice(blackMug), 3.49); // $124.20 / 36 = $3.45 -> rounds up to $3.49
+});
+
 test("catalogueDisplayPrice: THE SECOND BUG THIS FIX HAD TO AVOID -- a cheap 'accessory'-family house product (tote bag) must never go negative", () => {
   // familyFor() maps gifts-promo to "accessory", and chartFor() gives "accessory" the APPAREL
   // chart for Studio print-AREA purposes -- a naive "always subtract chart[0].firstLocationCost"
