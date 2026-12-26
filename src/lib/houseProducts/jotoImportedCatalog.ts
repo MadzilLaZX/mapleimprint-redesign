@@ -18,7 +18,7 @@ export const JOTO_IMPORTED_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "bags",
     description:
-      "Sublimation canvas tote bag 14\" x 15.7\" with navy blue accents. Bring style and durability to everyday carry with the sublimation canvas tote bag. Measuring 14\" x 15.7\" (36cm x 40cm), this tote features a sturdy canvas body with navy blue handles and trim, offering both functionality and a premium look. Sold by the pack of 10.",
+      "Sublimation canvas tote bag 14\" x 15.7\" with navy blue accents. Bring style and durability to everyday carry with the sublimation canvas tote bag. Measuring 14\" x 15.7\" (36cm x 40cm), this tote features a sturdy canvas body with navy blue handles and trim, offering both functionality and a premium look. Sold individually.",
     images: [
       J("sublimation-tote-bagwhite-navy-blue-1"),
       J("sublimation-tote-bagwhite-navy-blue-2"),
@@ -47,7 +47,7 @@ export const JOTO_IMPORTED_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "glassware",
     description:
-      "3oz sublimation shot glasses with gold rim for elegant branding. Add a touch of luxury to your drinkware lineup with our 3oz Sublimation Shot Glasses with Gold Rim. Sold by the pack of 12.",
+      "3oz sublimation shot glasses with gold rim for elegant branding. Add a touch of luxury to your drinkware lineup with our 3oz Sublimation Shot Glasses with Gold Rim. Sold individually.",
     images: [
       J("3oz-sublimation-shot-glass-with-gold-rim-pack-of-12-1"),
       J("3oz-sublimation-shot-glass-with-gold-rim-pack-of-12-2"),
@@ -76,7 +76,7 @@ export const JOTO_IMPORTED_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "bottles",
     description:
-      "750ml (25.4oz) stainless steel water bottle with a gloss white sublimation coating and bamboo lid with silicone seal. Stainless steel construction. Gloss white sublimation coating. Sold by the pack of 5.",
+      "750ml (25.4oz) stainless steel water bottle with a gloss white sublimation coating and bamboo lid with silicone seal. Stainless steel construction. Gloss white sublimation coating. Sold individually.",
     images: [
       J("sublimation-750ml-water-bottle-with-bamboo-lid-1"),
       J("sublimation-750ml-water-bottle-with-bamboo-lid-2"),

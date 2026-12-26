@@ -5,8 +5,12 @@
 keep it current after every meaningful step, not just at the end.
 
 ## Current phase
-Phase 0 (discovery) complete. Starting Phase 7 (individual retail pricing engine) in parallel
-with backgrounded research forks for Phases 1, 6, 10.
+Phase 0 (discovery) complete. Phase 7's pricing engine built, tested, and wired into the
+storefront + checkout (commits `233705c`, `e8b57c1`). Phases 1/6/10 research forks all returned —
+findings folded in below. Next: Phase 9's before/after spreadsheet, then Phase 8 (bulk tier
+inventory-tracking separation), then Phase 2-5 (Wall Arts/Canvas Studio, the largest remaining
+body of work) and Phase 11/12 (three Studio modes + Engraving Studio, informed by the Phase 10
+audit below).
 
 ## Phase 0 — discovery (done)
 - Confirmed `checkout-recovery-round3` is already a strict superset of `master`,
@@ -75,39 +79,142 @@ totalCents`. This is pure integer arithmetic (no float rounding risk) and correc
 ## Phase-by-phase status
 
 ### Phase 1 — VistaPrint/competitor research
-**Status: backgrounded, fork launched, not yet returned.** Fork name/id not persisted here (not
-needed — I'll get a notification). If resuming cold, just check: did a message/notification about
-VistaPrint research ever arrive? If not, it may need relaunching.
+**Status: done (research only).** Key findings (full detail in the fork's returned report, not
+re-saved verbatim here — re-run the same research fork prompt if the detail is needed again):
+- VistaPrint canvas sizes: 8x8, 8x12, 12x12, 12x16, 16x20, 16x24, 24x36in. Two depths (0.75in,
+  1.5in "Recommended"/bolder). Frame colour choice (black/white/walnut/unframed) **only available
+  on the 0.75in depth** — 1.5in has no frame option. No literal "gallery wrap" wording, just
+  "wrapped on a wooden frame." No visible bulk-discount ladder past qty 50 (routes to a quote).
+- Pricing itself is JS-rendered, not visible to a static fetch — only "starting at under $10"
+  confirmed from page copy.
+- Resolution warnings are keyed to 300 PPI at output size, with explicit guidance against
+  upscaling and against social-media-sourced images — no literal pixel-minimum table published.
+- No evidence of a true dynamic/interactive room-visualizer — the "room preview" in VistaPrint's
+  own marketing appears to be static photography, not a live feature. This matters: Maple can
+  ship an honest, simpler wrap/edge preview and be at parity with (or ahead of) the actual
+  functional bar, while still being transparent that any room-context image is illustrative.
+- Other retailers (Posterjack/CanvasPop/Shutterfly) scanned briefly — nothing contradicts the
+  above; Shutterfly ships a printed paper placement template instead of a digital room preview.
+- **Actionable for Phase 3 design**: depth-gates-frame-choice is a real, testable competitor
+  pattern — don't invent a frame+1.5in-depth combo unless Maple's own supplier can actually
+  produce it. Prioritize a genuine, accurate wrap/edge preview over a fancy 3D room render.
 
 ### Phase 2-5 — Wall Arts category + Canvas Studio + visualization
-**Status: not started.** Depends on Phase 1's findings landing first (informs the configurator
-design) and on understanding the existing Studio architecture more deeply
-(`CanvasStage.tsx`, `productDecorationProfile.ts`, `printAreas.ts`) before extending it for a
-non-garment, multi-photo, collage-capable product type. This is the largest unstarted body of
-work in the whole directive — expect it to need its own dedicated, deep pass.
+**Status: not started.** This is the largest unstarted body of work in the whole directive.
+Depends on understanding the existing Studio architecture more deeply (`CanvasStage.tsx`,
+`productDecorationProfile.ts`, `printAreas.ts`) before extending it for a non-garment,
+multi-photo, collage-capable product type. Expect this to need its own dedicated, deep pass —
+likely several sessions' worth given the directive's own scope (configurable size/depth/frame
+model, non-destructive multi-photo editing, genuine PPI checks, realistic wrap/room preview).
 
 ### Phase 6 — wholesale pack/case catalogue audit
-**Status: backgrounded, fork launched, not yet returned.** Will produce the full GROUP A/B/C/D
-classification across all of `src/lib/houseProducts/*.ts`. The 6 directive reference products are
-already independently confirmed above (GROUP A, by inspection) regardless of what the fork finds
-for the rest of the catalogue.
+**Status: done.** Full results (fork's complete report preserved in the conversation; key facts
+captured here so they survive compaction):
+- **39 total `bundlePricing` entries** across `jotoDrinkwareCatalogDraft.ts` (most),
+  `jotoGiftsCatalog.ts`, `jotoImportedCatalog.ts`. Confirmed **zero** pack/case language anywhere
+  in the S&S/SanMar supplier catalogue (`products.json`, 439k lines grepped) — the wholesale-pack
+  problem is 100% confined to these 3 house-product files.
+  - 1 already `sellUnit: "unit"` (`sublimation-travel-mug-17oz`) — the existing shipped precedent
+    for what every Group A conversion should look like.
+  - **Group A (convert): 36 products / 38 bundlePricing entries** (a couple have 2-3
+    `appliesTo`-variant entries). Now converted automatically by `retailBundleEntryFor()` — no
+    per-product allowlist needed, since the default behavior IS the conversion.
+  - **Group B (genuine multi-piece set): 0** among published products.
+  - **Group C (legitimate production minimum): 0** found.
+  - **Group D (ambiguous, owner confirmation needed): 2** —
+    `sublimation-mug-starter-pack-11oz-36` / `-15oz-36` ("a mixed pack of 36 ASSORTED mugs...
+    ideal for testing prints," i.e. not 36 interchangeable units — "1 unit" has no defined
+    meaning). Marked `bundleSoldAsWholeBundleOnly: true` in the data (commit `e8b57c1`) so they
+    stay priced as a whole pack until the owner decides whether to make them an individually-
+    sellable randomized assortment instead.
+- `promo-*` houseProductKind products and `jotoBlanksCatalogDraft.ts`'s 10 products: already
+  individually priced with no bundlePricing wrapper at all — confirmed no action needed.
+- `engravingCatalogDraft.ts`'s 25 products are flat bulk-service prices for ONE shared design
+  across many pieces (e.g. "25 engraved wooden keychains, $199") — structurally a service price,
+  not case/pack retail data; all `status: "draft"` (unpublished) regardless. No conversion needed;
+  revisit only if/when these get published.
+- Full per-product real-data table (all 36 Group A products' slugs/tiers/prices) is in the fork's
+  returned report in this conversation — re-run the same audit fork prompt to regenerate it if
+  this file is read cold without that history (needed for Phase 9's spreadsheet).
 
 ### Phase 7 — individual retail pricing engine
-**Status: starting now.** Plan: a new pure module (`src/lib/houseProducts/pricing/
-individualRetailPricing.ts`) with `roundUpToX9Cents()` and a `convertBundleEntryToIndividualUnits()`
-that derives a `sellUnit: "unit"` version of any case/pack `SupplierBundlePricing` entry, built and
-tested against the 6 confirmed reference products first, then wired into `BundleConfigurator.tsx`/
-checkout once the Phase 6 fork confirms which products should actually use it (GROUP A only).
+**Status: done.** `src/lib/houseProducts/pricing/individualRetailPricing.ts` —
+`roundUpToX9Cents()` (pure integer micro-dollar arithmetic, no float risk) +
+`individualPriceCadFromTotal()` + `convertBundleEntryToIndividualUnits()`. Verified against all 6
+directive reference products (exact match) including full multi-tier ladders — the tumbler
+conversion independently reproduces the directive's own stated "1-9/10-24/25-74/75+ items" tier
+boundaries exactly. 12 tests, all passing. Wired in via `bundles.ts`'s new `retailBundleEntryFor()`
+— the ONE place both `BundleConfigurator.tsx` (display/add-to-cart) and `priceCartItem.ts`
+(server-side authoritative recompute) now call, so they can't diverge. Commits `233705c`, `e8b57c1`.
+**Key design decision**: the first tier's threshold always drops to 1 item (not `itemsPerBundle`)
+— confirmed necessary and correct by the tumbler ladder matching the directive's own example
+exactly; every later tier keeps its real item-count threshold unchanged (a genuine volume break,
+not a packaging artifact).
+**Also fixed while here**: `BundleConfigurator.tsx`'s `isSublimationGift()` was checking
+`categorySlug === "personalized-engraving"`, which incorrectly excluded genuine sublimation
+products filed under `gifts-promo` (the tote bag, photo panels, a bookmark, two keychains) — see
+Phase 10 notes below. Broadened to match any `sublimation-` slug regardless of category.
+**Quantity-control wording**: now reads "Quantity" (not "Number of packs/cases") once a product
+resolves to `sellUnit: "unit"`; default minimum is 1 (automatic, since the converted tier[0]
+threshold is 1).
+**Not yet done**: legacy-cart disambiguation. Not built, by deliberate judgment call — this
+specific BundleConfigurator/individual-pricing pathway has never been live in Production
+(`CHECKOUT_DISABLED=true` there, no real customers), so no persisted cart can exist anywhere that
+encodes "quantity means cases" for these products under real use. Revisit if this ships before a
+real launch, or if staging/preview ever accumulates carts worth preserving across this change.
 
 ### Phase 8 — bulk pricing and inventory integrity
-**Status: not started.** Depends on Phase 7's conversion function existing first.
+**Status: not started.** The pricing-tier math itself is done (Phase 7); what's left is the
+*separate internal tracking* requirement — customer order quantity vs. supplier pack size vs.
+procurement/inventory/weight must stay distinct even though they now share a "quantity" number in
+the cart. Need to check `src/lib/checkout/inventoryProvider.ts` and shipping-weight lookup
+(`lineShippingWeightLb`, confirmed working/tested above) to see what, if anything, assumes
+case-based inventory units anywhere. Also need the full quantity-tier boundary test sweep
+(1,2,3,5,10,25,50,100,custom) the directive asks for — only did boundary tests for 2 of the 36
+Group A products (mug, tumbler) so far, as part of Phase 7's own test file.
 
 ### Phase 9 — site-wide retail pricing rollout + before/after report
-**Status: not started.** The `docs/reports/retail-pricing-changes.xlsx`/`.csv` deliverable depends
-on Phase 6's fork completing (needs the full before/after table, not just the 6 examples).
+**Status: partially done.** The pricing itself now resolves correctly everywhere that calls
+`retailBundleEntryFor`/`bundleUnitPrice`/`bundleCartTiers` (product page, cart, checkout
+recompute) since they all share the one conversion. Wholesale-language removal and the "Quantity"
+relabel done in `BundleConfigurator.tsx`. **Still outstanding**: the mandatory
+`docs/reports/retail-pricing-changes.xlsx`/`.csv` deliverable (needs the Phase 6 fork's full
+36-product table, not yet assembled into a workbook); checking product listing/search/SEO
+metadata/structured-data surfaces beyond the PDP+cart+checkout (homepage featured products,
+category pages, `catalogueDisplayPrice()` consumers) for any place still showing a stale
+case-price `startingPrice` instead of the new individual rate — `startingPrice` itself was NOT
+changed on any product (by design, since it's the real supplier case/pack price used for
+`bundleCartTiers(entry)[0].pricePerUnit` — wait, that now resolves through the converted entry
+too, so it should already be correct; needs a direct visual check on an actual rendered product
+listing page before calling this fully done).
 
 ### Phase 10 — universal customization audit
-**Status: backgrounded, fork launched, not yet returned.**
+**Status: audit done (research only); 2 of its findable fixes already applied in Phase 7's
+commit, the rest not yet implemented.** Full fork report preserved in conversation; key facts:
+- **Gating logic**: `resolveProductCapability()` (`src/lib/productCapability.ts:55-82`) routes by
+  `houseProductKind` first, then `bundlePricing.length > 0` → `BundleConfigurator`. *Inside*
+  BundleConfigurator, a second, narrower check (`designable = Boolean(drinkwareCfg) ||
+  isSublimationGift(product)`) decides whether a Customize button appears at all.
+  `drinkwareConfigFor()` (`src/lib/studio/drinkwareCustomization.ts`) is true for
+  `categorySlug === "drinkware"` minus `engraved-personalized` subcategory.
+- **Confirmed dead code**: `bundleDesignableAsMugWrap` (set on 40+ products, asserted by
+  `catalogueCapability.test.ts`) is read by **zero** gating code — category/subcategory alone
+  decides. Misleading but harmless; worth either wiring it in as the real per-product override it
+  looks like, or removing it, in a later pass — not done yet.
+- **Bug found and fixed** (commit `e8b57c1`): `isSublimationGift()`'s category restriction
+  incorrectly blocked Customize on genuine sublimation gifts-promo products. Fixed.
+- **Confirmed real gap, not a bug**: drinkware/mug products have `calculateMugDecorationPrice()`
+  (`studio/pricing.ts`) already written but **nothing wires it in** — `drinkwareConfigFor` sets
+  `requiresQuote: true` unconditionally, so no mug/tumbler/bottle gets instant customization
+  pricing today, only a quote path. Wiring this in is real, scoped work for a later pass (would
+  give instant pricing to dozens of now-individually-sellable drinkware products) — not done yet.
+- **Confirmed deliberate, correct, not a bug**: `engraved-personalized` drinkware exclusion, all
+  `engraving-*` slugged products (no Studio UI built for laser engraving at all — this is exactly
+  Phase 12's Engraving Studio ask), and the 25 `ENGRAVING_CATALOGUE_DRAFT` products' `"draft"`
+  status (unpublished pending physical sample approval — a separate decision from customization).
+- `engravingTemplateMeta` (templateId/customerInputs/layoutType/zoneInstructions/textStrokeRule)
+  already exists as real data on the engraving-draft entries — partial groundwork for Phase 12,
+  consumed by zero UI today.
 
 ### Phase 11-12 — three Studio modes + engraving Studio
 **Status: not started.** Depends on Phase 10's findings.
@@ -124,6 +231,17 @@ on Phase 6's fork completing (needs the full before/after table, not just the 6 
 - `docs/PROJECT-CONTINUITY-2026-12-23-general-reference.md` — new, archived from
   `docs/master-directive-tracking` branch.
 - `docs/round4-progress.md` — this file.
+- `src/lib/houseProducts/pricing/individualRetailPricing.ts` + `.test.ts` — new, Phase 7's
+  pricing-conversion engine (12 tests).
+- `src/lib/houseProducts/pricing/bundles.ts` — added `retailBundleEntryFor()`.
+- `src/lib/products.ts` — added `bundleSoldAsWholeBundleOnly?: boolean`.
+- `src/lib/houseProducts/jotoDrinkwareCatalogDraft.ts` — flagged the 2 Group D starter-pack mugs.
+- `src/components/products/BundleConfigurator.tsx` — uses `retailBundleEntryFor`, "Quantity"
+  wording, broadened `isSublimationGift()`.
+- `src/lib/checkout/priceCartItem.ts` — uses `retailBundleEntryFor`.
+- `src/lib/checkout/priceCartItem.test.ts` — updated the one test that hardcoded old case
+  pricing; added a 2-unit case.
+- `package.json` — registered the new test file in the `test` script.
 - (merged, not authored this round) `docs/image-inventory-2026-12-23.md`,
   `docs/supplier-image-resources-2026-12-23.md`, `scripts/catalog-image-inventory.mjs`,
   `catalogue-engine/OUTREACH_DRAFTS.md`, `scripts/image-import/README.md`,
@@ -132,9 +250,11 @@ on Phase 6's fork completing (needs the full before/after table, not just the 6 
   `docs/migration-status-reconciliation-2026-12-23.md`.
 
 ## Commits this round
-- `fdc3b0e` and two other merge commits (image-inventory, image-import-pipeline-docs,
-  master-directive-tracking) folding in the three non-overlapping branches.
-- (none yet for actual Round 4 feature work — next commit will be the pricing module.)
+- 3 merge commits folding in `feature/image-inventory`, `feature/image-import-pipeline-docs`,
+  `docs/master-directive-tracking` (docs/scripts only, no app code).
+- `233705c` — Phase 7 pricing engine (`individualRetailPricing.ts` + tests + this progress doc).
+- `e8b57c1` — wired the engine into `BundleConfigurator`/`priceCartItem`, fixed the
+  `isSublimationGift()` gating bug. 844/844 tests passing, tsc/eslint clean.
 
 ## External dependencies / things only the owner can resolve
 - Everything already flagged in `docs/round-3c-production-readiness-package.md` (Production
@@ -143,7 +263,17 @@ on Phase 6's fork completing (needs the full before/after table, not just the 6 
 - Phase 13's supplier-photo access (S&S Canada vs. Bangladesh-test Cloudflare 1009; SanMar Canada
   embedded-image restrictions) — do not re-investigate from scratch; read
   `docs/supplier-image-resources-2026-12-23.md` (just merged in) first.
+- **New**: the 2 Group D starter-pack mug products need the owner to confirm whether they should
+  become an individually-sellable randomized assortment, or stay a non-divisible curated pack
+  (currently defaulting to the latter, the safer choice, via `bundleSoldAsWholeBundleOnly`).
 
 ## Next action
-Build `individualRetailPricing.ts`, write tests against the 6 confirmed reference products
-(including multi-tier correctness, not just tier 1), then check on the three background forks.
+1. Verify Phase 9's rendering end-to-end on an actual product page in a browser (not just unit
+   tests) — load `/products/gifts-promo/.../sublimation-mug-11oz-white-case-36` (check the real
+   URL path) and confirm it shows $2.19, "Quantity", a working Customize button, and a correct
+   cart line, before considering Phase 7/9 fully verified rather than just unit-tested.
+2. Build the Phase 9 `docs/reports/retail-pricing-changes.xlsx`/`.csv` from the Phase 6 audit's
+   36-product table (re-run the catalogue-pack-case-audit fork prompt if that table isn't still
+   in conversation context).
+3. Then move to Phase 2-5 (Wall Arts/Canvas Studio) or Phase 11/12 (three Studio modes/Engraving
+   Studio) — both large, pick whichever the next session has the most contiguous context for.

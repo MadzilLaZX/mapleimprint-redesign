@@ -24,7 +24,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description:
-      "3.75\" x 3.75\" square hardboard coaster with a cork bottom — accent home décor ready for full-colour sublimation. Sold by the pack of 10.",
+      "3.75\" x 3.75\" square hardboard coaster with a cork bottom — accent home décor ready for full-colour sublimation. Sold individually.",
     images: [
       J("sublimation-coaster-cork-square-3-75in-pack-10-1"),
     ],
@@ -54,7 +54,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description:
-      "3.5\" round absorbent foam coaster — lightweight, soft and cushioned, suitable for sublimation or laser transfer paper. Sold by the pack of 10.",
+      "3.5\" round absorbent foam coaster — lightweight, soft and cushioned, suitable for sublimation or laser transfer paper. Sold individually.",
     images: [
       J("sublimation-foam-coaster-round-pack-10-1"),
     ],
@@ -81,7 +81,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description:
-      "Marble and wood coasters with a natural, modern two-tone look — made for laser engraving. Round is 3.9\" (10cm) in diameter. Sold by the pack of 4.",
+      "Marble and wood coasters with a natural, modern two-tone look — made for laser engraving. Round is 3.9\" (10cm) in diameter. Sold individually.",
     images: [
       J("engraving-marble-wood-coaster-round-square-pack-4-1", "Round"),
       J("engraving-marble-wood-coaster-round-square-pack-4-2", "Round"),
@@ -113,7 +113,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description:
-      "Marble and wood coasters that blend the look of marble with the warmth of wood — a canvas for laser engraving. Sold by the pack of 4.",
+      "Marble and wood coasters that blend the look of marble with the warmth of wood — a canvas for laser engraving. Sold individually.",
     images: [
       J("engraving-marble-wood-coaster-hexagon-square-pack-4-1", "Hexagon"),
       J("engraving-marble-wood-coaster-hexagon-square-pack-4-2", "Square"),
@@ -142,7 +142,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description:
-      "8.9 x 8.9cm (3.5\") square matte polymer coaster with a cork back, ready for sublimation. Sold by the pack of 10.",
+      "8.9 x 8.9cm (3.5\") square matte polymer coaster with a cork back, ready for sublimation. Sold individually.",
     images: [
       J("sublimation-polymer-coaster-cork-square-pack-10-1"),
       J("sublimation-polymer-coaster-cork-square-pack-10-2"),
@@ -170,7 +170,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description:
-      "4.2\" matte ceramic coaster with a cork back, ready for sublimation — available round or square. Sold by the pack of 12.",
+      "4.2\" matte ceramic coaster with a cork back, ready for sublimation — available round or square. Sold individually.",
     images: [
       J("sublimation-matte-ceramic-coaster-cork-pack-12-1", "Round"),
       J("sublimation-matte-ceramic-coaster-cork-pack-12-2", "Square"),
@@ -200,7 +200,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description:
-      "Naturally chiselled-edge slate coaster with a sublimation-ready face — striking with family photos or designs. Round 3.94\", Square 4\" x 4\" or Heart 5.9\". Sold by the pack of 10.",
+      "Naturally chiselled-edge slate coaster with a sublimation-ready face — striking with family photos or designs. Round 3.94\", Square 4\" x 4\" or Heart 5.9\". Sold individually.",
     images: [
       J("sublimation-slate-coaster-pack-10-1", "Round 3.94\""),
       J("sublimation-slate-coaster-pack-10-2", "Square 4\" x 4\""),
@@ -235,7 +235,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "coasters",
     description:
-      "Ceramic coaster sized for car cup holders, with a finger notch for easy removal — durable and ready for sublimation. Sold by the pack of 10.",
+      "Ceramic coaster sized for car cup holders, with a finger notch for easy removal — durable and ready for sublimation. Sold individually.",
     images: [
       J("sublimation-car-coaster-ceramic-pack-10-1"),
     ],
@@ -262,7 +262,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "kitchen-gifts",
     description:
-      "Large bottle-shaped ceramic trivet with a cork back and hanging hole, ready for sublimation. Sold by the pack of 6.",
+      "Large bottle-shaped ceramic trivet with a cork back and hanging hole, ready for sublimation. Sold individually.",
     images: [
       J("sublimation-pot-coaster-bottle-shaped-pack-6-1"),
       J("sublimation-pot-coaster-bottle-shaped-pack-6-2"),
@@ -294,7 +294,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "kitchen-gifts",
     description:
-      "15.7\" x 23.6\" white polyester waffle-weave kitchen towel, ready for sublimation. Sold by the pack of 10.",
+      "15.7\" x 23.6\" white polyester waffle-weave kitchen towel, ready for sublimation. Sold individually.",
     images: [
       J("sublimation-waffle-kitchen-towel-pack-10-1"),
       J("sublimation-waffle-kitchen-towel-pack-10-2"),
@@ -327,7 +327,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "business-gifts",
     description:
-      "Sturdy leatherette passport holder (14.5 x 21cm open) with card and document pockets — engraves to a contrasting colour. Sold by the pack of 5.",
+      "Sturdy leatherette passport holder (14.5 x 21cm open) with card and document pockets — engraves to a contrasting colour. Sold individually.",
     images: [
       J("engraving-leather-passport-holder-pack-5-1"),
       J("engraving-leather-passport-holder-pack-5-2"),
@@ -356,7 +356,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "photo-panels",
     description:
-      "15mm thick MDF plaque with a white sublimation face and bevelled black edge, keyhole slots on the back for hanging. Choose 5\" x 7\", 8\" x 10\" or 11\" x 14\". Sold by the pack of 5.",
+      "15mm thick MDF plaque with a white sublimation face and bevelled black edge, keyhole slots on the back for hanging. Choose 5\" x 7\", 8\" x 10\" or 11\" x 14\". Sold individually.",
     images: [
       J("sublimation-mdf-plaque-black-edge-15mm-pack-5-1"),
       J("sublimation-mdf-plaque-black-edge-15mm-pack-5-2"),
@@ -414,7 +414,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "kitchen-gifts",
     description:
-      "Wine bottle-shaped bamboo cutting board (13.5\" x 7\") with a hanging hole — perfect for wine and cheese parties, appetizers and serving. Made for laser engraving. Sold by the pack of 5.",
+      "Wine bottle-shaped bamboo cutting board (13.5\" x 7\") with a hanging hole — perfect for wine and cheese parties, appetizers and serving. Made for laser engraving. Sold individually.",
     images: [
       J("engraving-bamboo-cutting-board-wine-bottle-13x7-pack-5-1"),
     ],
@@ -441,7 +441,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "kitchen-gifts",
     description:
-      "Sturdy bamboo cutting board, 8\" x 6\" x 0.43\" (20.32 x 15.24 x 1.1cm) — looks great customized with a laser engraving. Sold by the pack of 5.",
+      "Sturdy bamboo cutting board, 8\" x 6\" x 0.43\" (20.32 x 15.24 x 1.1cm) — looks great customized with a laser engraving. Sold individually.",
     images: [
       J("engraving-bamboo-cutting-board-8x6-pack-5-1"),
       J("engraving-bamboo-cutting-board-8x6-pack-5-2"),
@@ -469,7 +469,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "kitchen-gifts",
     description:
-      "Large 13.74\" x 9.74\" bamboo cutting board with a handle cut-out — a great gift for family and friends. Made for laser engraving. Sold by the pack of 5.",
+      "Large 13.74\" x 9.74\" bamboo cutting board with a handle cut-out — a great gift for family and friends. Made for laser engraving. Sold individually.",
     images: [
       J("engraving-bamboo-cutting-board-13-74x9-74-pack-5-1"),
     ],
@@ -499,7 +499,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "ornaments",
     description:
-      "4\" round natural slate ornament with a jute hanging cord, engravable on both sides — a rustic touch for holiday decorating. Sold by the pack of 12.",
+      "4\" round natural slate ornament with a jute hanging cord, engravable on both sides — a rustic touch for holiday decorating. Sold individually.",
     images: [
       J("engraving-slate-ornament-round-4in-pack-12-1"),
     ],
@@ -526,7 +526,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "ornaments",
     description:
-      "3\" round natural slate ornament with a hanging hole, engravable on both sides — a rustic touch for holiday decorating. Sold by the pack of 12.",
+      "3\" round natural slate ornament with a hanging hole, engravable on both sides — a rustic touch for holiday decorating. Sold individually.",
     images: [
       J("engraving-slate-ornament-round-3in-pack-12-1"),
     ],
@@ -553,7 +553,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "bar-gifts",
     description:
-      "8oz stainless steel hip flask wrapped in PU leather, made for laser engraving. Available in Black and Brown. Sold by the pack of 10.",
+      "8oz stainless steel hip flask wrapped in PU leather, made for laser engraving. Available in Black and Brown. Sold individually.",
     images: [
       J("engraving-flask-8oz-pu-cover-pack-10-1", "Black"),
       J("engraving-flask-8oz-pu-cover-pack-10-2", "Brown"),
@@ -585,7 +585,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "stationery",
     description:
-      "Soft-cover PU leather notebook with lined pages and a ribbon bookmark — engraves beautifully for a timeless, personal gift. Available Brown / Black or Blue / Black. Sold by the pack of 5.",
+      "Soft-cover PU leather notebook with lined pages and a ribbon bookmark — engraves beautifully for a timeless, personal gift. Available Brown / Black or Blue / Black. Sold individually.",
     images: [
       J("engraving-pu-leather-notebook-pack-5-1", "Brown / Black"),
       J("engraving-pu-leather-notebook-pack-5-2", "Brown / Black"),
@@ -620,7 +620,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "gifts-promo",
     subcategorySlug: "stationery",
     description:
-      "A5 wire-bound notebook with a durable plywood cover, designed for engraving — a natural, stylish everyday notebook. Sold by the pack of 6.",
+      "A5 wire-bound notebook with a durable plywood cover, designed for engraving — a natural, stylish everyday notebook. Sold individually.",
     images: [
       J("engraving-wiro-plywood-notebook-a5-pack-6-1"),
     ],
@@ -650,7 +650,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "signs",
     description:
-      "20 x 30cm natural slate sign with a jute hanging cord, made for laser engraving. Sold by the pack of 12.",
+      "20 x 30cm natural slate sign with a jute hanging cord, made for laser engraving. Sold individually.",
     images: [
       J("engraving-wall-slate-rectangle-20x30cm-pack-12-1"),
       J("engraving-wall-slate-rectangle-20x30cm-pack-12-2"),
@@ -678,7 +678,7 @@ export const JOTO_GIFTS_CATALOGUE: CatalogueProduct[] = [
     categorySlug: "personalized-engraving",
     subcategorySlug: "home-gifts",
     description:
-      "25 x 19cm natural slate photo frame with a photo window and space to engrave a message. Sold by the pack of 4.",
+      "25 x 19cm natural slate photo frame with a photo window and space to engrave a message. Sold individually.",
     images: [
       J("engraving-slate-photo-frame-25x19cm-pack-4-1"),
       J("engraving-slate-photo-frame-25x19cm-pack-4-2"),

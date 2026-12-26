@@ -46,7 +46,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "Classic 11oz white ceramic mug with a bright, super-white gloss coating for vivid full-colour prints. " +
-      "Approx. 3.75\" tall x 3.25\" wide. Microwave and dishwasher safe. Sold by the case of 36 mugs.",
+      "Approx. 3.75\" tall x 3.25\" wide. Microwave and dishwasher safe. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-mug-11oz-white-case-36.webp", colourName: null, imageType: "front" },
     ],
@@ -76,7 +76,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "Large 15oz white ceramic mug with a glossy sublimation coating for bright, full-colour designs. " +
-      "Sold by the case of 36 mugs.",
+      "Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-mug-15oz-white-case-36.webp", colourName: null, imageType: "front" },
     ],
@@ -108,7 +108,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "11oz white ceramic mug with a coloured interior and matching handle, ready for full-colour sublimation. " +
-      "Dishwasher and microwave safe, lead and cadmium free, FDA compliant. Sold by the case of 36 mugs.",
+      "Dishwasher and microwave safe, lead and cadmium free, FDA compliant. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-mug-11oz-inner-colour-case-36.webp", colourName: "Black", imageType: "front" },
       { url: "/images/products/joto/sublimation-mug-11oz-inner-colour-case-36-navy.webp", colourName: "Navy", imageType: "front" },
@@ -158,7 +158,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "Large 15oz white ceramic mug with a coloured interior and matching handle, ready for full-colour sublimation. " +
-      "Microwave and dishwasher safe, lead and cadmium free, FDA compliant. Sold by the case of 36 mugs.",
+      "Microwave and dishwasher safe, lead and cadmium free, FDA compliant. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-mug-15oz-inner-colour-case-36.webp", colourName: "Black", imageType: "front" },
       { url: "/images/products/joto/sublimation-mug-15oz-inner-colour-case-36-navy.webp", colourName: "Navy", imageType: "front" },
@@ -204,7 +204,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "Large 15oz white ceramic mug with a coloured interior and matching handle, ready for full-colour sublimation. " +
-      "Microwave and dishwasher safe, lead and cadmium free, FDA compliant. Sold by the case of 6 mugs.",
+      "Microwave and dishwasher safe, lead and cadmium free, FDA compliant. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-mug-15oz-inner-colour-case-6-black.webp", colourName: "Black", imageType: "front" },
       { url: "/images/products/joto/sublimation-mug-15oz-inner-colour-case-6-red.webp", colourName: "Red", imageType: "front" },
@@ -235,7 +235,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "11oz heat-sensitive ceramic mug: black when cold, revealing your full-colour photo or design when filled " +
-      "with a hot drink. Approx. 3.67\" tall x 3.5\" wide. Sold by the case.",
+      "with a hot drink. Approx. 3.67\" tall x 3.5\" wide. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-colour-changing-mug-11oz-case.webp", colourName: null, imageType: "front" },
     ],
@@ -268,7 +268,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     description:
       "Black ceramic mug with a white sublimation patch for your design. Patch approx. 7.75\" x 3.125\" (11oz) " +
       "or 8.11\" x 3.82\" (15oz). Dishwasher and microwave safe, lead and cadmium free, FDA compliant. " +
-      "Sold by the case of 36 mugs.",
+      "Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-black-mug-white-patch-case-36.webp", colourName: null, imageType: "front" },
     ],
@@ -312,7 +312,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "11oz ceramic mug with marbling inside and out, ready for sublimation. Each mug's marbling is unique. " +
-      "Sold by the case of 36 mugs.",
+      "Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-marble-mug-11oz-case-36.webp", colourName: null, imageType: "front" },
       { url: "/images/products/joto/sublimation-marble-mug-11oz-case-36-blue.webp", colourName: "Blue", imageType: "front" },
@@ -345,7 +345,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "Elegant 10oz white bone china mug with a gold rim and gold handle, ready for sublimation. " +
-      "Sold by the pack of 6 mugs.",
+      "Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-bone-china-mug-gold-rim-pack-6.webp", colourName: null, imageType: "front" },
     ],
@@ -377,7 +377,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "Tapered 12oz white ceramic latte mug for sublimation — approx. 4\" tall, 3.5\" across the top and 2.5\" at " +
-      "the base. Sold by the case of 36 mugs.",
+      "the base. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-latte-mug-12oz-case-36.webp", colourName: null, imageType: "front" },
     ],
@@ -409,7 +409,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "Tall 17oz white ceramic latte mug for sublimation — approx. 6\" tall, 3.5\" across the top and 2.5\" at the " +
-      "base. Dishwasher and microwave safe, lead and cadmium free, FDA compliant. Sold by the case of 24 mugs.",
+      "base. Dishwasher and microwave safe, lead and cadmium free, FDA compliant. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-latte-mug-17oz-case-24.webp", colourName: null, imageType: "front" },
     ],
@@ -441,7 +441,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "13oz speckled beige ceramic camp-style mug with a dark rim, impact resistant, ready for sublimation. " +
-      "Approx. 3.5\" tall x 3.25\" wide. Requires a mug wrap and convection oven to print. Sold by the case of 24 mugs.",
+      "Approx. 3.5\" tall x 3.25\" wide. Requires a mug wrap and convection oven to print. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-camp-mug-13oz-beige-ceramic-case-24.webp", colourName: null, imageType: "front" },
     ],
@@ -475,7 +475,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "12oz white enamel camp cup with a steel rim — impact resistant, great for camping and outdoor use. " +
-      "Approx. 3.1\" tall x 3.4\" wide. Sold by the pack of 12 cups.",
+      "Approx. 3.1\" tall x 3.4\" wide. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-enamel-camp-cup-12oz-pack-12.webp", colourName: null, imageType: "front" },
     ],
@@ -507,7 +507,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "17oz (500ml) white enamel camp cup with a steel rim and a stable flat bottom, ready for sublimation. " +
-      "Sold by the pack of 6 cups.",
+      "Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-enamel-camp-cup-17oz-flat-bottom-pack-6.webp", colourName: null, imageType: "front" },
     ],
@@ -541,7 +541,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "13oz (400ml) white stainless steel coffee cup with a handle and clear flat lid, ready for sublimation. " +
-      "Durable and rust resistant. Sold by the pack of 5 cups.",
+      "Durable and rust resistant. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-stainless-coffee-cup-13oz-lid-pack-5-o1.webp", colourName: null, imageType: "front" },
       { url: "/images/products/joto/sublimation-stainless-coffee-cup-13oz-lid-pack-5.webp", colourName: null, imageType: "front" },
@@ -574,7 +574,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "14oz white stainless steel travel mug with a lid, tapered at the bottom to fit most cup holders. " +
-      "Ready for sublimation. Sold by the pack of 6 mugs.",
+      "Ready for sublimation. Sold individually.",
     images: [
       { url: "/images/products/joto/sublimation-travel-mug-14oz-stainless-pack-6.webp", colourName: null, imageType: "front" },
       { url: "/images/products/joto/sublimation-travel-mug-14oz-stainless-pack-6-alt.webp", colourName: null, imageType: "front" },
@@ -639,7 +639,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "engraved-personalized",
     description:
       "10oz (300ml) double-wall 304 stainless steel mug with a powder-coated finish, handle and clear lid — " +
-      "made for laser engraving. Sold by the pack of 5 mugs.",
+      "made for laser engraving. Sold individually.",
     images: [
       { url: "/images/products/joto/engraving-stainless-mug-10oz-pack-5.webp", colourName: null, imageType: "front" },
       { url: "/images/products/joto/engraving-stainless-mug-10oz-pack-5-white.webp", colourName: "White", imageType: "front" },
@@ -742,7 +742,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "20oz white stainless steel skinny tumbler with a removable slide-close plastic lid and a stainless steel " +
-      "straw. For hot or cold drinks; sublimate with shrink sleeves and a convection oven. Sold by the pack of 5.",
+      "straw. For hot or cold drinks; sublimate with shrink sleeves and a convection oven. Sold individually.",
     images: [J("sublimation-skinny-tumbler-20oz-straw-pack-5")],
     colours: [],
     sizes: [],
@@ -772,7 +772,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "20oz (600ml) stainless steel skinny tumbler with a sparkling silver glitter finish, straw and lid, ready " +
-      "for sublimation. Sold by the pack of 5.",
+      "for sublimation. Sold individually.",
     images: [
       J("sublimation-glitter-skinny-tumbler-20oz-silver-pack-5", "Silver"),
       J("sublimation-glitter-skinny-tumbler-20oz-silver-pack-5-design", "Silver"),
@@ -803,7 +803,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "40oz (1200ml) white stainless steel travel tumbler with a clear flat lid, straw and comfortable handle, " +
-      "ready for sublimation. Sold by the pack of 5.",
+      "ready for sublimation. Sold individually.",
     images: [J("sublimation-travel-tumbler-40oz-handle-pack-5")],
     colours: [],
     sizes: [],
@@ -833,7 +833,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "20oz double-wall vacuum-insulated white stainless steel tumbler with a plastic lid (the lid does not close), " +
-      "ready for sublimation. Its shape is not suited to full-wrap designs in a convection oven. Sold by the pack of 5.",
+      "ready for sublimation. Its shape is not suited to full-wrap designs in a convection oven. Sold individually.",
     images: [
       J("sublimation-tumbler-20oz-white-pack-5"),
       J("sublimation-tumbler-20oz-white-pack-5-o1"),
@@ -867,7 +867,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "20oz double-wall vacuum-insulated silver stainless steel tumbler with a plastic lid (the lid does not close), " +
-      "ready for sublimation. Its shape is not suited to full-wrap designs in a convection oven. Sold by the pack of 5.",
+      "ready for sublimation. Its shape is not suited to full-wrap designs in a convection oven. Sold individually.",
     images: [
       J("sublimation-tumbler-20oz-silver-pack-5"),
       J("sublimation-tumbler-20oz-silver-pack-5-o1"),
@@ -902,7 +902,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "16oz silver stainless steel tumbler with a black flip lid — a durable, reusable alternative to disposable " +
-      "cups that keeps drinks hot or cold. Sublimate with a 17oz latte mug wrap on a mug press. Sold by the pack of 6.",
+      "cups that keeps drinks hot or cold. Sublimate with a 17oz latte mug wrap on a mug press. Sold individually.",
     images: [
       J("sublimation-tumbler-16oz-silver-pack-6-o1", "Silver"),
       J("sublimation-tumbler-16oz-silver-pack-6-o2", "Silver"),
@@ -938,7 +938,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "20oz double-wall vacuum-insulated white stainless steel tumbler with a portable straw lid and carry strap, " +
-      "ready for sublimation. Its shape is not suited to full-wrap designs in a convection oven. Sold by the pack of 4.",
+      "ready for sublimation. Its shape is not suited to full-wrap designs in a convection oven. Sold individually.",
     images: [
       J("sublimation-tumbler-20oz-portable-lid-pack-4-o1"),
       J("sublimation-tumbler-20oz-portable-lid-pack-4-o2"),
@@ -975,7 +975,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "tumblers",
     description:
       "25oz (750ml) white stainless steel travel tumbler with a clear flat lid and a metal handle, ready for " +
-      "sublimation. Sold by the pack of 5.",
+      "sublimation. Sold individually.",
     images: [J("sublimation-travel-tumbler-25oz-metal-handle-pack-5-o1")],
     colours: [],
     sizes: [],
@@ -1002,7 +1002,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "engraved-personalized",
     description:
       "20oz (600ml) double-wall 304 stainless steel skinny tumbler with a powder-coated finish, straw and waterproof " +
-      "flip lid — made for laser engraving. Fits most car cup holders. Hand wash recommended. Sold by the pack of 5.",
+      "flip lid — made for laser engraving. Fits most car cup holders. Hand wash recommended. Sold individually.",
     images: [
       J("engraving-skinny-tumbler-20oz-straw-pack-5-black", "Black"),
       J("engraving-skinny-tumbler-20oz-straw-pack-5-o1"),
@@ -1038,7 +1038,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "engraved-personalized",
     description:
       "40oz (1200ml) double-wall vacuum-insulated powder-coated stainless steel travel tumbler with handle, lid and " +
-      "straw — made for laser engraving or printing. Sold by the pack of 5.",
+      "straw — made for laser engraving or printing. Sold individually.",
     images: [
       J("engraving-travel-tumbler-40oz-straw-pack-5-black", "Black"),
       J("engraving-travel-tumbler-40oz-straw-pack-5-black-o1", "Black"),
@@ -1073,7 +1073,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "glassware",
     description:
       "20oz frosted glass skinny tumbler with a bamboo lid and straw — an eco-friendly, on-the-go glass ready for " +
-      "sublimation. Sold by the pack of 6.",
+      "sublimation. Sold individually.",
     images: [
       J("sublimation-frosted-glass-skinny-tumbler-20oz-pack-6-o1"),
       J("sublimation-frosted-glass-skinny-tumbler-20oz-pack-6-o2"),
@@ -1102,8 +1102,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "glassware",
     description:
-      "17oz (500ml) frosted glass skinny tumbler with a straw and bamboo lid, ready for sublimation. Sold by the " +
-      "pack of 12.",
+      "17oz (500ml) frosted glass skinny tumbler with a straw and bamboo lid, ready for sublimation. Sold individually.",
     images: [J("sublimation-frosted-glass-skinny-tumbler-17oz-pack-12-o1")],
     colours: [],
     sizes: [],
@@ -1130,7 +1129,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "glassware",
     description:
       "18oz (550ml) glass can with a bamboo lid and straw — the perfect size for iced coffee or tea. Available " +
-      "frosted or clear. Not dishwasher or microwave safe. Sold by the pack of 12.",
+      "frosted or clear. Not dishwasher or microwave safe. Sold individually.",
     images: [
       J("sublimation-glass-can-18oz-bamboo-lid-pack-12-frosted-o1", "Frosted"),
       J("sublimation-glass-can-18oz-bamboo-lid-pack-12-frosted-o2", "Frosted"),
@@ -1171,7 +1170,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "mugs",
     description:
       "12oz white stainless steel coffee cup with a handle and clear lid — great for outdoor enthusiasts. Approx. " +
-      "4\" tall (without lid) x 3.5\" wide. Ready for sublimation. Sold by the pack of 5.",
+      "4\" tall (without lid) x 3.5\" wide. Ready for sublimation. Sold individually.",
     images: [
       J("sublimation-stainless-coffee-cup-12oz-lid-pack-5-o2"),
       J("sublimation-stainless-coffee-cup-12oz-lid-pack-5-o1"),
@@ -1202,7 +1201,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "bottles",
     description:
       "17oz (500ml) white stainless steel bottle with a push-button pop-up lid, ready for full-wrap sublimation. " +
-      "Sold by the pack of 10.",
+      "Sold individually.",
     images: [
       J("sublimation-pop-lid-bottle-17oz-pack-10"),
       J("sublimation-pop-lid-bottle-17oz-pack-10-o1"),
@@ -1233,7 +1232,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     subcategorySlug: "bottles",
     description:
       "17oz (500ml) double-wall white stainless steel flask with a lid that doubles as a cup, ready for " +
-      "sublimation. Keeps drinks hot or cold for longer. Sold by the pack of 5.",
+      "sublimation. Keeps drinks hot or cold for longer. Sold individually.",
     images: [J("sublimation-bottle-17oz-cup-lid-pack-5"), J("sublimation-bottle-17oz-cup-lid-pack-5-o1")],
     colours: [],
     sizes: [],
@@ -1261,7 +1260,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "bottles",
     description:
-      "22oz (650ml) white stainless steel flask with a wide-mouth straw lid and rotating handle — keeps drinks at the right temperature and is ready for sublimation. Sold by the pack of 5.",
+      "22oz (650ml) white stainless steel flask with a wide-mouth straw lid and rotating handle — keeps drinks at the right temperature and is ready for sublimation. Sold individually.",
     images: [
       J("sublimation-flask-22oz-wide-mouth-straw-lid-pack-5-1"),
       J("sublimation-flask-22oz-wide-mouth-straw-lid-pack-5-2"),
@@ -1293,7 +1292,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "engraved-personalized",
     description:
-      "22oz (650ml) powder-coated stainless steel flask with a wide mouth, straw lid and rotating handle — made for laser engraving, ideal for outdoor activities and daily commutes. Sold by the pack of 5.",
+      "22oz (650ml) powder-coated stainless steel flask with a wide mouth, straw lid and rotating handle — made for laser engraving, ideal for outdoor activities and daily commutes. Sold individually.",
     images: [
       J("engraving-flask-22oz-straw-lid-handle-pack-5-1", "Black"),
       J("engraving-flask-22oz-straw-lid-handle-pack-5-2", "White"),
@@ -1328,7 +1327,7 @@ export const JOTO_DRINKWARE_CATALOGUE_DRAFT: CatalogueProduct[] = [
     categorySlug: "drinkware",
     subcategorySlug: "engraved-personalized",
     description:
-      "12oz (360ml) double-wall 304 stainless steel stemless wine cup with a powder-coated finish and lid — ideal for laser engraving. Available in Royal Blue and Mint Green. Sold by the pack of 5.",
+      "12oz (360ml) double-wall 304 stainless steel stemless wine cup with a powder-coated finish and lid — ideal for laser engraving. Available in Royal Blue and Mint Green. Sold individually.",
     images: [
       J("engraving-wine-cup-12oz-stainless-1"),
       J("engraving-wine-cup-12oz-stainless-2", "Royal Blue"),
