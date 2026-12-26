@@ -65,3 +65,7 @@ next-env.d.ts
 
 # Joto import tool: local catalogue cache
 scripts/joto-import/.cache/
+
+# Generated reports (catalog-image-inventory.mjs, etc.) -- regeneratable from source, not an
+# artifact to track; large (per-product JSON across the whole catalogue)
+/reports/
