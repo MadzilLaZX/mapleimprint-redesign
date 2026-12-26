@@ -13,9 +13,15 @@ import type { Page } from "@playwright/test";
 const PROJECT_ID = "e2e-test-project";
 
 export interface MockProjectOptions {
-  /** "mug-wrap" (drinkware -- requiresQuote, routes Approve straight to the Quote wizard) or
-   *  "front" (apparel -- has real priceTiers, routes Approve into the real cart). */
-  sideType: "mug-wrap" | "front";
+  /** "mug-wrap" (drinkware -- requiresQuote, routes Approve straight to the Quote wizard), "front"
+   *  (apparel -- has real priceTiers, routes Approve into the real cart), or "canvas-face" (Round 4
+   *  Phase 3 -- real Studio editor, but requiresQuote per canvasPrintCustomization.ts regardless
+   *  of this mock's pricingSnapshot, since StudioClient derives that from categorySlug/
+   *  subcategorySlug, not from the project record's own pricingSnapshot field). */
+  sideType: "mug-wrap" | "front" | "canvas-face";
+  /** Set to null for canvas-face (no automated price exists for any configuration -- see
+   *  wallArtsCatalog.ts); every other sideType keeps the existing non-null synthetic snapshot. */
+  pricingSnapshot?: null;
   productSlug: string;
   categorySlug: string;
   subcategorySlug: string;
@@ -36,7 +42,12 @@ export interface MockProjectOptions {
 }
 
 function emptyProjectRecord(opts: MockProjectOptions, objects: unknown[] = []) {
-  const dims = opts.sideType === "mug-wrap" ? { printAreaWidth: 8, printAreaHeight: 3.3 } : { printAreaWidth: 12, printAreaHeight: 16 };
+  const dims =
+    opts.sideType === "mug-wrap"
+      ? { printAreaWidth: 8, printAreaHeight: 3.3 }
+      : opts.sideType === "canvas-face"
+        ? { printAreaWidth: 8, printAreaHeight: 8 }
+        : { printAreaWidth: 12, printAreaHeight: 16 };
   return {
     id: PROJECT_ID,
     productSlug: opts.productSlug,
@@ -48,15 +59,18 @@ function emptyProjectRecord(opts: MockProjectOptions, objects: unknown[] = []) {
     sizeBreakdown: [{ size: "One size", qty: 24 }],
     totalQuantity: 24,
     productTemplateVersion: "e2e-test",
-    pricingSnapshot: {
-      unitBasePrice: 12,
-      designFee: 0,
-      chartFirstLocationCost: 4,
-      chartAdditionalLocationCost: 2,
-      quantity: 24,
-      total: (12 + 4) * 24,
-      printRuleVersion: "e2e-test",
-    },
+    pricingSnapshot:
+      opts.pricingSnapshot === null
+        ? null
+        : {
+            unitBasePrice: 12,
+            designFee: 0,
+            chartFirstLocationCost: 4,
+            chartAdditionalLocationCost: 2,
+            quantity: 24,
+            total: (12 + 4) * 24,
+            printRuleVersion: "e2e-test",
+          },
     mockupImages: opts.mockupImages ?? {},
     status: "draft",
     revision: 0,

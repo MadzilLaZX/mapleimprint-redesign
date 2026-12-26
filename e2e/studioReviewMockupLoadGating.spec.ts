@@ -45,10 +45,25 @@ test("Review: Approve is disabled and a clear warning shows while the product ph
   await expect(approveButton).toBeDisabled();
 });
 
+// A real, minimal, valid 1x1 JPEG -- used for the "unblocked" branch below instead of
+// route.continue(). Found this round: route.continue() sends the request to the REAL
+// cdn.ssactivewear.com, and that live CDN currently returns a genuine 403 for this exact legacy
+// fixture path regardless of this test's own `blocked` flag (confirmed directly: `curl` against
+// the real URL returns 403 unconditionally) -- an external dependency drift unrelated to any
+// app code, but one that made this test's "recovery" case unwinnable no matter what the app
+// does. Fulfilling a real decodable image here instead makes the test hermetic (matches every
+// other Studio spec's convention of never depending on a live third-party CDN) and actually
+// exercises what it claims to: that the app's own retry/reload path recovers once the network
+// condition genuinely clears, not whether this one hardcoded supplier image happens to be live.
+const TINY_VALID_JPEG_BASE64 =
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k=";
+
 test("Review: Approve becomes enabled once the retried photo actually loads", async ({ page }) => {
   let blocked = true;
   await page.route("https://cdn.ssactivewear.com/**", (route: Route) =>
-    blocked ? route.fulfill({ status: 403, contentType: "text/plain", body: "Forbidden" }) : route.continue(),
+    blocked
+      ? route.fulfill({ status: 403, contentType: "text/plain", body: "Forbidden" })
+      : route.fulfill({ status: 200, contentType: "image/jpeg", body: Buffer.from(TINY_VALID_JPEG_BASE64, "base64") }),
   );
   await reachReviewWithArt(page);
 
@@ -70,8 +85,16 @@ test("Review: Approve becomes enabled once the retried photo actually loads", as
   const closeDetails = page.getByRole("button", { name: "Close details" });
   if (await closeDetails.isVisible().catch(() => false)) await closeDetails.click();
 
-  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "Retry" }).click();
+  // Found this round: StudioClient's "edit" view (like "review") is only ever rendered via its own
+  // mode-gated branch, so returning "Back to Studio" unmounts and freshly remounts the editor's own
+  // CanvasStage too -- its MockupImageLayer gets a brand-new, un-cache-busted attempt immediately,
+  // with `blocked` already false by this point. That fresh attempt may already succeed outright
+  // (no Retry button ever appears), or it may still show the failed state from before remounting
+  // finishes -- either is correct app behavior; only explicitly click Retry if it's actually shown.
+  const retryButton = page.getByRole("button", { name: "Retry" });
+  if (await retryButton.isVisible({ timeout: 15_000 }).catch(() => false)) {
+    await retryButton.click();
+  }
   await expect(page.getByText("We couldn't load the product photo.")).toHaveCount(0, { timeout: 15_000 });
   await page.getByRole("button", { name: "Review", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Review your design" })).toBeVisible({ timeout: 10_000 });

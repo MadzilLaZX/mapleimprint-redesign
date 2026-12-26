@@ -229,6 +229,24 @@ export async function priceCartItem(
       };
     }
 
+    // Canvas prints (Round 4 Phase 3): same guardrail as drinkware above, for the same reason --
+    // requiresQuote is true because no automated production cost has been confirmed for ANY
+    // canvas-print configuration (not even a blank/starting price, see canvasPrintCustomization.ts
+    // and wallArtsCatalog.ts), so Studio's own finish flow always routes it to Request a Quote, never
+    // the cart. Without this explicit guard, a CUSTOM line for a canvas print would fall through to
+    // the generic dispatch below: no quoteX() recompute exists for "canvas-print" and
+    // calculateCustomizePrice() only matches apparel/headwear, so it would land on the final
+    // trust-the-client fallback and charge whatever `snapshot.pricingSnapshot` says -- and RLS lets
+    // a session PATCH its own DesignProject row, including pricingSnapshot, directly. Rejecting here
+    // closes that gap the same way it's already closed for engraving and drinkware.
+    if (snapshot.categorySlug === "wall-arts" && snapshot.subcategorySlug === "canvas-prints") {
+      return {
+        ok: false,
+        cartItemId: item.id,
+        reason: "Custom canvas prints are priced by quote — please submit it through Request a Quote so we can confirm printing.",
+      };
+    }
+
     if (snapshot.totalQuantity < 1) {
       return { ok: false, cartItemId: item.id, reason: "This design has no valid pricing." };
     }

@@ -75,10 +75,24 @@ export function ReviewPanel({
   const availableSides = project.sides.map((s) => s.sideType);
   const hasArt = (side: DesignSideType) => (sides[side]?.length ?? 0) > 0;
   const labelFor = (side: DesignSideType) => profile.find((l) => l.id === side)?.label ?? side;
+  // Cache-busting fix (found this round, reproduced 3/3): ReviewPanel's own mockup previews are
+  // separate component instances from Studio's main editor -- they never see the editor's own
+  // Retry button (CanvasStage's retryCount), and a bare, unchanged <img src> that already failed
+  // once in this page session can keep being served that cached failure by the browser even after
+  // the real underlying block clears, since nothing about the request ever changes. Studio's own
+  // Retry already solves this for the editor via a `?mi-retry=N` cache-bust; mirrored here with a
+  // mount-time nonce so every fresh Review visit (the only real recovery path available here --
+  // Review itself has no Retry button by design) always issues a genuinely new request instead of
+  // risking a stale cached failure for a side the customer never revisited in the editor. Only the
+  // real CDN-photo case needs this -- schematic/placement-preview URLs are inline `data:` URIs with
+  // no network request at all, and appending a query string to one would corrupt it.
+  const [reviewMountNonce] = useState(() => Date.now());
   const mockupFor = (side: DesignSideType) => {
     const loc = profile.find((l) => l.id === side);
     if (!loc) return null;
-    return backgroundUrlFor(loc.viewType, project.mockupImages, project.colourName, loc.usesPlacementPreview, vesselKind);
+    const url = backgroundUrlFor(loc.viewType, project.mockupImages, project.colourName, loc.usesPlacementPreview, vesselKind);
+    if (!url || url.startsWith("data:")) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}mi-review-mount=${reviewMountNonce}`;
   };
 
   // Same "can this family show a rotatable 3D preview" rule Studio's own canvas uses (see

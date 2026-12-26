@@ -142,6 +142,37 @@ test("CUSTOM: drinkware is always rejected to Request a Quote, even with valid f
   if (!result.ok) assert.match(result.reason, /priced by quote/i);
 });
 
+// SECURITY (found Round 4 Phase 3/15 investigating canvas prints' checkout path): canvas prints
+// have no quoteX() recompute and never match calculateCustomizePrice() (apparel/headwear only), so
+// without a dedicated guard a CUSTOM canvas-print line would fall through to the final
+// trust-the-client fallback and charge whatever a tampered pricingSnapshot claims -- even though
+// Studio's own finish flow never offers a cart path for canvas prints at all (requiresQuote).
+// Deliberately uses a fabricated LOW pricingSnapshot to prove the guard fires before any fallback
+// pricing is even considered, not merely that canvas prints happen to lack stored pricing.
+test("CUSTOM / SECURITY: canvas prints are rejected to Request a Quote even with a fabricated, suspiciously-low pricingSnapshot", async () => {
+  const frozen = {
+    frozenAt: new Date().toISOString(),
+    frozenRevision: 1,
+    designSnapshot: frozenApparelSnapshot({
+      categorySlug: "wall-arts",
+      subcategorySlug: "canvas-prints",
+      productSlug: "custom-canvas-prints",
+      pricingSnapshot: {
+        unitBasePrice: 0.01,
+        designFee: 0,
+        chartFirstLocationCost: 0,
+        chartAdditionalLocationCost: 0,
+        quantity: 1,
+        total: 0.01,
+        printRuleVersion: "fabricated",
+      },
+    }),
+  };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /priced by quote/i);
+});
+
 // SECURITY (regression for the gap found investigating stale branch commit 5e815e3): RLS lets a
 // session PATCH its own DesignProject row, including pricingSnapshot, directly -- so this fixture's
 // unitBasePrice=10/chartFirstLocationCost=4/chartAdditionalLocationCost=2 must be read as "whatever
