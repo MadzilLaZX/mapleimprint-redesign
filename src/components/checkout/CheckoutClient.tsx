@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { WarningCircle, Check, Truck, Storefront, LockSimple } from "@phosphor-icons/react/dist/ssr";
 import { AnimatePresence, motion } from "framer-motion";
 import { useCart } from "@/components/cart/CartProvider";
-import { FieldLabel, FieldError, TextInput, SelectInput } from "@/components/ui/Field";
+import { FieldLabel, FieldError, TextInput, SelectInput, TextArea } from "@/components/ui/Field";
 import { OrderSummary, type CheckoutQuote } from "@/components/checkout/OrderSummary";
 import { SquarePaymentSection } from "@/components/checkout/payment/SquarePaymentSection";
 import { CheckoutDisabledPanel } from "@/components/checkout/payment/CheckoutDisabledPanel";
@@ -21,6 +21,8 @@ import {
   validateProvince,
   validatePostalCode,
   formatCanadianPostalCode,
+  validateOrderNotes,
+  ORDER_NOTES_MAX_LENGTH,
 } from "@/lib/checkout/validation";
 import type { CheckoutCartItemInput } from "@/lib/checkout/priceCartItem";
 import { buildShippingQuoteRequestMessage } from "@/components/checkout/shippingQuoteRequestMessage";
@@ -97,6 +99,8 @@ export function CheckoutClient({ checkoutDisabled = false }: { checkoutDisabled?
     country: "CA",
   });
   const [touched, setTouched] = useState<TouchedMap>({});
+  const [orderNotes, setOrderNotes] = useState("");
+  const orderNotesError = validateOrderNotes(orderNotes);
 
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -124,7 +128,8 @@ export function CheckoutClient({ checkoutDisabled = false }: { checkoutDisabled?
   // a shipping failure, but because there is no delivery address to validate for this method.
   const deliveryValid = fulfillmentMethod === "pickup" || Object.values(deliveryErrors).every((e) => e === null);
   const shippingConfirmed = quote?.shippingResolved ?? false;
-  const canShowPayment = contactValid && deliveryValid && unresolvedItems.length === 0 && shippingConfirmed && quote?.totalCents != null;
+  const canShowPayment =
+    contactValid && deliveryValid && orderNotesError === null && unresolvedItems.length === 0 && shippingConfirmed && quote?.totalCents != null;
 
   // Ordered field list used both for the required-field legend's semantics and for "Continue to
   // payment"'s scroll-to-first-incomplete-field behaviour -- one list, not duplicated logic.
@@ -550,6 +555,27 @@ export function CheckoutClient({ checkoutDisabled = false }: { checkoutDisabled?
             </section>
           )}
 
+          {/* Order notes -- entirely optional delivery/handling preference (e.g. "leave at the back
+              door"). Never used to collect payment details: plain text only, never read by the
+              payment call. */}
+          <section className="rounded-[24px] bg-white p-6">
+            <FieldLabel htmlFor="orderNotes">Order notes (optional)</FieldLabel>
+            <TextArea
+              id="orderNotes"
+              value={orderNotes}
+              onChange={(e) => setOrderNotes(e.target.value)}
+              placeholder="e.g. Please leave at the back door, or call on arrival."
+              maxLength={ORDER_NOTES_MAX_LENGTH}
+              aria-describedby="orderNotes-count"
+            />
+            <div className="mt-1 flex items-center justify-between">
+              <FieldError>{orderNotesError ?? undefined}</FieldError>
+              <span id="orderNotes-count" className="text-xs text-muted">
+                {orderNotes.length}/{ORDER_NOTES_MAX_LENGTH}
+              </span>
+            </div>
+          </section>
+
           {/* Payment -- always visible from the start (Phase 3), never a section that only
               appears once ready. Shows a premium placeholder with a live status message until
               every requirement above is satisfied, then smoothly reveals the real Square form. */}
@@ -579,6 +605,7 @@ export function CheckoutClient({ checkoutDisabled = false }: { checkoutDisabled?
                       items: quoteItems,
                       contact,
                       fulfillmentMethod,
+                      orderNotes: orderNotes.trim() || undefined,
                       ...(fulfillmentMethod === "delivery" ? { shippingAddress: delivery } : {}),
                     }}
                     onSuccess={(orderReference) => {

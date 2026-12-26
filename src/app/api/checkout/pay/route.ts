@@ -11,7 +11,7 @@ import { humanPaymentError } from "@/lib/checkout/errorMessages";
 import { isCheckoutDisabled, CHECKOUT_DISABLED_MESSAGE } from "@/lib/checkout/checkoutKillSwitch";
 import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 import { markOrderPaidAndNotify } from "@/lib/checkout/fulfillOrder";
-import { validatePostalCode, validateEmail, validatePhone } from "@/lib/checkout/validation";
+import { validatePostalCode, validateEmail, validatePhone, validateOrderNotes } from "@/lib/checkout/validation";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
 import {
   decideCheckoutAttemptAction,
@@ -48,6 +48,10 @@ interface PayRequestBody {
    *  "pickup" means Ottawa local pickup: $0 shipping, Ontario's point-of-sale HST rate regardless
    *  of any address, a Square PICKUP fulfillment (not SHIPMENT), and no delivery address required. */
   fulfillmentMethod?: "delivery" | "pickup";
+  /** Optional free-text delivery/handling note from the customer (e.g. "leave at the back door,"
+   *  "please call on arrival") -- entirely optional, capped by validateOrderNotes. Never used for
+   *  anything payment-related; stored and displayed as plain text only. */
+  orderNotes?: string;
 }
 
 function badRequest(message: string) {
@@ -84,6 +88,11 @@ export async function POST(request: Request) {
   if (emailError) return badRequest(emailError);
   const phoneError = validatePhone(body.contact.phone);
   if (phoneError) return badRequest(phoneError);
+  const orderNotes = body.orderNotes?.trim() || null;
+  if (orderNotes) {
+    const orderNotesError = validateOrderNotes(orderNotes);
+    if (orderNotesError) return badRequest(orderNotesError);
+  }
   const isPickup = body.fulfillmentMethod === "pickup";
   const addr = body.shippingAddress;
   // A pickup order is never required to supply a delivery address -- it isn't being shipped
@@ -300,6 +309,7 @@ export async function POST(request: Request) {
           currency: "CAD",
           squareLocationId: squareLocationId(),
           checkoutAttemptId: body.checkoutAttemptId ?? null,
+          orderNotes,
         })
         .select("id")
         .single();

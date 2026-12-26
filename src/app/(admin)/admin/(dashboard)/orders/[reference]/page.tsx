@@ -16,7 +16,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
   const { data: order } = await supabaseAdmin
     .from("MapleOrder")
     .select(
-      "id, reference, status, contactName, contactEmail, contactPhone, shippingAddress, subtotalCents, taxCents, shippingCents, totalCents, currency, createdAt, fulfillmentStatus, shippingCarrier, trackingNumber",
+      "id, reference, status, contactName, contactEmail, contactPhone, shippingAddress, subtotalCents, taxCents, shippingCents, totalCents, currency, createdAt, fulfillmentStatus, shippingCarrier, trackingNumber, orderNotes",
     )
     .eq("reference", reference)
     .maybeSingle();
@@ -88,6 +88,13 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
           </a>
         </div>
       </div>
+
+      {order.orderNotes && (
+        <div className="mt-6 rounded-[24px] bg-white p-6">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Customer order notes</p>
+          <p className="mt-2 whitespace-pre-wrap text-sm text-ink-900">{order.orderNotes}</p>
+        </div>
+      )}
 
       {order.status === "PAID" && (
         <div className="mt-6">

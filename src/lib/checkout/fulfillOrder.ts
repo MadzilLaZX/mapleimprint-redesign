@@ -103,9 +103,10 @@ export async function markOrderPaidAndNotify(
   // own separate approval as a database change.
   const { data: orderDetails } = await supabaseAdmin
     .from("MapleOrder")
-    .select("shippingAddress, subtotalCents, shippingCents, taxCents")
+    .select("shippingAddress, subtotalCents, shippingCents, taxCents, squareLocationId, orderNotes")
     .eq("id", orderId)
     .maybeSingle();
+  const dispatchOptions = { orderSquareLocationId: orderDetails?.squareLocationId as string | null | undefined };
   const addressRecord = orderDetails?.shippingAddress as
     | { fulfillmentMethod?: "delivery" | "pickup"; pickupLocation?: { label: string; addressLine1: string; addressLine2: string; city: string; province: string; postalCode: string; hours: { days: string; time: string }[] } }
     | null
@@ -198,7 +199,7 @@ export async function markOrderPaidAndNotify(
     shippingCents: amountBreakdown?.shippingCents,
     totalCents: transitioned.totalCents,
   };
-  if (canDispatchRealFulfillmentSideEffect()) {
+  if (canDispatchRealFulfillmentSideEffect(undefined, undefined, dispatchOptions)) {
     try {
       await appendOrderRow(orderRowPayload);
     } catch (err) {
@@ -248,10 +249,11 @@ export async function markOrderPaidAndNotify(
     totalCents: transitioned.totalCents,
     amountBreakdown,
     fulfillment,
+    orderNotes: (orderDetails?.orderNotes as string | null) ?? null,
     lines: lines ?? [],
   });
   const n8nWebhookUrl = process.env.N8N_ORDER_CONFIRMATION_WEBHOOK_URL;
-  if (n8nWebhookUrl && canDispatchRealFulfillmentSideEffect()) {
+  if (n8nWebhookUrl && canDispatchRealFulfillmentSideEffect(undefined, undefined, dispatchOptions)) {
     try {
       await fetch(n8nWebhookUrl, {
         method: "POST",
@@ -290,12 +292,19 @@ export async function markOrderPaidAndNotify(
  *  exist on MapleOrderLine; amountBreakdown/fulfillment are already computed by the caller for
  *  the customer/owner emails) -- no schema change needed.
  *
- *  Two fields from that same required list are NOT present, and can't be added without a real
- *  product-scope change rather than a payload-shape fix: a per-line supplier SKU/product code
- *  (MapleOrderLine has no such column -- it stores productName/categorySlug/colourName, not a
- *  supplier catalogue code) and special/customer instructions (checkout never collects free-text
- *  order notes anywhere in this codebase today). Both are genuine, pre-existing product gaps, not
- *  something this payload builder can fabricate. */
+ *  Round 3B found a second field from that same required list still missing: special/customer
+ *  instructions (checkout never collected free-text order notes anywhere in this codebase at the
+ *  time). Round 3C added that field end-to-end (checkout form -> validateOrderNotes -> MapleOrder.
+ *  orderNotes, migration 028) and threads it through here as `orderNotes`.
+ *
+ *  The other field from that same required list -- a per-line supplier SKU/product code -- is
+ *  still NOT present, and still can't be added without a real product-scope change rather than a
+ *  payload-shape fix: MapleOrderLine has no such column (it stores productName/categorySlug/
+ *  colourName, not a supplier catalogue code), and this frontend's own product data model
+ *  (src/lib/products.ts) has no per-SKU catalogue at all to source one from -- confirmed by
+ *  reading it this round. Supplier SKUs exist only in the separate catalogue-engine repo's
+ *  ingestion pipeline, which this repo never receives. A genuine, pre-existing product-data gap,
+ *  not something this payload builder can fabricate. */
 export function buildN8nOrderConfirmationPayload(order: {
   orderId: string;
   reference: string;
@@ -304,6 +313,7 @@ export function buildN8nOrderConfirmationPayload(order: {
   totalCents: number;
   amountBreakdown?: { subtotalCents: number; shippingCents: number; taxCents: number };
   fulfillment?: { method: "pickup" | "delivery"; pickupLabel?: string; pickupAddressLine?: string; pickupHoursLines?: string[] };
+  orderNotes?: string | null;
   lines: {
     id: string;
     productName: string;
@@ -328,6 +338,7 @@ export function buildN8nOrderConfirmationPayload(order: {
     totalCents: order.totalCents,
     amountBreakdown: order.amountBreakdown ?? null,
     fulfillment: order.fulfillment ?? null,
+    orderNotes: order.orderNotes ?? null,
     lines: order.lines.map((line) => ({
       orderLineId: line.id,
       productName: line.productName,
@@ -405,8 +416,9 @@ export async function recordRefundAndNotify(
   // notification failure) reach the code below.
   if (!result || result.outcome === "already_notified" || result.outcome === "order_not_eligible") return;
 
-  const { data: order } = await supabaseAdmin.from("MapleOrder").select("totalCents").eq("id", orderId).maybeSingle();
+  const { data: order } = await supabaseAdmin.from("MapleOrder").select("totalCents, squareLocationId").eq("id", orderId).maybeSingle();
   const totalCents = (order?.totalCents as number) ?? result.new_refunded_cents ?? 0;
+  const dispatchOptions = { orderSquareLocationId: order?.squareLocationId as string | null | undefined };
 
   const ownerEmail = process.env.OWNER_NOTIFICATION_EMAIL;
   let notified = !ownerEmail; // nothing configured to notify -- vacuously "done," nothing to retry later.
@@ -447,7 +459,7 @@ export async function recordRefundAndNotify(
     refundedCents,
     isFullRefund,
   };
-  if (canDispatchRealFulfillmentSideEffect()) {
+  if (canDispatchRealFulfillmentSideEffect(undefined, undefined, dispatchOptions)) {
     try {
       await appendRefundRow(refundRowPayload);
     } catch (err) {

@@ -26,6 +26,8 @@ interface PayPayload {
     country: string;
   };
   fulfillmentMethod: "delivery" | "pickup";
+  /** Optional free-text delivery/handling note -- plain text only, never used for payment. */
+  orderNotes?: string;
 }
 
 export function SquarePaymentSection({

@@ -39,6 +39,41 @@ test("canDispatchRealFulfillmentSideEffect defaults to reading live env vars whe
   }
 });
 
+test("canDispatchRealFulfillmentSideEffect refuses a genuine Production deployment when the order's own stored squareLocationId disagrees with the current deployment's configured location -- a Sandbox-origin (or otherwise foreign) order row must never trigger a real side effect even from a genuinely Production deployment", () => {
+  assert.equal(
+    canDispatchRealFulfillmentSideEffect("production", "production", {
+      orderSquareLocationId: "sandbox-location-abc",
+      currentSquareLocationId: "production-location-xyz",
+    }),
+    false,
+  );
+});
+
+test("canDispatchRealFulfillmentSideEffect allows a genuine Production deployment when the order's own stored squareLocationId matches the current deployment's configured location", () => {
+  assert.equal(
+    canDispatchRealFulfillmentSideEffect("production", "production", {
+      orderSquareLocationId: "production-location-xyz",
+      currentSquareLocationId: "production-location-xyz",
+    }),
+    true,
+  );
+});
+
+test("canDispatchRealFulfillmentSideEffect skips the order-location check entirely when no orderSquareLocationId is given -- callers with no specific order in hand (admin diagnostics, the Chit Chats purchase flag) keep the plain deployment-level answer", () => {
+  assert.equal(canDispatchRealFulfillmentSideEffect("production", "production"), true);
+  assert.equal(canDispatchRealFulfillmentSideEffect("production", "production", {}), true);
+});
+
+test("canDispatchRealFulfillmentSideEffect still refuses a non-Production deployment regardless of the order's location id", () => {
+  assert.equal(
+    canDispatchRealFulfillmentSideEffect("preview", "sandbox", {
+      orderSquareLocationId: "sandbox-location-abc",
+      currentSquareLocationId: "sandbox-location-abc",
+    }),
+    false,
+  );
+});
+
 test("captureSimulatedDispatch records a timestamped entry retrievable via getSimulatedDispatchLog, and clearSimulatedDispatchLog empties it", () => {
   clearSimulatedDispatchLog();
   assert.deepEqual(getSimulatedDispatchLog(), []);

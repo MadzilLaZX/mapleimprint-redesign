@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateEmail, validatePhone, validatePostalCode, formatCanadianPostalCode } from "./validation.ts";
+import { validateEmail, validatePhone, validatePostalCode, formatCanadianPostalCode, validateOrderNotes, ORDER_NOTES_MAX_LENGTH } from "./validation.ts";
 
 test("validateEmail rejects empty and malformed addresses, accepts a real one", () => {
   assert.equal(validateEmail(""), "Enter your email address.");
@@ -25,6 +25,19 @@ test("validatePostalCode does not apply the Canadian regex to non-CA addresses",
   // Only a non-empty check applies outside Canada today -- the site ships Canada-only (see this
   // function's own comment), so this just confirms it doesn't wrongly reject a non-CA value.
   assert.equal(validatePostalCode("90210", "US"), null);
+});
+
+test("validateOrderNotes allows empty and ordinary text -- it's entirely optional", () => {
+  assert.equal(validateOrderNotes(""), null);
+  assert.equal(validateOrderNotes("Please leave at the back door."), null);
+});
+
+test("validateOrderNotes rejects text past the length cap, accepts exactly at the cap", () => {
+  assert.equal(validateOrderNotes("a".repeat(ORDER_NOTES_MAX_LENGTH)), null);
+  assert.equal(
+    validateOrderNotes("a".repeat(ORDER_NOTES_MAX_LENGTH + 1)),
+    `Order notes must be ${ORDER_NOTES_MAX_LENGTH} characters or fewer.`,
+  );
 });
 
 test("formatCanadianPostalCode normalizes case and spacing", () => {

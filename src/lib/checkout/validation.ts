@@ -49,6 +49,21 @@ export function validatePostalCode(value: string, country: string): string | nul
   return null;
 }
 
+export const ORDER_NOTES_MAX_LENGTH = 500;
+
+/** Entirely optional (an empty/absent value is always valid) -- this is a free-text field for
+ *  delivery/handling preferences, never a required part of checkout. The only real constraint is
+ *  length, so one customer can't write an unbounded amount of text into every order record (staff
+ *  order views, the n8n payload, and the confirmation email all render this verbatim). This field
+ *  must never be treated as a place to collect payment details -- it is stored and displayed as
+ *  plain text only, never parsed, never forwarded to Square or any payment call. */
+export function validateOrderNotes(value: string): string | null {
+  if (value.length > ORDER_NOTES_MAX_LENGTH) {
+    return `Order notes must be ${ORDER_NOTES_MAX_LENGTH} characters or fewer.`;
+  }
+  return null;
+}
+
 export function formatCanadianPostalCode(value: string): string {
   const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (cleaned.length <= 3) return cleaned;

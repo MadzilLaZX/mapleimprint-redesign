@@ -115,9 +115,10 @@ test("field names match exactly what the real fetch body sends -- orderLineId, n
 // Round 3B Phase 3's payload audit against the directive's required-field list: order/payment
 // status, the tax/shipping/subtotal breakdown, fulfillment method, and each line's own price are
 // all now included (using existing MapleOrderLine columns and the same amountBreakdown/fulfillment
-// already computed for the customer/owner emails) -- see buildN8nOrderConfirmationPayload's header
-// comment for the two fields (supplier SKU, special instructions) that remain genuinely absent
-// because the underlying data doesn't exist anywhere upstream, not because this builder omits it.
+// already computed for the customer/owner emails). Round 3C added `orderNotes` (see the test
+// below) -- see buildN8nOrderConfirmationPayload's header comment for the one field (supplier SKU)
+// that remains genuinely absent because the underlying data doesn't exist anywhere upstream, not
+// because this builder omits it.
 test("includes explicit order/payment status, the amount breakdown, fulfillment method, and each line's own price", () => {
   const payload = buildN8nOrderConfirmationPayload({
     orderId: "order-5",
@@ -152,6 +153,29 @@ test("includes explicit order/payment status, the amount breakdown, fulfillment 
   assert.equal(payload.lines[0].unitPriceCents, 5999);
   assert.equal(payload.lines[0].lineTotalCents, 5999);
   assert.equal(payload.lines[0].customizationType, "CUSTOM");
+});
+
+test("orderNotes passes through verbatim when present, and defaults to null (never undefined) when omitted", () => {
+  const withNotes = buildN8nOrderConfirmationPayload({
+    orderId: "order-notes-1",
+    reference: "MO-TEST-NOTES-1",
+    contactName: "Jamie Customer",
+    contactEmail: "jamie@example.com",
+    totalCents: 1000,
+    orderNotes: "Please leave at the back door.",
+    lines: [],
+  });
+  assert.equal(withNotes.orderNotes, "Please leave at the back door.");
+
+  const withoutNotes = buildN8nOrderConfirmationPayload({
+    orderId: "order-notes-2",
+    reference: "MO-TEST-NOTES-2",
+    contactName: "Jamie Customer",
+    contactEmail: "jamie@example.com",
+    totalCents: 1000,
+    lines: [],
+  });
+  assert.equal(withoutNotes.orderNotes, null);
 });
 
 test("amountBreakdown/fulfillment/line price fields default to null, never undefined or a thrown error, when omitted", () => {

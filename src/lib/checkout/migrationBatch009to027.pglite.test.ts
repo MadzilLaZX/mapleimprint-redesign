@@ -16,6 +16,10 @@ import { createProductionBaselineDb, applyMigration } from "../server/pgliteTest
 // specifically, called out in the directive -- real synthetic data moving through the exact
 // behavior change each one makes. Idempotency (safe to apply twice) is checked wherever a
 // migration's own header claims it, since that claim is a testable fact, not a given.
+//
+// Round 3C added a 028 test below (order notes) on top of this same running db, past the file's
+// own 009-to-027 name -- left unrenamed rather than cascading the rename through package.json and
+// the two docs that already reference this exact filename.
 
 let db: PGlite;
 
@@ -291,6 +295,38 @@ test("027: rls_auto_enable() grant revocation -- documented local-only limitatio
     /function public\.rls_auto_enable\(\) does not exist/,
     "027 only works where Supabase's own platform function already exists -- this bare PGlite instance genuinely doesn't have it, same documented gap as the first full-batch rehearsal",
   );
+});
+
+test("028: orderNotes column on MapleOrder, additive, optional, length-capped at 500", async () => {
+  const pre = await db.query<{ id: string }>(
+    `insert into "MapleOrder" (reference, status, "contactName", "contactEmail", "contactPhone", "shippingAddress", "subtotalCents", "totalCents")
+     values ('MO-PRE-028', 'PAID', 'Pre Existing', 'pre028@example.com', '+1', '{}'::jsonb, 100, 100) returning id`,
+  );
+
+  await applyMigration(db, "028_order_notes.sql");
+
+  const { rows: preAfter } = await db.query<{ orderNotes: string | null }>(
+    `select "orderNotes" from "MapleOrder" where id = $1`,
+    [pre.rows[0].id],
+  );
+  assert.equal(preAfter[0].orderNotes, null, "a pre-existing row must get NULL, not an error, not a fabricated value");
+
+  await db.query(`update "MapleOrder" set "orderNotes" = 'Please leave at the back door.' where id = $1`, [pre.rows[0].id]);
+  const { rows: updated } = await db.query<{ orderNotes: string | null }>(
+    `select "orderNotes" from "MapleOrder" where id = $1`,
+    [pre.rows[0].id],
+  );
+  assert.equal(updated[0].orderNotes, "Please leave at the back door.");
+
+  await assert.rejects(
+    db.query(`update "MapleOrder" set "orderNotes" = $1 where id = $2`, ["x".repeat(501), pre.rows[0].id]),
+    /violates check constraint "MapleOrder_orderNotes_length_check"/,
+    "the database's own cap must reject text past 500 chars even if the app-level check were ever bypassed",
+  );
+  await db.query(`update "MapleOrder" set "orderNotes" = $1 where id = $2`, ["x".repeat(500), pre.rows[0].id]);
+
+  // Idempotency claim ("add column if not exists").
+  await applyMigration(db, "028_order_notes.sql");
 });
 
 test("end-to-end: full lifecycle on the fully-migrated (009-026) schema still behaves correctly", async () => {
