@@ -201,11 +201,18 @@ Windows sandbox's LibreOffice recalc tool failed (`socket.AF_UNIX` doesn't exist
 the formula column has no cached value until a real spreadsheet app opens and recalculates it —
 verified the formula's correctness independently in Python instead (0 mismatches across all 65
 rows) rather than claiming a clean recalc that didn't actually run.
-**Still outstanding**: a direct visual check of a listing/search/homepage-featured page (not just
-a single PDP) for any surface still showing a stale price; product `name` fields (e.g. "— Case of
-36") were deliberately left unchanged (only `description` text was cleaned up) to avoid a riskier,
-broader rename touching SEO titles/breadcrumbs/cart line names/search — flagged as a disclosed
-scope boundary, not an oversight.
+**Found and fixed a real, serious regression by doing exactly this check** (commit `68c93e6`):
+`catalogueDisplayPrice()` — the one CLAUDE.md-mandated function every listing surface must call —
+had no `bundlePricing` branch, so every one of the 65 converted products was STILL showing its
+stale case/pack price (confirmed live: the homepage featured carousel genuinely showed
+$77.22/$77.80/$185.40) everywhere except the product page itself (which calls
+`retailBundleEntryFor` directly and was always correct). Fixed by adding a bundlePricing branch to
+`catalogueDisplayPrice()` itself — centralized, so every caller (homepage, shop, category, search,
+structured data) is fixed at once, not patched one call site at a time. Re-verified live:
+homepage now shows $2.19/$15.59/$18.59. 3 new regression tests.
+Product `name` fields (e.g. "— Case of 36") were deliberately left unchanged (only `description`
+text was cleaned up) to avoid a riskier, broader rename touching SEO titles/breadcrumbs/cart line
+names/search — flagged as a disclosed scope boundary, not an oversight.
 
 ### Phase 10 — universal customization audit
 **Status: audit done (research only); 2 of its findable fixes already applied in Phase 7's
