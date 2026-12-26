@@ -17,15 +17,17 @@ verbatim below as the new source of truth.
 branch) unless/until it needs isolating from Round 4's own history — no merge into `master` either
 way.
 
-**Current Preview (Phase 1/2 fix, commit `93fad3a`):**
-`https://mapleimprint-redesign-gqoepjkts-zaberali855-2993s-projects.vercel.app` — deployed and
-verified READY. Fetched the real rendered HTML of both the mug product page and the mugs
-subcategory listing directly from this Preview: zero occurrences of "Case of 36"/"case of 36"
-anywhere on either page; title reads "11oz Sublimation White Mug"; price reads "$2.19"; "Sold
-individually" and "Blank item, no printing." are present on the product page. This is a genuine
-live-browser-equivalent check against the deployed Preview, not just a local Playwright run,
-satisfying the directive's "verify the deployed commit... inspect the final Preview" requirement
-for this specific fix.
+**Current Preview (Phases 1/2/3/4/6 through commit `77ba069`):**
+`https://mapleimprint-redesign-3ftsnvtye-zaberali855-2993s-projects.vercel.app` — deployed and
+verified READY. Fetched the real rendered HTML of multiple pages directly from this Preview (not
+just local Playwright): the mug product page/listing (zero "Case of 36" anywhere; "$2.19"; "Sold
+individually"; "Blank item, no printing."); the passport holder product page ("Start Your
+Engraving Design", "our team confirms placement", "Add to cart — blank", "Request Custom Quote"
+all present); the canvas-print product page ("Image coming soon" consistent placeholder,
+"custom-quoted to your exact size, depth and frame" present, zero "Price unavailable"/"no
+automated price exists"/"No image yet" anywhere). This satisfies the directive's "verify the
+deployed commit... inspect the final Preview in a browser" requirement for every fix landed so
+far this round.
 
 **Status legend:** Not started · In progress · Implemented · Verified locally · Verified on
 Preview · Externally blocked · Owner approval required.
