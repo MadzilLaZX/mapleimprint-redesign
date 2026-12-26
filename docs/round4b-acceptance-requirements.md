@@ -1,0 +1,226 @@
+# Round 4B — acceptance requirements & persistent checklist
+
+**Purpose**: permanent record of the Round 4B directive, so a future context compaction can never
+lose it again. This file is the resumption anchor for Round 4B — read it first if picking this up
+cold, then resume from the first non-`Verified on Preview`/non-`Owner approval required` row.
+
+**Directive received:** 2026-12-27 (same day as Round 4's consolidated report).
+**Baseline:** application commit `5e5475e`, consolidated-report commit `61fe259`, Preview
+`https://mapleimprint-redesign-2m0t2lhw7-zaberali855-2993s-projects.vercel.app`.
+**Trigger:** owner reports ChatGPT independently browsed the deployed Round 4 Preview and found
+real customer-facing defects the automated test suite did not catch. Round 4 is **not** accepted
+as complete. The owner is also restoring the original three Studio modes and the original 20
+customer journeys (both previously lost to context compaction) — their exact text is preserved
+verbatim below as the new source of truth.
+
+**Branch:** continue on `feature/wall-art-unit-pricing-universal-studio` (the dedicated Round 4
+branch) unless/until it needs isolating from Round 4's own history — no merge into `master` either
+way.
+
+**Status legend:** Not started · In progress · Implemented · Verified locally · Verified on
+Preview · Externally blocked · Owner approval required.
+
+---
+
+## Phase 0 — permanent requirement recovery
+
+| Item | Status | Notes |
+|---|---|---|
+| Read PROJECT-CONTINUITY.md, round4-consolidated-report.md, round4-progress.md, repo instructions, Round 4 code/tests, git history | Verified locally | Done before writing this file. |
+| Create this acceptance doc, capturing all requirements before implementation | Implemented | This file. |
+| Persistent checklist with the 7-state status legend | In progress | Table below; update per requirement as work lands. |
+
+## Phase 1 — critical retail pricing presentation fix
+
+**Reported defect (owner-verified via real browser on the Round 4 Preview):** product titles,
+descriptions and unit labels still show supplier wholesale packaging language
+("Case of 36", "Pack of 5", "Undecorated packs, no printing") next to the already-correct
+individual retail price. Required: a shared retail-presentation layer that derives title/unit
+label/quantity label/description/eligibility from the real bundle data, applied consistently
+across every customer-facing surface, with packaging metadata kept available internally and
+regression tests checking both the number and the rendered words.
+
+| Item | Status | Notes |
+|---|---|---|
+| Investigate underlying product display model (where title/description/unit-label are sourced) | Not started | |
+| Build shared retail-presentation helper (title/unit label/qty label/description/price/eligibility) | Not started | |
+| Apply across: homepage featured/fallback cards, product/collection cards, category/subcategory pages, shop, search results/suggestions, titles, breadcrumbs, descriptions, alt text, metadata, structured data, quantity selectors, blank-purchase & customize descriptions, pricing tables, Studio, Review, cart, checkout, quote requests, confirmation pages, emails, PDFs, internal fulfillment descriptions | Not started | Large surface audit — see per-surface sub-tracking once started. |
+| Preserve existing product IDs/URLs | Not started | |
+| Prevent future supplier imports from reintroducing wholesale labels | Not started | |
+| Regression tests: numeric price AND rendered terminology, real HTML/hydrated output | Not started | |
+
+## Phase 2 — retail tier and commercial verification
+
+| Item | Status | Notes |
+|---|---|---|
+| Investigate mug's 2160-unit / $1.89 tier: original supplier tier, unit basis, pack multiplier, conversion math | Not started | |
+| Audit all converted products for double multiplication/division, bad minimums, missing volume discounts, margin violations, bad shipping weights, inventory inconsistencies | Not started | |
+| Report items needing an owner pricing decision (no invented discounts) | Not started | |
+| Verify the retail-pricing spreadsheet reflects the final corrected implementation | Not started | Depends on Phase 1 fix landing first. |
+
+## Phase 3 — Wall Arts visual experience completion
+
+| Item | Status | Notes |
+|---|---|---|
+| Wall Arts category hero image/visualization | Not started | |
+| Canvas product primary presentation (straight-on, angled/depth, framed, lifestyle room, edge-wrap close-up, multi-photo layout) | Not started | Must be original/authorized assets or honest procedural mockups — never VistaPrint photos, never unrelated stock, never presented as real completed orders. |
+| Product page gallery/thumbnails/frame-depth visualization, size-aware aspect ratio, accessible upload, sticky actions, mobile layout | Not started | |
+| Selected configuration visibly affects preview where feasible | Not started | |
+| Replace "Price unavailable" with honest quote-only wording (customer-facing, no internal engineering detail) | Not started | |
+| Review/keep-or-drop the "firm quote within one business day" promise (owner decision if not already approved) | Owner approval required | |
+| Correct Wall Arts FAQ (currently implies instant ordering/bulk pricing for a quote-only product) | Not started | |
+
+## Phase 4 — complete Canvas Studio acceptance
+
+| Item | Status | Notes |
+|---|---|---|
+| Full feature audit against original requirements (uploads, original-res preservation, single/multi-photo layouts, collage templates, crop/rotate/zoom/reposition/fit/fill/align/snap, text/artwork/bg colour, undo/redo/reset, layers, size/orientation/depth/frame switching, safe-area/bleed/edge-wrap guides, resolution/coverage/blank-edge warnings, straight-on/angled/room preview, persistence/restoration/review/quote-with-artwork) | Not started | Phase 3 (this repo's Round 4) shipped only the baseline contain-fit editor — treat as a near-complete gap, not a partial one, until proven otherwise. |
+| Artwork preserved across size/orientation changes | Not started | |
+| Verified save/restore after refresh | Not started | |
+| Mockups/room backgrounds never enter production artwork; uploads/project data/production art/previews stay separate | Not started | |
+| No invented manufacturing specs; unverified options stay staff-confirmed | Not started | |
+
+## Phase 5 — restored original three Studio modes (mandatory, verbatim from the owner)
+
+> **MODE A — PRODUCT REFERENCE STUDIO**: preferred experience. Use an actual suitable photograph
+> matching product/colour/variant/material/selected view/decoration location. Customers should see
+> their artwork positioned over the appropriate product surface. Use suitable existing gallery
+> photographs. Maximize accurate product-image coverage.
+>
+> **MODE B — PRODUCT TEMPLATE STUDIO**: for products where suitable photography is unavailable but
+> verified manufacturing dimensions exist. Provide verified shapes/geometry where appropriate
+> (rectangular, square, circular, oval, cylindrical wrap, flat panels, irregular verified outlines).
+> Provide printable-area boundaries and safe areas where confirmed. Clearly label illustrative
+> templates.
+>
+> **MODE C — BLANK STUDIO**: for unusual products without suitable photography or verified geometry.
+> Clean editable workspace. Customers can upload artwork, add text/logos/QR codes/shapes, rotate,
+> resize, reposition, manage layers, change colours, edit text, undo/redo, save/restore designs,
+> submit for staff review. Professional message explaining staff will confirm placement (example:
+> "Design your artwork here. Our team will confirm placement and send a proof before production.").
+> No endless spinner. Never represent a blank workspace as an accurate physical proof. Where
+> geometry is unknown: Customize → Review Artwork → Request Quote with Design.
+>
+> **Photo failure recovery**: preserve artwork, accessible Retry, no endless retry loops, bounded
+> loading states, artwork-only staff review where appropriate, never silently approve an inaccurate
+> proof.
+
+| Item | Status | Notes |
+|---|---|---|
+| Map current StudioClient architecture against Mode A/B/C (what exists today vs. what's genuinely new) | Not started | `usesPlacementPreview`/`GENERIC_PLACEMENT_MOCKUP` is the closest existing analog to Mode C; needs verification it actually meets every Mode C requirement (labeling, no spinner, staff-review path), not just that it exists. |
+| Mode A implementation/verification | Not started | |
+| Mode B implementation/verification | Not started | |
+| Mode C implementation/verification | Not started | |
+| Photo-failure recovery (retry, bounded, artwork preserved, no silent false-approval) | Not started | `studioReviewMockupLoadGating.spec.ts` (Round 4) already covers part of this for Mode A photos — re-verify it satisfies the restored wording exactly. |
+| Working Preview examples of each mode | Not started | |
+
+## Phase 6 — engraving customization access
+
+**New owner clarification**: separate design-creation permission from physical-sample approval,
+mockup availability, instant pricing, paid customization, and production approval. Customers should
+be able to design and submit for a staff-reviewed quote even where instant paid production isn't
+yet approved.
+
+| Item | Status | Notes |
+|---|---|---|
+| Investigate whether the current draft gate disables design creation unnecessarily (it currently does — Round 4's own triple-gate blocks the product page entirely) | Not started | |
+| Add a "Personalize This Item" / "Start Your Engraving Design" journey: select product → material/colour → personalize → Studio → review → submit engraving quote | Not started | |
+| Preserve restrictions for genuinely unpublished/unsupported products; never expose restricted draft catalogue records; never enable unverified manufacturing capability or instant paid engraving without approved pricing + sample approval | Not started | |
+| Engraving-specific tools: names/initials/dates/monograms/text/logos/line art/fonts/placement/rotation/alignment/resize/multi-side where verified | Not started | |
+| Per-product spreadsheet: product, URL, publication status, physical-approval status, design-creation status, Studio mode, quote availability, instant-pricing availability, paid-customization availability, remaining restrictions, required owner action — for all 28 products | Not started | |
+
+## Phase 7 — complete product photograph reconciliation
+
+| Item | Status | Notes |
+|---|---|---|
+| Reconcile "36 missing SKUs" (Round 4 Phase 14) against an earlier "669 SanMar products affected by supplier image restrictions" figure — these may be different measurements | Not started | |
+| Separate: no image record / record present but doesn't load / supplier-restricted / regionally restricted (e.g. a Bangladesh-specific failure is not a global failure) / missing Studio images / missing side views / missing variant photos / verified templates / blank-Studio / genuinely verified working photos | Not started | |
+| Count products, variants, and individual image views separately; never count a URL as proof it renders | Not started | |
+| No supplier access-control circumvention, no unauthorized proxies, no unrelated photos | Not started | (standing constraint, not a task) |
+| Updated Excel + CSV reports, with exact absolute local paths, kept private | Not started | |
+
+## Phase 8 — restored original 20 customer journeys (verbatim from the owner)
+
+1. Purchase one blank 11oz mug.
+2. Purchase two blank mugs.
+3. Customize one mug.
+4. Customize two tumblers.
+5. Customize one canvas tote bag.
+6. Engrave one passport holder.
+7. Engrave one bamboo cutting board.
+8. Customize an irregular product using blank Studio.
+9. Create a personalized canvas print.
+10. Upload a photograph and change canvas sizes.
+11. Change canvas orientation.
+12. Change a supported frame configuration.
+13. Review a multi-photo canvas layout.
+14. Submit a design-only quote.
+15. Add a customized product to the cart.
+16. Change quantities after customization.
+17. Cross a volume-discount threshold.
+18. Create a cart containing apparel, mugs and gifts.
+19. Restore saved designs after refreshing.
+20. Recover from an unavailable reference photograph.
+
+| # | Journey | Status | Test file / evidence |
+|---|---|---|---|
+| 1 | Purchase one blank 11oz mug | Not started | |
+| 2 | Purchase two blank mugs | Not started | |
+| 3 | Customize one mug | Not started | |
+| 4 | Customize two tumblers | Not started | |
+| 5 | Customize one canvas tote bag | Not started | |
+| 6 | Engrave one passport holder | Not started | Blocked on Phase 6 landing (no Customize entry point exists yet). |
+| 7 | Engrave one bamboo cutting board | Not started | Same as #6. |
+| 8 | Customize an irregular product using blank Studio | Not started | |
+| 9 | Create a personalized canvas print | Verified locally | `e2e/studioCanvasPrintJourney.spec.ts` (Round 4) — re-map onto this exact numbered journey; re-verify on this round's new Preview once deployed. |
+| 10 | Upload a photograph and change canvas sizes | Not started | |
+| 11 | Change canvas orientation | Not started | |
+| 12 | Change a supported frame configuration | Not started | |
+| 13 | Review a multi-photo canvas layout | Not started | Depends on Phase 4's multi-photo layout feature existing first. |
+| 14 | Submit a design-only quote | In progress | Canvas/drinkware quote-exit paths already proven (`studioToCartToQuote.spec.ts`, `studioCanvasPrintJourney.spec.ts`); needs mapping/evidence against this exact journey number. |
+| 15 | Add a customized product to the cart | Verified locally | Existing apparel/business-card Studio journeys already prove this; map as evidence. |
+| 16 | Change quantities after customization | Not started | |
+| 17 | Cross a volume-discount threshold | Not started | Depends on Phase 2's tier verification. |
+| 18 | Create a cart containing apparel, mugs and gifts | Not started | `cartMultipleProducts.spec.ts` covers apparel-only multi-product; needs extending to mugs+gifts. |
+| 19 | Restore saved designs after refreshing | Verified locally | `SavedDesignsPanel`/reload tests already exist; map as evidence. |
+| 20 | Recover from an unavailable reference photograph | Verified locally | `studioReviewMockupLoadGating.spec.ts` (fixed this round) — map as evidence, re-verify against the restored Mode A wording. |
+
+## Phase 9 — design-to-quote and staff handoff
+
+| Item | Status | Notes |
+|---|---|---|
+| Design-only submission (no payment) works for canvas, engraving, blank Studio, template Studio, quote-only, irregular merchandise | Not started | Canvas confirmed in Round 4; others not yet. |
+| Quote preserves: product identity/URL, variant/colour/material, quantity, dimensions/config, decoration method/location, customer instructions, original artwork, editable project, artwork preview, mockup where available | Not started | |
+| Staff can access required files through the existing authorized workflow; nothing disappears between Studio → Review → quote; no public storage exposure; no admin-auth bypass | Not started | |
+
+## Phase 10 — visual quality and responsiveness
+
+| Item | Status | Notes |
+|---|---|---|
+| Playwright visual passes at 375/390/430/768/1024/1366/1440/1920px across every listed surface | Not started | |
+| Defect sweep: missing photos, wrong price labels, wholesale terms, broken titles, price wrapping, mobile overflow, misaligned controls, excess whitespace, unreachable buttons, empty containers, animation glitches, spinners, layout shift, keyboard nav, mobile keyboard interference, reduced-motion, console errors | Not started | |
+| Before/after screenshots | Not started | |
+
+## Phase 11 — validation and new Preview
+
+| Item | Status | Notes |
+|---|---|---|
+| Full validation suite (typecheck/lint/unit/catalogue pricing+terminology/Studio capability audit/3-mode tests/engraving/canvas/cart/quote/checkout/desktop+mobile Playwright/prod build) | Not started | |
+| Commit focused changes, push branch (no master merge) | Not started | |
+| New Preview if needed, verified READY on the exact deployed commit | Not started | |
+| Browser-confirm: no more "case of 36 mugs for $2.19" on homepage; no wholesale terms in converted titles/descriptions; canvas photography/visualization actually displays; engraving design-to-quote entry point works | Not started | |
+
+## Final consolidated report (22 items requested)
+
+Not started as a standalone deliverable — will be written once enough of the above phases reach
+`Verified on Preview` to report real evidence rather than a repeat of this checklist.
+
+---
+
+## Standing production-safety restrictions (unchanged from Round 4, reconfirmed)
+
+No Production deploy · no merge into `master` · `CHECKOUT_DISABLED=true` stays true in Production ·
+no Production DB/migration changes · no real payments/refunds/fulfillment · no supplier purchases ·
+no unauthorized image hosting · no supplier access-control circumvention · no external
+communications · no fabricated prices or manufacturing specs · no destructive Git operations · no
+disabling existing commercial safeguards.
