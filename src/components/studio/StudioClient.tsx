@@ -30,6 +30,7 @@ import { decorationProfileFor } from "@/lib/studio/productDecorationProfile";
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
 import { canvasPrintConfigFor } from "@/lib/studio/canvasPrintCustomization";
+import { engravingAnswersSessionKey, type EngravingAnswer } from "@/lib/studio/engravingPersonalization";
 import { backgroundUrlFor, printAreaPixelBox, printAreaOverrideFor, printAreasOverlap, PRINT_AREAS } from "@/lib/studio/printAreas";
 import { viewGroupFor } from "@/lib/studio/garmentViews";
 import { resolveTemplateAssets, scaleTemplateObjects, type DesignTemplate } from "@/lib/studio/templates";
@@ -348,6 +349,66 @@ export function StudioClient({ projectId }: { projectId: string }) {
     setSides(syncZIndexToOrder(next));
     dirtySinceLoad.current = true;
   }, []);
+
+  // Round 4 Phase 12: EngravingConfigurator.tsx hands off the customer's filled-in personalization
+  // answers via sessionStorage (same one-time-consumption pattern as CartProvider's
+  // QUOTE_PREFILL_KEY) rather than through /api/studio's create-project body, which only accepts
+  // {type, widthIn, heightIn} per side -- no initial objects. Runs once, right after a freshly
+  // created engraving project's first load (hasAnyObject is false only then; a returning customer
+  // reopening an already-designed project never re-seeds). Currently unreachable in practice:
+  // every engraving product is status: "draft", gated before any customer can reach this project
+  // type at all (see productDecorationProfile.ts's ENGRAVING_SLUGS comment).
+  useEffect(() => {
+    if (!project) return;
+    const profile = decorationProfileFor(project.categorySlug, project.subcategorySlug, false, project.productSlug);
+    if (profile.family !== "engraving") return;
+    const hasAnyObject = project.sides.some((s) => s.objects.length > 0);
+    if (hasAnyObject) return;
+    const key = engravingAnswersSessionKey(project.id);
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return;
+    window.sessionStorage.removeItem(key);
+    let answers: EngravingAnswer[];
+    try {
+      answers = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    const side = project.sides[0]?.sideType ?? "engraving-face";
+    const newObjects = answers
+      .filter((a) => a.value)
+      .map((a, i) =>
+        a.kind === "logo-upload"
+          ? emptyObject("image", {
+              assetUrl: a.value,
+              name: a.label,
+              normalizedX: 0.3,
+              normalizedY: 0.35,
+              normalizedWidth: 0.4,
+              normalizedHeight: 0.3,
+            })
+          : emptyObject("text", {
+              content: a.value,
+              name: a.label,
+              fontFamily: "Inter",
+              fontSize: 28,
+              fill: "#1a1a1a",
+              align: "center",
+              normalizedX: 0.1,
+              normalizedY: 0.08 + i * 0.16,
+              normalizedWidth: 0.8,
+              normalizedHeight: 0.14,
+            }),
+      );
+    if (newObjects.length === 0) return;
+    // One-shot write driven by a browser-only external store (sessionStorage), already removed
+    // above so this can never re-run for the same project -- same precedent as QuoteWizard's own
+    // one-shot sessionStorage-driven setState calls.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    applySides({ [side]: newObjects });
+    setShowOnboarding(false);
+    setActiveTool(null);
+  }, [project, applySides]);
 
   function undo() {
     if (history.past.length === 0) return;
