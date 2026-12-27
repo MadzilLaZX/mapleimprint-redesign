@@ -123,13 +123,14 @@ jobs:
           TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.test_filter || '' }}
           TEST_PROJECT: ${{ matrix.project }}
         run: |
-          ARGS=(--project "$TEST_PROJECT")
+          ARGS=()
           if [ -n "$TEST_FILE" ]; then
             ARGS+=("$TEST_FILE")
           fi
           if [ -n "$TEST_FILTER" ]; then
             ARGS+=(-g "$TEST_FILTER")
           fi
+          ARGS+=(--project "$TEST_PROJECT")
           npx playwright test "${ARGS[@]}"
 
       - name: Upload Playwright report
