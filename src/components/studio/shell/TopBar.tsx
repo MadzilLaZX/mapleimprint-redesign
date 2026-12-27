@@ -54,10 +54,17 @@ export function TopBar({
           type="button"
           onClick={onBack}
           disabled={backPending}
-          className="flex shrink-0 items-center gap-1.5 rounded-full border border-sand px-3 py-1.5 text-xs font-semibold text-ink-900 transition-colors hover:border-ink-950/25 disabled:cursor-wait disabled:opacity-60"
+          aria-label="Back to product page"
+          className="flex shrink-0 items-center gap-1.5 rounded-full border border-sand px-2.5 py-1.5 text-xs font-semibold text-ink-900 transition-colors hover:border-ink-950/25 disabled:cursor-wait disabled:opacity-60 sm:px-3"
         >
           {backPending ? <SpinnerGap className="size-3.5 animate-spin" weight="bold" /> : <ArrowLeft className="size-3.5" weight="bold" />}
-          Product
+          {/* Hidden below sm, same reasoning and aria-label pattern as the Preview button below:
+              found via the Phase 10 visual sweep that at 375px this label plus the always-visible
+              Undo/Redo/Preview/Review controls left the flexible productName/colourName block
+              (min-w-0 below) with almost no width at all -- it rendered as a single truncated
+              character ("1…"/"T…"), not a real product name. Freeing this ~50px is what actually
+              fixes that, since productName is the more important thing to show on a phone. */}
+          <span className="hidden sm:inline" aria-hidden="true">Product</span>
         </button>
         <div className="min-w-0">
           <p className="truncate font-display text-sm font-semibold text-ink-900">{productName}</p>
