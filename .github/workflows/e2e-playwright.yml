@@ -27,6 +27,10 @@ name: Playwright e2e tests
 on:
   workflow_dispatch:
     inputs:
+      test_file:
+        description: "Spec file path/glob under e2e/ (leave blank to run the whole suite)"
+        required: false
+        default: ""
       test_filter:
         description: 'Playwright "-g" grep pattern (leave blank to run the whole e2e/ suite)'
         required: false
@@ -74,10 +78,14 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           CHECKOUT_DISABLED: "true"
+          TEST_FILE: ${{ inputs.test_file }}
           TEST_FILTER: ${{ inputs.test_filter }}
           TEST_PROJECT: ${{ inputs.project }}
         run: |
           ARGS=()
+          if [ -n "$TEST_FILE" ]; then
+            ARGS+=("$TEST_FILE")
+          fi
           if [ -n "$TEST_FILTER" ]; then
             ARGS+=(-g "$TEST_FILTER")
           fi
