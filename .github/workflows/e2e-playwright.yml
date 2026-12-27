@@ -67,7 +67,9 @@ on:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Raised from 30: Phase 10 added a 104-test visual sweep (8 breakpoints x 13 surfaces) on
+    # top of the existing 13 journeys, all still running at workers:1 (playwright.config.ts).
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       # A workflow_dispatch run that picked one specific project (not "all") only runs that one
@@ -116,16 +118,19 @@ jobs:
           # the .env.local step above for why those must stay out of this process's own env.
           CHECKOUT_DISABLED: "true"
           # inputs.* is only populated for workflow_dispatch runs; a push-triggered run (the
-          # bootstrap path -- see the header comment) falls back to validating just the one new
-          # spec this workflow was added for, across both matrix legs (Desktop Chrome, Mobile
-          # Chrome -- see strategy.matrix above).
-          TEST_FILE: ${{ github.event_name == 'workflow_dispatch' && inputs.test_file || 'e2e/restoredCustomerJourneys20.spec.ts' }}
+          # bootstrap path -- see the header comment) falls back to validating every spec this
+          # workflow was specifically added/extended for, across both matrix legs (Desktop
+          # Chrome, Mobile Chrome -- see strategy.matrix above). TEST_FILE may be space-separated
+          # (Playwright's CLI accepts multiple file args); workflow_dispatch's single-file input
+          # still works unchanged since it just splits into a one-element array.
+          TEST_FILE: ${{ github.event_name == 'workflow_dispatch' && inputs.test_file || 'e2e/restoredCustomerJourneys20.spec.ts e2e/visualResponsiveSweep.spec.ts' }}
           TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.test_filter || '' }}
           TEST_PROJECT: ${{ matrix.project }}
         run: |
           ARGS=()
           if [ -n "$TEST_FILE" ]; then
-            ARGS+=("$TEST_FILE")
+            IFS=' ' read -ra FILES <<< "$TEST_FILE"
+            ARGS+=("${FILES[@]}")
           fi
           if [ -n "$TEST_FILTER" ]; then
             ARGS+=(-g "$TEST_FILTER")
@@ -148,3 +153,14 @@ jobs:
           name: test-results-${{ strategy.job-index }}
           path: test-results/
           retention-days: 14
+
+      - name: Upload visual sweep screenshots
+        # Always, not just on failure -- Phase 10's screenshots need human/vision review even
+        # when every automated check (console errors, horizontal overflow) passes.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-sweep-${{ strategy.job-index }}
+          path: test-results/visual-sweep/
+          retention-days: 14
+          if-no-files-found: ignore
