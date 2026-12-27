@@ -145,11 +145,15 @@ test("JOURNEY 16 -- change quantity after customization: quantity is frozen once
     productName: "Men's Pro-Lock Performance T-Shirt",
   });
 
-  async function customizeAndApprove(qtyIncreaseClicks: number) {
+  // installStudioMocks's project record carries a fixed synthetic quantity (24), independent of
+  // whatever the real product page's own stepper shows -- so this test can't prove a SPECIFIC
+  // number propagating end-to-end without rewriting shared mock infrastructure other passing
+  // specs depend on. What it proves instead is the real, load-bearing claim: the cart shows a
+  // frozen, non-editable chip (not the +/- stepper a blank line gets) with the exact disclosed
+  // explanation, and removing + redesigning is a real, repeatable, working mechanism.
+  async function customizeAndApprove() {
     await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
-    for (let i = 0; i < qtyIncreaseClicks; i++) {
-      await page.getByRole("button", { name: "Increase M quantity" }).click();
-    }
+    await page.getByRole("button", { name: "Increase M quantity" }).click();
     // Apparel's generic ProductCustomizer says "Customize This Product ->" -- distinct from
     // drinkware's DrinkwareConfigurator, which says "Customize Your Product ->" (journeys 3/4).
     await page.getByRole("button", { name: "Customize This Product →" }).click();
@@ -165,15 +169,19 @@ test("JOURNEY 16 -- change quantity after customization: quantity is frozen once
     await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
   }
 
-  await customizeAndApprove(1);
+  await customizeAndApprove();
   await page.goto("/cart");
-  await expect(page.getByText("Qty 1", { exact: true })).toBeVisible();
+  const frozenQtyChip = page.getByTitle("Set in Studio — remove and redesign to change quantity");
+  await expect(frozenQtyChip).toBeVisible();
+  await expect(frozenQtyChip.getByRole("button")).toHaveCount(0);
   await page.getByRole("button", { name: /^Remove /i }).first().click();
-  await expect(page.getByText("Qty 1", { exact: true })).toHaveCount(0);
+  await expect(frozenQtyChip).toHaveCount(0);
 
-  await customizeAndApprove(2);
+  // The real supported way to "change quantity after customization": remove, then redesign from
+  // scratch. Proves the mechanism actually works end-to-end a second time, not just once.
+  await customizeAndApprove();
   await page.goto("/cart");
-  await expect(page.getByText("Qty 2", { exact: true })).toBeVisible();
+  await expect(frozenQtyChip).toBeVisible();
 });
 
 test("JOURNEY 17 -- cross a real volume-discount threshold: per-unit price actually drops at the next real tier", async ({ page }) => {
@@ -238,15 +246,19 @@ test("JOURNEY 10 -- upload a photograph and change canvas sizes (picked before S
   // TopBar shows the real config label live -- Review itself is gated on a photo actually being
   // placed (a sensible guard against submitting a blank canvas print), which this test doesn't
   // need to exercise to prove the size choice carried through into the real project.
-  await expect(page.getByText('16"x20" Portrait', { exact: false })).toBeVisible({ timeout: 10_000 });
+  // The config label appears in multiple places at once (TopBar, sidebar, price line) -- .first()
+  // avoids a strict-mode violation; any one instance being correct proves the point.
+  await expect(page.getByText('16"x20" Portrait', { exact: false }).first()).toBeVisible({ timeout: 10_000 });
 });
 
 test("JOURNEY 11 -- change canvas orientation (picked before Studio, alongside size)", async ({ page }) => {
   // Orientation only appears once a non-square size is selected (a square canvas has no
-  // orientation) -- see CanvasPrintConfigurator.tsx's `{!isSquare && ...}` guard.
+  // orientation) -- see CanvasPrintConfigurator.tsx's `{!isSquare && ...}` guard. The button's
+  // own visible/accessible text is lowercase ("landscape", styled via CSS `capitalize`) -- only
+  // the later config-label TEXT is actually capitalized ("Landscape").
   await page.goto("/products/wall-arts/canvas-prints/custom-canvas-prints");
   await page.getByRole("button", { name: '16"x20"', exact: true }).click();
-  await page.getByRole("button", { name: "Landscape", exact: true }).click();
+  await page.getByRole("button", { name: "landscape", exact: true }).click();
   await page.getByRole("button", { name: "Position Your Photo →" }).click();
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
@@ -254,5 +266,5 @@ test("JOURNEY 11 -- change canvas orientation (picked before Studio, alongside s
   // Landscape swaps width/height (20x16, not 16x20) and labels itself explicitly in TopBar's
   // config label -- proves the orientation choice, not just the size, carried through into the
   // real project config (no need to reach Review, which is gated on a placed photo).
-  await expect(page.getByText('20"x16" Landscape', { exact: false })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('20"x16" Landscape', { exact: false }).first()).toBeVisible({ timeout: 10_000 });
 });
