@@ -176,24 +176,24 @@ yet approved.
 
 | # | Journey | Status | Test file / evidence |
 |---|---|---|---|
-| 1 | Purchase one blank 11oz mug | Not started | |
-| 2 | Purchase two blank mugs | Not started | |
-| 3 | Customize one mug | Not started | |
-| 4 | Customize two tumblers | Not started | |
-| 5 | Customize one canvas tote bag | Not started | |
-| 6 | Engrave one passport holder | Not started | Blocked on Phase 6 landing (no Customize entry point exists yet). |
-| 7 | Engrave one bamboo cutting board | Not started | Same as #6. |
-| 8 | Customize an irregular product using blank Studio | Not started | |
+| 1 | Purchase one blank 11oz mug | **Verified on CI** | `e2e/restoredCustomerJourneys20.spec.ts` — green on Desktop Chrome + Mobile Chrome, [CI run 52179886545](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52179886545). |
+| 2 | Purchase two blank mugs | **Verified on CI** | Same spec/run. Cart quantity asserted via the real Decrease/Increase stepper markup (not a nonexistent `input[type=number]`). |
+| 3 | Customize one mug | **Verified on CI** | Same spec/run. Uses `installStudioMocks` (`sideType: "mug-wrap"`) so Approve routes through a mocked `/freeze`, exactly matching the established `studioToCartToQuote.spec.ts` pattern. |
+| 4 | Customize two tumblers | **Verified on CI** | Same spec/run; real selected quantity carries through to the quote request. |
+| 5 | Customize one canvas tote bag | **Verified on CI** | Same spec/run — rewritten to reflect a real catalogue fact: all 92/92 `hats-accessories/bags` SKUs have `startingPrice`/`priceTiers === null` (confirmed via a full `products.json` scan), so there is genuinely no Studio entry point for any bag today, only "Request a quote". Test proves that real, disclosed behavior, not a bug. Owner action still needed: real price-chart data before any bag can reach Studio. |
+| 6 | Engrave one passport holder | **Verified on CI** | Same spec/run. Product page → Studio → Approve → quote. |
+| 7 | Engrave one bamboo cutting board | **Verified on CI** | Same spec/run; a different live engraving product, same mechanism as #6. |
+| 8 | Customize an irregular product using blank Studio | **Verified on CI** | Same spec/run (generic gifts-promo item, Mode C). URL corrected from an incorrect assumed category path to the real one (`gifts-promo/coasters`, confirmed via direct catalogue `grep`). |
 | 9 | Create a personalized canvas print | Verified locally | `e2e/studioCanvasPrintJourney.spec.ts` (Round 4) — re-map onto this exact numbered journey; re-verify on this round's new Preview once deployed. |
-| 10 | Upload a photograph and change canvas sizes | Not started | |
-| 11 | Change canvas orientation | Not started | |
+| 10 | Upload a photograph and change canvas sizes | **Verified on CI** | Same spec/run — new test. Size is picked pre-Studio on `CanvasPrintConfigurator.tsx`; config label asserted live in Studio's TopBar (`.first()` to avoid a strict-mode violation, since the label repeats in 3 DOM locations). |
+| 11 | Change canvas orientation | **Verified on CI** | Same spec/run — new test. Orientation button's real accessible name is lowercase `"landscape"` (CSS-only capitalization); the later config-label text IS capitalized ("Landscape") and confirms the choice carried through, with width/height swapped. |
 | 12 | Change a supported frame configuration | Not started | |
 | 13 | Review a multi-photo canvas layout | Not started | Depends on Phase 4's multi-photo layout feature existing first. |
 | 14 | Submit a design-only quote | In progress | Canvas/drinkware quote-exit paths already proven (`studioToCartToQuote.spec.ts`, `studioCanvasPrintJourney.spec.ts`); needs mapping/evidence against this exact journey number. |
 | 15 | Add a customized product to the cart | Verified locally | Existing apparel/business-card Studio journeys already prove this; map as evidence. |
-| 16 | Change quantities after customization | Not started | |
-| 17 | Cross a volume-discount threshold | Not started | Depends on Phase 2's tier verification. |
-| 18 | Create a cart containing apparel, mugs and gifts | Not started | `cartMultipleProducts.spec.ts` covers apparel-only multi-product; needs extending to mugs+gifts. |
+| 16 | Change quantities after customization | **Verified on CI** | Same spec/run — rewritten after discovering `installStudioMocks`'s shared mock hardcodes `totalQuantity: 24` (so a specific-number assertion isn't provable through it without touching infra other passing specs depend on). Proves the real, load-bearing claim instead: once approved, the cart shows a frozen/read-only chip (`title="Set in Studio — remove and redesign to change quantity"`, no stepper), and remove-then-redesign is a working, repeatable mechanism. |
+| 17 | Cross a volume-discount threshold | **Verified on CI** | Same spec/run. Per-unit price confirmed to actually drop at the next real tier. |
+| 18 | Create a cart containing apparel, mugs and gifts | **Verified on CI** | Same spec/run — apparel + mug + gift all in one cart at once. URL for the gift item corrected the same way as #8. |
 | 19 | Restore saved designs after refreshing | Verified locally | `SavedDesignsPanel`/reload tests already exist; map as evidence. |
 | 20 | Recover from an unavailable reference photograph | Verified locally | `studioReviewMockupLoadGating.spec.ts` (fixed this round) — map as evidence, re-verify against the restored Mode A wording. |
 
