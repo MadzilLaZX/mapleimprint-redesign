@@ -3979,6 +3979,62 @@ const FLAT_PRINT_TEMPLATES: DesignTemplate[] = [
       textSeed({ content: "YOU", fontSize: 16, fontFamily: "Bricolage Grotesque, sans-serif", bold: true, fill: "#FFFFFF", align: "center", letterSpacing: 2, normalizedX: 0.15, normalizedY: 0.5, normalizedWidth: 0.7, normalizedHeight: 0.14 }),
     ],
   },
+  // Round 4B Phase 6: the 18 live, orderable laser-engraving gift products (jotoGiftsCatalog.ts,
+  // slug prefix "engraving-") and every sublimation gift route through the generic "accessory"
+  // family/front location (see BundleConfigurator's isLaserEngravingGift/isSublimationGift and
+  // productDecorationProfile.ts's own comment on why) -- but until now, "accessory" had no
+  // monogram/name-and-date starting composition at all, only the icon+phrase GIFT_GENERATED cards
+  // below, which don't fit a personalization-first engraved item. These two are ordinary starting
+  // compositions the customer can freely edit/move/resize/delete (same as every other template
+  // here) -- NOT a confirmed engraving geometry or stroke spec, which stays with
+  // engravingTemplateMeta on the still-draft 28-product catalogue; see this file's own "no invented
+  // manufacturing specs" convention.
+  {
+    id: "tpl-accessory-monogram",
+    name: "Classic Monogram",
+    category: "minimal",
+    thumbnailUrl: "",
+    productFamilies: ["accessory"],
+    compatiblePrintAreas: ["front"],
+    orientation: "square",
+    tags: ["monogram", "minimal", "letter", "elegant", "engraving", "initials"],
+    linkedAssetIds: [],
+    featured: true,
+    licenseMetadata: "Maple Imprint internal demo template.",
+    status: "published",
+    createdAt: NOW,
+    updatedAt: NOW,
+    objects: [
+      // Classic three-initial monogram: a larger centered surname initial flanked by two smaller
+      // given-name initials, the same convention tpl-mug-monogram/pro-min-monogram-thin use
+      // elsewhere in this library -- just rebuilt here as three independently editable text
+      // objects (not one fixed string) so the customer can freely change or remove any one initial.
+      textSeed({ content: "A", fontSize: 30, fontFamily: "Playfair Display, serif", align: "center", normalizedX: 0.08, normalizedY: 0.42, normalizedWidth: 0.22, normalizedHeight: 0.18 }),
+      textSeed({ content: "M", fontSize: 46, fontFamily: "Playfair Display, serif", bold: true, align: "center", normalizedX: 0.36, normalizedY: 0.32, normalizedWidth: 0.28, normalizedHeight: 0.36 }),
+      textSeed({ content: "B", fontSize: 30, fontFamily: "Playfair Display, serif", align: "center", normalizedX: 0.7, normalizedY: 0.42, normalizedWidth: 0.22, normalizedHeight: 0.18 }),
+    ],
+  },
+  {
+    id: "tpl-accessory-name-date",
+    name: "Name & Date",
+    category: "events",
+    thumbnailUrl: "",
+    productFamilies: ["accessory"],
+    compatiblePrintAreas: ["front"],
+    orientation: "square",
+    tags: ["name", "date", "personalization", "engraving", "gift"],
+    linkedAssetIds: [],
+    featured: true,
+    licenseMetadata: "Maple Imprint internal demo template.",
+    status: "published",
+    createdAt: NOW,
+    updatedAt: NOW,
+    objects: [
+      textSeed({ content: "Your Name", fontSize: 26, fontFamily: "Playfair Display, serif", bold: true, align: "center", normalizedX: 0.1, normalizedY: 0.36, normalizedWidth: 0.8, normalizedHeight: 0.18 }),
+      shapeSeed({ shapeKind: "line", normalizedX: 0.3, normalizedY: 0.58, normalizedWidth: 0.4, normalizedHeight: 0.006 }),
+      textSeed({ content: "MMM DD, YYYY", fontSize: 15, fontFamily: "Manrope, sans-serif", align: "center", letterSpacing: 1.5, normalizedX: 0.1, normalizedY: 0.64, normalizedWidth: 0.8, normalizedHeight: 0.12 }),
+    ],
+  },
   ...STICKER_GENERATED,
   ...GIFT_GENERATED,
 ];
