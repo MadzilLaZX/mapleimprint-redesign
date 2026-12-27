@@ -36,6 +36,7 @@ import { parseCanvasFrameAndDepth, splitCanvasColourName, buildCanvasColourName 
 import { canvasPrintOptionsFor } from "@/lib/houseProducts/wallArtsCatalog";
 import { engravingAnswersSessionKey, type EngravingAnswer } from "@/lib/studio/engravingPersonalization";
 import { backgroundUrlFor, printAreaPixelBox, printAreaOverrideFor, printAreasOverlap, PRINT_AREAS } from "@/lib/studio/printAreas";
+import { studioModeFor, STUDIO_MODE_EXPLANATION } from "@/lib/studio/studioModes";
 import { viewGroupFor } from "@/lib/studio/garmentViews";
 import { resolveTemplateAssets, scaleTemplateObjects, type DesignTemplate } from "@/lib/studio/templates";
 import { syncZIndexToOrder } from "@/lib/studio/syncZIndexToOrder";
@@ -1722,6 +1723,10 @@ export function StudioClient({ projectId }: { projectId: string }) {
     const mockupUrl = activeLocation
       ? backgroundUrlFor(activeLocation.viewType, project.mockupImages, project.colourName, activeLocation.usesPlacementPreview, vesselKind)
       : null;
+    // Round 4B Phase 5: which of the three restored Studio modes the active location actually is,
+    // for the badge/explanation CanvasStage shows -- matches exactly what's on screen (mockupUrl),
+    // rather than re-deriving a separate "has a photo" guess independently.
+    const activeStudioMode = activeLocation ? studioModeFor(activeLocation, mockupUrl) : "A";
     const cropTarget = cropTargetId ? activeObjects.find((o) => o.id === cropTargetId) ?? null : null;
 
     content = (
@@ -1866,10 +1871,13 @@ export function StudioClient({ projectId }: { projectId: string }) {
               />
               {/* The strip itself only carries a quiet dot for REVIEW_REQUIRED (Section 4) — the
                   actual explanation shows here, only for whichever location is currently active,
-                  so it never clutters the selector for the other eight locations. */}
+                  so it never clutters the selector for the other eight locations. Round 4B
+                  Phase 5: Mode C gets the owner's own restored example sentence verbatim rather
+                  than the generic "special placement" line, since that exact wording was given
+                  as required copy, not just a requirement to convey the same idea. */}
               {activeLocation?.status === "REVIEW_REQUIRED" && (
                 <p className="px-1 text-xs text-orange">
-                  Special placement — our team will confirm this location before production.
+                  {activeStudioMode === "C" ? STUDIO_MODE_EXPLANATION.C : "Special placement — our team will confirm this location before production."}
                 </p>
               )}
               {overlappingWith && (
@@ -1947,6 +1955,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
                   onEditCommit={commitTextEdit}
                   onSwitchLocation={handleSelectLocation}
                   placementPreview={activeLocation?.usesPlacementPreview ?? false}
+                  studioMode={activeStudioMode}
                   zoom={zoom}
                   onZoomChange={setZoom}
                   onCancelDragCommit={cancelSpuriousDragCommit}

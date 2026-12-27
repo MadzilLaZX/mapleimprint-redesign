@@ -7,6 +7,7 @@ import { ArrowLeft, Check, SpinnerGap, WarningCircle } from "@phosphor-icons/rea
 import { cn } from "@/lib/cn";
 import { EASE_PREMIUM } from "@/lib/motion";
 import { backgroundUrlFor, printAreaOverrideFor, PRINT_AREAS } from "@/lib/studio/printAreas";
+import { studioModeFor } from "@/lib/studio/studioModes";
 import { groupLocationsByView } from "@/lib/studio/garmentViews";
 import { decorationProfileFor, type DecorationLocation } from "@/lib/studio/productDecorationProfile";
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
@@ -169,6 +170,9 @@ export function ReviewPanel({
               const groupKey = group.view;
               const viewMode = viewModeFor(groupKey);
               const flatPrintAreaIn = flatPrintAreaInFor(primary);
+              const primaryLoc = profile.find((l) => l.id === primary);
+              const primaryMockupUrl = mockupFor(primary);
+              const primaryStudioMode = primaryLoc ? studioModeFor(primaryLoc, primaryMockupUrl) : "A";
               return (
                 <div key={groupKey}>
                   <div className="mb-2 flex items-center justify-between gap-2">
@@ -234,7 +238,8 @@ export function ReviewPanel({
                         active: false,
                         printAreaOverrideIn: printAreaOverrideFor(project.sides, loc),
                       }))}
-                      mockupUrl={mockupFor(primary)}
+                      mockupUrl={primaryMockupUrl}
+                      studioMode={primaryStudioMode}
                       onMockupStatusChange={(status) =>
                         setMockupStatusByGroup((prev) => (prev[groupKey] === status ? prev : { ...prev, [groupKey]: status }))
                       }

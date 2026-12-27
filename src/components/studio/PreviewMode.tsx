@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { ArrowLeft, SpinnerGap } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/cn";
 import { backgroundUrlFor, printAreaOverrideFor, PRINT_AREAS } from "@/lib/studio/printAreas";
+import { studioModeFor } from "@/lib/studio/studioModes";
 import { groupLocationsByView } from "@/lib/studio/garmentViews";
 import { decorationProfileFor, type DecorationLocation } from "@/lib/studio/productDecorationProfile";
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
@@ -92,6 +93,9 @@ export function PreviewMode({
   const primaryLocation = activeGroup?.locations[0];
   const primaryProfile = primaryLocation ? profile.find((l) => l.id === primaryLocation) : null;
   const mockupUrl = primaryProfile ? backgroundUrlFor(primaryProfile.viewType, mockupImages, colourName, primaryProfile.usesPlacementPreview, vesselKind) : null;
+  // Round 4B Phase 5: same Mode A/B/C classification StudioClient computes, so the badge agrees
+  // between the live editor and this review/preview surface for the same location.
+  const activeStudioMode = primaryProfile ? studioModeFor(primaryProfile, mockupUrl) : "A";
 
   const hasBackPhoto = Boolean(mockupImages.back);
   const family = decorationProfileFor(categorySlug, subcategorySlug, hasBackPhoto, productSlug).family;
@@ -191,6 +195,7 @@ export function PreviewMode({
                 onEditRequest={() => {}}
                 onEditCommit={() => {}}
                 readOnly
+                studioMode={activeStudioMode}
               />
             )
           )}

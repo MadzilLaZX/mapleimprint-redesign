@@ -11,6 +11,7 @@ import { localPointToStage } from "@/lib/studio/localCoordinates";
 import type { DesignObjectRecord, DesignSideType } from "@/lib/studio/types";
 import { useFontReady } from "@/lib/studio/fontLoader";
 import { normalizeFontFamilyCss } from "@/lib/studio/fontRegistry";
+import { STUDIO_MODE_BADGE, type StudioMode } from "@/lib/studio/studioModes";
 import { MIN_ZOOM, MAX_ZOOM } from "@/components/studio/shell/ZoomControls";
 
 // All object/print-area math below is done in this fixed "design space" — box coordinates,
@@ -1108,6 +1109,7 @@ export function CanvasStage({
   onSwitchLocation,
   readOnly = false,
   placementPreview = false,
+  studioMode,
   zoom = 1,
   onZoomChange,
   onCancelDragCommit,
@@ -1139,6 +1141,12 @@ export function CanvasStage({
    *  garment silhouette instead — see productDecorationProfile.ts. Swaps the "Print area" badge
    *  for an explicit "Placement Preview" one so a customer never mistakes it for exact photography. */
   placementPreview?: boolean;
+  /** Round 4B Phase 5 — the restored Mode A/B/C classification (studioModes.ts) for whichever
+   *  location this canvas is showing. Optional and purely additive: omitting it keeps the original
+   *  two-state "Print area"/"Placement Preview" badge (every read-only caller that hasn't been
+   *  threaded through yet, e.g. a fixed single-location schematic view). Passing it swaps in the
+   *  three distinct, owner-worded badges/labels instead of collapsing Mode B and Mode C together. */
+  studioMode?: StudioMode;
   zoom?: number;
   /** Lets a two-finger pinch gesture drive the same zoom value the +/- buttons control — omit for
    *  a canvas whose zoom is fixed by its caller (ReviewPanel's read-only cells etc.); pinch then
@@ -1607,14 +1615,19 @@ export function CanvasStage({
           </Layer>
         </Stage>
 
-        {!readOnly && (
+        {/* Round 4B Phase 5: a Mode B/C surface must stay clearly labeled wherever it's shown, not
+            just while actively editing — a customer confirming a design at Review/Preview is
+            exactly when "never represent this as an accurate physical proof" matters most. An
+            explicit `studioMode` therefore renders the badge even when `readOnly`; the original
+            editor-only behavior is unchanged for any caller that hasn't passed one. */}
+        {(studioMode || !readOnly) && (
           <p
             className={cn(
               "pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-white",
               placementPreview ? "bg-orange/90" : "bg-ink-950/80",
             )}
           >
-            {placementPreview ? "Placement Preview" : "Print area"}
+            {studioMode ? STUDIO_MODE_BADGE[studioMode] : placementPreview ? "Placement Preview" : "Print area"}
           </p>
         )}
 
