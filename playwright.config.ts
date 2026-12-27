@@ -33,7 +33,13 @@ export default defineConfig({
   // reasonable (18 tests in ~37s). Raise this only after re-verifying on this same combined set,
   // not just a quick smoke test -- the failures this fixes don't show up until real concurrent
   // load across multiple heavy specs.
-  workers: 2,
+  //
+  // SUPERSEDED 2026-12-28: this dev machine has since hit repeated full-system OOM crashes
+  // (paging file exhaustion, not just test flakiness) running even a single `next dev` instance
+  // alongside this suite. See docs/LOW-MEMORY-DEVELOPMENT.md -- workers is capped at 1 as a
+  // standing restriction until that document says otherwise, superseding the workers=2 finding
+  // above for this machine.
+  workers: 1,
   retries: 0,
   reporter: [["list"], ["html", { open: "never" }]],
   timeout: 30_000,

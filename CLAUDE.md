@@ -1,5 +1,14 @@
 @AGENTS.md
 
+## Low-memory development machine
+
+This development machine has a hard memory ceiling (16 GB RAM) and has frozen/crashed from
+running `next dev` + Playwright + background work concurrently. Read
+`docs/LOW-MEMORY-DEVELOPMENT.md` before any build, full test run, or multi-process work —
+it has binding resource rules (one task/agent/worker/server at a time, memory-usage
+thresholds to check first, how to identify abandoned processes safely) that override any
+other guidance about parallelism or running large test suites.
+
 ## Design philosophy
 
 Maple Imprint's digital experience must consistently prioritize Apple-inspired smoothness,
