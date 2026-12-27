@@ -30,6 +30,16 @@ name: Playwright e2e tests
 #   still a secret here to avoid hardcoding any project-specific identifier into a public file.
 #   SUPABASE_SERVICE_ROLE_KEY is deliberately left unset, matching local dev (e2e/README.md
 #   notes the suite is designed to work without it).
+#
+# These two secrets are written to a throwaway .env.local file (below), NOT exported as env vars
+# on the `npx playwright test` process itself. This matters: playwright.config.ts's own
+# `refuseIfProductionSupabaseUrl` check reads `process.env.NEXT_PUBLIC_SUPABASE_URL` at config-
+# load time, in the SAME Node process that would be running `npx playwright test` -- and one of
+# its two signals compares a candidate URL against "whatever NEXT_PUBLIC_SUPABASE_URL is
+# currently configured as," which is tautologically true for ANY non-empty value once that exact
+# same env var is what gets passed in (as playwright.config.ts does). Locally this never fires
+# because nothing loads .env.local into the parent `npx playwright test` process -- only the
+# `next dev` child process (webServer) reads it, via Next's own dotenv loading, same as here.
 on:
   push:
     branches:
@@ -71,6 +81,16 @@ jobs:
 
       - uses: actions/checkout@v4
 
+      - name: Write .env.local for the next dev server (gitignored, destroyed with the runner)
+        run: |
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          } > .env.local
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -84,8 +104,8 @@ jobs:
 
       - name: Run Playwright
         env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          # Deliberately NOT NEXT_PUBLIC_SUPABASE_URL/ANON_KEY here -- see the header comment and
+          # the .env.local step above for why those must stay out of this process's own env.
           CHECKOUT_DISABLED: "true"
           # inputs.* is only populated for workflow_dispatch runs; a push-triggered run (the
           # bootstrap path -- see the header comment) falls back to validating just the one new
