@@ -190,6 +190,15 @@ for (const bp of BREAKPOINTS) {
         // finish settling before the screenshot, on top of the 150ms already spent per scroll step.
         await page.waitForTimeout(700);
 
+        // Scroll back to the top before screenshotting. Desktop's header is `position: fixed`
+        // (confirmed by inspecting a first-draft run's screenshots: the full nav bar showed up
+        // floating mid-page instead of at the top) -- a fullPage screenshot captures a fixed
+        // element at wherever it was actually rendered at capture time, so ending scrolled at the
+        // bottom put the header in the middle of the stitched image instead of y=0. `once: true`
+        // on every Reveal (see above) means scrolling back up doesn't undo any of their triggers.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.waitForTimeout(200);
+
         const overflowsHorizontally = await page.evaluate(() => {
           const doc = document.documentElement;
           // 1px tolerance for sub-pixel rounding, same margin Playwright itself uses internally.
