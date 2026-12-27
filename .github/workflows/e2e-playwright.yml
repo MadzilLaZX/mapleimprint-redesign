@@ -68,6 +68,14 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # A workflow_dispatch run that picked one specific project (not "all") only runs that one
+      # matrix leg; a push-triggered bootstrap run (no inputs.project) always runs both legs.
+      # (job-level `if` can't reference `matrix`, so the filtering happens here instead, via
+      # fromJSON on a string built from contexts that ARE available at this point: github/inputs.)
+      matrix:
+        project: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.project != 'all' && format('["{0}"]', inputs.project) || '["Desktop Chrome","Mobile Chrome"]') }}
     steps:
       - name: Check required secrets are set
         run: |
@@ -109,20 +117,18 @@ jobs:
           CHECKOUT_DISABLED: "true"
           # inputs.* is only populated for workflow_dispatch runs; a push-triggered run (the
           # bootstrap path -- see the header comment) falls back to validating just the one new
-          # spec this workflow was added for, on Desktop Chrome only.
+          # spec this workflow was added for, across both matrix legs (Desktop Chrome, Mobile
+          # Chrome -- see strategy.matrix above).
           TEST_FILE: ${{ github.event_name == 'workflow_dispatch' && inputs.test_file || 'e2e/restoredCustomerJourneys20.spec.ts' }}
           TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.test_filter || '' }}
-          TEST_PROJECT: ${{ github.event_name == 'workflow_dispatch' && inputs.project || 'Desktop Chrome' }}
+          TEST_PROJECT: ${{ matrix.project }}
         run: |
-          ARGS=()
+          ARGS=(--project "$TEST_PROJECT")
           if [ -n "$TEST_FILE" ]; then
             ARGS+=("$TEST_FILE")
           fi
           if [ -n "$TEST_FILTER" ]; then
             ARGS+=(-g "$TEST_FILTER")
-          fi
-          if [ "$TEST_PROJECT" != "all" ]; then
-            ARGS+=(--project "$TEST_PROJECT")
           fi
           npx playwright test "${ARGS[@]}"
 
@@ -130,7 +136,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ strategy.job-index }}
           path: playwright-report/
           retention-days: 14
 
@@ -138,6 +144,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
+          name: test-results-${{ strategy.job-index }}
           path: test-results/
           retention-days: 14
