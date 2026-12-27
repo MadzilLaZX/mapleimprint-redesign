@@ -10,6 +10,7 @@ import { decorationProfileFor, type DecorationLocation } from "@/lib/studio/prod
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import type { DrinkwareVesselKind } from "@/lib/studio/drinkwareCustomization";
 import type { DesignObjectRecord, DesignProjectRecord, DesignSideRecord, DesignSideType } from "@/lib/studio/types";
+import { Studio3DViewport } from "@/components/studio/Studio3DViewport";
 
 const CanvasStage = dynamic(() => import("@/components/studio/CanvasStage").then((m) => m.CanvasStage), {
   ssr: false,
@@ -96,6 +97,8 @@ export function PreviewMode({
   const family = decorationProfileFor(categorySlug, subcategorySlug, hasBackPhoto, productSlug).family;
   const canShow3D = Boolean(primaryLocation) && !FAMILIES_WITHOUT_3D.includes(family);
   const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  // Round 4B Phase 4/5, Priority 1: same WebGL-failure handling as StudioClient's own 3D toggle.
+  const [threeDUnavailable, setThreeDUnavailable] = useState(false);
   const flatPrintAreaIn = primaryLocation
     ? (printAreaOverrideFor(printAreaOverrides, primaryLocation) ?? (family === "accessory" ? { widthIn: 4, heightIn: 4 } : PRINT_AREAS[primaryLocation]))
     : { widthIn: 4, heightIn: 4 };
@@ -131,10 +134,13 @@ export function PreviewMode({
             <button
               type="button"
               onClick={() => setViewMode("3d")}
+              disabled={threeDUnavailable}
+              title={threeDUnavailable ? "3D preview isn't available on this device — your design is unaffected" : undefined}
               aria-pressed={viewMode === "3d"}
               className={cn(
                 "rounded-full px-2.5 py-1 transition-colors",
                 viewMode === "3d" ? "bg-ink-950 text-white" : "text-ink-900 hover:bg-canvas",
+                threeDUnavailable && "cursor-not-allowed opacity-40 hover:bg-transparent",
               )}
             >
               3D
@@ -150,17 +156,24 @@ export function PreviewMode({
             real height to fit — the column's cross axis is horizontal (it's flex-col), so
             centering it there doesn't stretch children vertically the way row-centering would. */}
         <div className="min-h-0 w-full flex-1">
-          {activeGroup && viewMode === "3d" && canShow3D ? (
-            family === "mug" ? (
-              <Mug3DPreview objects={sides[primaryLocation!] ?? []} kind={vesselKind ?? "mug"} />
-            ) : (
-              <Flat3DPreview
-                objects={sides[primaryLocation!] ?? []}
-                widthIn={flatPrintAreaIn.widthIn}
-                heightIn={flatPrintAreaIn.heightIn}
-                kind={accessoryKindFor(productSlug)}
-              />
-            )
+          {activeGroup && viewMode === "3d" && canShow3D && !threeDUnavailable ? (
+            <Studio3DViewport
+              onUnavailable={() => {
+                setThreeDUnavailable(true);
+                setViewMode("2d");
+              }}
+            >
+              {family === "mug" ? (
+                <Mug3DPreview objects={sides[primaryLocation!] ?? []} kind={vesselKind ?? "mug"} />
+              ) : (
+                <Flat3DPreview
+                  objects={sides[primaryLocation!] ?? []}
+                  widthIn={flatPrintAreaIn.widthIn}
+                  heightIn={flatPrintAreaIn.heightIn}
+                  kind={accessoryKindFor(productSlug)}
+                />
+              )}
+            </Studio3DViewport>
           ) : (
             activeGroup && (
               <CanvasStage

@@ -13,6 +13,7 @@ import { PreviewMode } from "@/components/studio/PreviewMode";
 import { PostCartConfirmation } from "@/components/studio/PostCartConfirmation";
 import { CropModal, type CropFraction } from "@/components/studio/CropModal";
 import { CanvasOptionsEditor } from "@/components/studio/CanvasOptionsEditor";
+import { Studio3DViewport } from "@/components/studio/Studio3DViewport";
 import { ToolRail } from "@/components/studio/shell/ToolRail";
 import { SecondaryPanel } from "@/components/studio/shell/SecondaryPanel";
 import { TopBar } from "@/components/studio/shell/TopBar";
@@ -216,6 +217,9 @@ export function StudioClient({ projectId }: { projectId: string }) {
   // needed: switching location goes through setActiveSide, which this file's own handleSelectLocation
   // already routes through, so resetting there (not here) keeps this a single source of truth.
   const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  // Round 4B Phase 4/5, Priority 1: once a WebGL failure is observed this session, stop offering 3D
+  // at all rather than letting the customer bounce right back into the same failure on every click.
+  const [threeDUnavailable, setThreeDUnavailable] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -1906,14 +1910,19 @@ export function StudioClient({ projectId }: { projectId: string }) {
                   {uploadError || qrError}
                 </div>
               )}
-              {viewMode === "3d" && can3D ? (
+              {viewMode === "3d" && can3D && !threeDUnavailable ? (
                 // 3D is read-only preview, not a second editing surface — same object data as the
                 // 2D canvas, rendered as a rotatable model instead. family === "mug" gets the
                 // vessel-aware preview (mug/tumbler/bottle/glass all have their own real shape);
                 // every other 3D-eligible family gets the generic flat-piece box, sized to this
                 // location's own real print-area dimensions so a card and a banner don't share a
                 // box shaped like neither of them.
-                <div className="h-full w-full">
+                <Studio3DViewport
+                  onUnavailable={() => {
+                    setThreeDUnavailable(true);
+                    setViewMode("2d");
+                  }}
+                >
                   {family === "mug" ? (
                     <Mug3DPreview objects={activeObjects} kind={vesselKind ?? "mug"} />
                   ) : (
@@ -1925,7 +1934,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
                       {...(family === "canvas" ? parseCanvasFrameAndDepth(project?.colourName) : {})}
                     />
                   )}
-                </div>
+                </Studio3DViewport>
               ) : (
                 <CanvasStage
                   layers={compositeLayers}
@@ -2006,10 +2015,13 @@ export function StudioClient({ projectId }: { projectId: string }) {
                     <button
                       type="button"
                       onClick={() => setViewMode("3d")}
+                      disabled={threeDUnavailable}
+                      title={threeDUnavailable ? "3D preview isn't available on this device — your design is unaffected" : undefined}
                       aria-pressed={viewMode === "3d"}
                       className={cn(
                         "rounded-full px-3.5 py-1.5 transition-colors",
                         viewMode === "3d" ? "bg-ink-950 text-white" : "text-ink-900 hover:bg-canvas",
+                        threeDUnavailable && "cursor-not-allowed opacity-40 hover:bg-transparent",
                       )}
                     >
                       3D

@@ -12,6 +12,7 @@ import { decorationProfileFor, type DecorationLocation } from "@/lib/studio/prod
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import type { DrinkwareVesselKind } from "@/lib/studio/drinkwareCustomization";
 import type { DesignObjectRecord, DesignProjectRecord, DesignSideType } from "@/lib/studio/types";
+import { Studio3DViewport } from "@/components/studio/Studio3DViewport";
 
 const CanvasStage = dynamic(() => import("@/components/studio/CanvasStage").then((m) => m.CanvasStage), {
   ssr: false,
@@ -109,6 +110,10 @@ export function ReviewPanel({
   const viewModeFor = (groupKey: string) => viewModeByGroup[groupKey] ?? "2d";
   const setViewModeFor = (groupKey: string, mode: "2d" | "3d") =>
     setViewModeByGroup((prev) => ({ ...prev, [groupKey]: mode }));
+  // Round 4B Phase 4/5, Priority 1: same WebGL-failure handling as StudioClient's own 3D toggle --
+  // one flag for the whole panel (not per-group), since WebGL availability is a device property,
+  // not something that differs between a product's front and back view.
+  const [threeDUnavailable, setThreeDUnavailable] = useState(false);
 
   // A customer must never approve a design whose product photo genuinely failed to load --
   // "idle" (no photo for this location by design -- a generic silhouette/placement preview) never
@@ -187,10 +192,13 @@ export function ReviewPanel({
                         <button
                           type="button"
                           onClick={() => setViewModeFor(groupKey, "3d")}
+                          disabled={threeDUnavailable}
+                          title={threeDUnavailable ? "3D preview isn't available on this device — your design is unaffected" : undefined}
                           aria-pressed={viewMode === "3d"}
                           className={cn(
                             "rounded-full px-2.5 py-1 transition-colors",
                             viewMode === "3d" ? "bg-ink-950 text-white" : "text-ink-900 hover:bg-canvas",
+                            threeDUnavailable && "cursor-not-allowed opacity-40 hover:bg-transparent",
                           )}
                         >
                           3D
@@ -198,18 +206,25 @@ export function ReviewPanel({
                       </div>
                     )}
                   </div>
-                  {viewMode === "3d" && canShow3D ? (
+                  {viewMode === "3d" && canShow3D && !threeDUnavailable ? (
                     <div className="mx-auto aspect-[4/5] w-full max-w-[420px] overflow-hidden rounded-3xl bg-white">
-                      {family === "mug" ? (
-                        <Mug3DPreview objects={sides[primary] ?? []} kind={vesselKind ?? "mug"} />
-                      ) : (
-                        <Flat3DPreview
-                          objects={sides[primary] ?? []}
-                          widthIn={flatPrintAreaIn.widthIn}
-                          heightIn={flatPrintAreaIn.heightIn}
-                          kind={accessoryKindFor(project.productSlug)}
-                        />
-                      )}
+                      <Studio3DViewport
+                        onUnavailable={() => {
+                          setThreeDUnavailable(true);
+                          setViewModeFor(groupKey, "2d");
+                        }}
+                      >
+                        {family === "mug" ? (
+                          <Mug3DPreview objects={sides[primary] ?? []} kind={vesselKind ?? "mug"} />
+                        ) : (
+                          <Flat3DPreview
+                            objects={sides[primary] ?? []}
+                            widthIn={flatPrintAreaIn.widthIn}
+                            heightIn={flatPrintAreaIn.heightIn}
+                            kind={accessoryKindFor(project.productSlug)}
+                          />
+                        )}
+                      </Studio3DViewport>
                     </div>
                   ) : (
                     <CanvasStage
