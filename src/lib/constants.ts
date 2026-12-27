@@ -167,7 +167,10 @@ export const PRODUCT_CATEGORIES = [
     // it (the "never create empty storefront categories" rule) -- add to this array only once a
     // real product exists for it.
     subcategories: ["Canvas Prints"],
-    cover: "/images/products/wall-arts.jpg",
+    // Round 4B Phase 4, Priority 2: original AI-generated illustrative scene (owner-approved, see
+    // docs/wall-arts-image-generation-brief.md) -- a generic landscape canvas print in a neutral
+    // living room, never presented as a real completed customer order.
+    cover: "/images/products/wall-arts.webp",
   },
 ] as const;
 

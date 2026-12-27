@@ -14,9 +14,12 @@
 // all investigated (Phase 2) but have no confirmed Maple-producible specs yet, so none of them are
 // listed here -- only a real, sellable product belongs in the catalogue (never an empty category).
 //
-// No real product photography exists yet for this brand-new line -- images is deliberately empty
-// rather than borrowing an unrelated photo or fabricating one. Tracked as an owner action item in
-// docs/reports/studio-image-coverage.xlsx once Phase 14 is built.
+// Round 4B Phase 4, Priority 2: real product photography still doesn't exist for this brand-new
+// line, but the owner has now approved a set of original, AI-generated illustrative mockups (see
+// docs/wall-arts-image-generation-brief.md) showing a generic, non-identifiable landscape photo on
+// a real, disclosed configuration (size/depth/frame from canvasPrintOptions below, never invented).
+// These are honest illustrative visualizations, not photographs of an actual completed customer
+// order -- every one of them shows the same placeholder scene, never a real customer's own photo.
 import type { CatalogueProduct } from "@/lib/products";
 
 export const WALL_ARTS_CATALOGUE: CatalogueProduct[] = [
@@ -31,7 +34,15 @@ export const WALL_ARTS_CATALOGUE: CatalogueProduct[] = [
       "frame and ready to hang. Pick your size, canvas depth and frame finish, then position your " +
       "photo right here in Maple Studio — we'll confirm the best options for your image and send " +
       "a firm quote within one business day.",
-    images: [],
+    images: [
+      { url: "/images/products/subcategories/wall-arts/canvas-prints-front.webp", colourName: null, imageType: "front" },
+      { url: "/images/products/subcategories/wall-arts/canvas-prints-angled.webp", colourName: null, imageType: "angled" },
+      { url: "/images/products/subcategories/wall-arts/canvas-prints-framed.webp", colourName: null, imageType: "framed" },
+      { url: "/images/products/subcategories/wall-arts/canvas-prints-edge-detail.webp", colourName: null, imageType: "edge-wrap" },
+      { url: "/images/products/subcategories/wall-arts/canvas-prints-black-frame.webp", colourName: null, imageType: "finish" },
+      { url: "/images/products/subcategories/wall-arts/canvas-prints-collage.webp", colourName: null, imageType: "collage" },
+      { url: "/images/products/subcategories/wall-arts/canvas-prints-room.webp", colourName: null, imageType: "room" },
+    ],
     colours: [],
     sizes: [],
     variants: [],

@@ -326,9 +326,38 @@ export function Flat3DPreview({
 }) {
   const [texture, setTexture] = useState<THREE.CanvasTexture | null>(null);
   const [loading, setLoading] = useState(true);
+  const [roomTexture, setRoomTexture] = useState<THREE.Texture | null>(null);
 
   const boxW = 1024;
   const boxH = Math.round(boxW * (heightIn / widthIn));
+
+  // Round 4B Phase 4, Priority 3 (room visualization): replaces the plain flat tint with the
+  // owner-approved illustrative room plate (see docs/wall-arts-image-generation-brief.md) -- a
+  // real, empty room photo meant for exactly this kind of overlay, not a precomposed hero shot.
+  // Only loaded when actually needed (framed canvas prints); `color` below stays the fallback tint
+  // while loading or if the load ever fails, so this can never show a broken/blank backdrop.
+  useEffect(() => {
+    if (!(kind === "flat" && frameColor)) return;
+    let cancelled = false;
+    new THREE.TextureLoader().load("/images/products/subcategories/wall-arts/studio-room-plate.webp", (tex) => {
+      if (cancelled) return;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      // The plate is a 3:2 landscape photo on a square backdrop plane -- crop to "cover" (center
+      // horizontal slice) rather than stretching it into a square.
+      const imageAspect = tex.image.width / tex.image.height;
+      if (imageAspect > 1) {
+        tex.repeat.set(1 / imageAspect, 1);
+        tex.offset.set((1 - 1 / imageAspect) / 2, 0);
+      } else {
+        tex.repeat.set(1, imageAspect);
+        tex.offset.set(0, (1 - imageAspect) / 2);
+      }
+      setRoomTexture(tex);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, frameColor]);
 
   useEffect(() => {
     let cancelled = false;
@@ -426,14 +455,21 @@ export function Flat3DPreview({
         {kind === "notebook" && <NotebookModel texture={texture} />}
         {kind === "phone-stand" && <PhoneStandModel texture={texture} />}
         {kind === "flat" && <PieceModel texture={texture} width={dims.width} height={dims.height} depth={dims.depth} frameColor={frameColor} />}
-        {/* Round 4B Phase 4/5: a plain, honestly-flat "wall" backdrop behind a framed canvas --
-            never a photographed room, just a neutral tint so the piece doesn't float against pure
-            void. Only shown when a real frame finish was selected (frameColor set), so every other
-            flat product's scene is completely unchanged. */}
+        {/* Round 4B Phase 4/5: a "wall" backdrop behind a framed canvas, so the piece doesn't float
+            against pure void -- a neutral tint while the room plate loads (or if it ever fails to),
+            the real owner-approved illustrative room photo once it has (see the roomTexture effect
+            above; "Illustrative preview" caption below still applies either way). Only shown when a
+            real frame finish was selected (frameColor set), so every other flat product's scene is
+            completely unchanged. */}
         {kind === "flat" && frameColor && (
           <mesh position={[0, 0, -dims.depth * 2 - 0.3]}>
             <planeGeometry args={[shadowScale * 1.4, shadowScale * 1.4]} />
-            <meshStandardMaterial color="#EDE9E0" roughness={1} metalness={0} />
+            <meshStandardMaterial
+              map={roomTexture ?? undefined}
+              color={roomTexture ? "#ffffff" : "#EDE9E0"}
+              roughness={1}
+              metalness={0}
+            />
           </mesh>
         )}
         <ContactShadows position={[0, shadowY, 0]} opacity={0.3} scale={shadowScale} blur={2.2} far={2} />
