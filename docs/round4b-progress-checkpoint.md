@@ -51,9 +51,22 @@ Last updated: 2026-12-28.
 
 ## Current task
 
-Phase 8 is complete. Next: update the Phase 8 table in `docs/round4b-acceptance-requirements.md`
-with this real evidence (commit + CI run links, pass/fail per journey), then start Phase 9
-(design-to-quote and staff handoff verification).
+Phase 8 and Phase 9 are both complete. Phase 9 (design-to-quote and staff handoff) was verified
+by full source-level audit rather than a new e2e test, because `POST /api/quote` fires real
+external side effects (Google Sheets row + email/Telegram notification) on every call — writing
+a test that hits the real route would violate the standing "no external communications"
+restriction. Traced `QuoteCartHandoff` from all 7 construction sites through to
+`QuoteRequestLine`/`DesignProject.exportedFiles`, and confirmed admin file access/auth gating
+(`src/proxy.ts`, `e2e/adminFulfillmentAuth.spec.ts`). Two pre-existing, non-blocking gaps found
+and disclosed (not fixed): `decorationMethod`/`placements` are quote-level not line-level, and
+the real Production storage bucket is still public (already tracked separately in
+`docs/private-bucket-cutover.md`/`scripts/production-readiness-checks.sql` — a go-live item, not
+something to touch now). Full detail in the Phase 9 table of
+`docs/round4b-acceptance-requirements.md`.
+
+Next: Phase 10 — eight-breakpoint visual/responsive sweep + defect checklist. Per the low-memory
+directive, this should run via the CI workflow (extend `.github/workflows/e2e-playwright.yml` or
+add a parallel one), not locally.
 
 Known, disclosed (not fixed — owner-action item): **every** `hats-accessories/bags` product
 (92/92, confirmed via `products.json`) has `startingPrice`/`priceTiers === null`, so none of
@@ -62,7 +75,6 @@ owner before any tote bag can be customized through Studio.
 
 ## Remaining (not started this round)
 
-- Phase 9 — design-to-quote and staff handoff verification.
 - Phase 10 — eight-breakpoint visual/responsive sweep + defect checklist (run via CI, not the
   laptop, per the low-memory directive).
 - Phase 11 — full validation suite, commit, push, new Preview deploy + verification.
@@ -118,7 +130,7 @@ fixed — kept here so a fresh session doesn't need to rediscover them):**
 
 ## Next safe action
 
-1. Update the Phase 8 table in `docs/round4b-acceptance-requirements.md` with real evidence
-   (CI run [52179886545](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52179886545),
-   both projects green) for journeys 1–8, 10, 11, 16–18, then commit.
-2. Start Phase 9 — design-to-quote and staff handoff verification.
+1. Start Phase 10 — eight-breakpoint visual/responsive sweep + defect checklist. Plan to run it
+   via a new or extended GitHub Actions workflow (Playwright has built-in viewport emulation —
+   no need for 8 separate browser launches, just 8 `page.setViewportSize()` calls per surface),
+   not locally, per the low-memory directive.
