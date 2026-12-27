@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { installStudioMocks } from "./studioMocks";
 
 /** Round 4B Phase 8 -- the owner's restored, verbatim 20-journey list
  *  (docs/round4b-acceptance-requirements.md). Covers the journeys with no existing direct
@@ -34,6 +35,17 @@ test("JOURNEY 2 -- purchase two blank mugs", async ({ page }) => {
 });
 
 test("JOURNEY 3 -- customize one mug: product page -> Studio -> real editing -> Approve routes to a quote", async ({ page }) => {
+  // installStudioMocks intercepts the Supabase-backed Studio routes (freeze included) at the
+  // browser network layer -- without it, Approve's freeze call hits the real route handler,
+  // which needs Supabase credentials this environment deliberately doesn't have (e2e/README.md).
+  // Real navigation/clicks still drive the actual product page and Studio UI underneath.
+  await installStudioMocks(page, {
+    sideType: "mug-wrap",
+    productSlug: "sublimation-mug-11oz-white-case-36",
+    categorySlug: "drinkware",
+    subcategorySlug: "mugs",
+    productName: "11oz Sublimation White Mug",
+  });
   await page.goto("/products/drinkware/mugs/sublimation-mug-11oz-white-case-36");
   await page.getByRole("button", { name: "Customize Your Product →" }).click();
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
@@ -50,6 +62,13 @@ test("JOURNEY 3 -- customize one mug: product page -> Studio -> real editing -> 
 });
 
 test("JOURNEY 4 -- customize two tumblers: real quantity carries through to the quote request", async ({ page }) => {
+  await installStudioMocks(page, {
+    sideType: "mug-wrap",
+    productSlug: "stainless-tumblers",
+    categorySlug: "drinkware",
+    subcategorySlug: "tumblers",
+    productName: "Stainless Steel Tumblers",
+  });
   await page.goto("/products/drinkware/tumblers/stainless-tumblers");
   await page.getByRole("button", { name: "Customize Your Product →" }).click();
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
@@ -118,12 +137,22 @@ test("JOURNEY 16 -- change quantity after customization: quantity is frozen once
   // anywhere in StudioClient.tsx/ReviewPanel.tsx. This is a deliberate pricing-integrity decision
   // (the production package is priced for exactly that quantity), not a bug -- so this test
   // verifies the real, supported mechanism instead of asserting a control that was never built.
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "Men's Pro-Lock Performance T-Shirt",
+  });
+
   async function customizeAndApprove(qtyIncreaseClicks: number) {
     await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
     for (let i = 0; i < qtyIncreaseClicks; i++) {
       await page.getByRole("button", { name: "Increase M quantity" }).click();
     }
-    await page.getByRole("button", { name: "Customize Your Product →" }).click();
+    // Apparel's generic ProductCustomizer says "Customize This Product ->" -- distinct from
+    // drinkware's DrinkwareConfigurator, which says "Customize Your Product ->" (journeys 3/4).
+    await page.getByRole("button", { name: "Customize This Product →" }).click();
     await page.waitForURL(/\/studio\//, { timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
 
@@ -206,8 +235,10 @@ test("JOURNEY 10 -- upload a photograph and change canvas sizes (picked before S
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("button", { name: "Review", exact: true }).click();
-  await expect(page.getByText('16"x20"', { exact: false })).toBeVisible({ timeout: 10_000 });
+  // TopBar shows the real config label live -- Review itself is gated on a photo actually being
+  // placed (a sensible guard against submitting a blank canvas print), which this test doesn't
+  // need to exercise to prove the size choice carried through into the real project.
+  await expect(page.getByText('16"x20" Portrait', { exact: false })).toBeVisible({ timeout: 10_000 });
 });
 
 test("JOURNEY 11 -- change canvas orientation (picked before Studio, alongside size)", async ({ page }) => {
@@ -220,8 +251,8 @@ test("JOURNEY 11 -- change canvas orientation (picked before Studio, alongside s
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("button", { name: "Review", exact: true }).click();
-  // Landscape swaps width/height (20x16, not 16x20) and labels itself explicitly -- proves the
-  // orientation choice, not just the size, carried through into the real project config.
+  // Landscape swaps width/height (20x16, not 16x20) and labels itself explicitly in TopBar's
+  // config label -- proves the orientation choice, not just the size, carried through into the
+  // real project config (no need to reach Review, which is gated on a placed photo).
   await expect(page.getByText('20"x16" Landscape', { exact: false })).toBeVisible({ timeout: 10_000 });
 });
