@@ -1,0 +1,103 @@
+name: Playwright e2e tests
+
+# Runs this repo's Playwright suite against `next dev` on a GitHub-hosted runner instead of a
+# developer's own laptop. Added 2026-12-28 after repeated full-system OOM crashes running
+# `next dev` + Playwright locally -- see docs/LOW-MEMORY-DEVELOPMENT.md. Every Supabase-writing
+# route the suite exercises is intercepted at the browser network layer (e2e/README.md) before
+# it ever reaches the dev server, so this never writes to a real Supabase project, sends a real
+# email, or makes a real payment -- regardless of which Supabase project the secrets below point
+# at. playwright.config.ts's own `refuseIfProductionSupabaseUrl` check also fails the whole run
+# closed if NEXT_PUBLIC_SUPABASE_URL secret is ever pointed at the known Production project.
+#
+# CHECKOUT_DISABLED is force-set to "true" below and is NOT overridable by a workflow input --
+# this job must never be able to exercise a real checkout path, in CI or anywhere else.
+#
+# Deliberately workflow_dispatch-only for now (no automatic push/PR trigger), matching this
+# repo's existing staged-rollout convention (see preview-notification-retry-sweep.yml's own
+# header comment): first a supervised manual run, then add automatic triggers as a deliberate
+# follow-up once that run is confirmed green.
+#
+# Required repo secrets (Settings > Secrets and variables > Actions):
+#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY -- reuse the same staging/dev
+#   Supabase project values already in this project's local .env.local. The anon key is not a
+#   secret by Supabase's own design (RLS enforces access control, not key secrecy), but it's
+#   still a secret here to avoid hardcoding any project-specific identifier into a public file.
+#   SUPABASE_SERVICE_ROLE_KEY is deliberately left unset, matching local dev (e2e/README.md
+#   notes the suite is designed to work without it).
+on:
+  workflow_dispatch:
+    inputs:
+      test_filter:
+        description: 'Playwright "-g" grep pattern (leave blank to run the whole e2e/ suite)'
+        required: false
+        default: ""
+      project:
+        description: "Playwright project to run"
+        required: false
+        default: "Desktop Chrome"
+        type: choice
+        options:
+          - "Desktop Chrome"
+          - "Mobile Chrome"
+          - "all"
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check required secrets are set
+        run: |
+          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "::error::NEXT_PUBLIC_SUPABASE_URL and/or NEXT_PUBLIC_SUPABASE_ANON_KEY repo secrets are not set. Refusing to start the dev server without them."
+            exit 1
+          fi
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright's Chromium (only browser this repo uses)
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          CHECKOUT_DISABLED: "true"
+          TEST_FILTER: ${{ inputs.test_filter }}
+          TEST_PROJECT: ${{ inputs.project }}
+        run: |
+          ARGS=()
+          if [ -n "$TEST_FILTER" ]; then
+            ARGS+=(-g "$TEST_FILTER")
+          fi
+          if [ "$TEST_PROJECT" != "all" ]; then
+            ARGS+=(--project "$TEST_PROJECT")
+          fi
+          npx playwright test "${ARGS[@]}"
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Upload failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          retention-days: 14
