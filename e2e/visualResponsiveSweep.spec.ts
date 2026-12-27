@@ -165,6 +165,31 @@ for (const bp of BREAKPOINTS) {
         // loop busy indefinitely and would never reach "idle".
         await page.waitForTimeout(500);
 
+        // Scroll the full page in viewport-height steps before screenshotting. Most marketing
+        // sections on this site (src/components/home/*, etc.) are wrapped in <Reveal>
+        // (src/components/ui/Reveal.tsx), which uses framer-motion's `whileInView` — invisible
+        // (opacity: 0) until scrolled into the browser's actual viewport. A fullPage screenshot
+        // taken from an unscrolled page captures those sections before that ever happens, which
+        // looks exactly like a real "excess whitespace"/"missing photos" defect but isn't one —
+        // confirmed by inspecting the first (pre-fix) run's screenshots, which showed ~2 empty
+        // viewport-heights right after the homepage hero where ShopPreview/TrustStrip render
+        // for a real scrolling visitor. `once: true` on every Reveal means one pass is enough;
+        // no need to scroll back up before the final screenshot.
+        const viewportHeight = page.viewportSize()?.height ?? 800;
+        await page.evaluate(async (step) => {
+          const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+          let scrolled = 0;
+          const max = document.documentElement.scrollHeight;
+          while (scrolled < max) {
+            scrolled += step;
+            window.scrollTo(0, scrolled);
+            await sleep(150);
+          }
+        }, viewportHeight);
+        // Reveal's transition is 700ms -- give the last-triggered section's animation time to
+        // finish settling before the screenshot, on top of the 150ms already spent per scroll step.
+        await page.waitForTimeout(700);
+
         const overflowsHorizontally = await page.evaluate(() => {
           const doc = document.documentElement;
           // 1px tolerance for sub-pixel rounding, same margin Playwright itself uses internally.
