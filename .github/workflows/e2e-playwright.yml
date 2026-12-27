@@ -12,10 +12,16 @@ name: Playwright e2e tests
 # CHECKOUT_DISABLED is force-set to "true" below and is NOT overridable by a workflow input --
 # this job must never be able to exercise a real checkout path, in CI or anywhere else.
 #
-# Deliberately workflow_dispatch-only for now (no automatic push/PR trigger), matching this
-# repo's existing staged-rollout convention (see preview-notification-retry-sweep.yml's own
-# header comment): first a supervised manual run, then add automatic triggers as a deliberate
-# follow-up once that run is confirmed green.
+# workflow_dispatch only runs a workflow that already exists on the repo's default branch --
+# a GitHub platform limitation, not a choice here -- so it can't be used for the very first
+# supervised run of a brand-new workflow from a feature branch (this repo's standing
+# restrictions forbid merging to master just to register it). The `push` trigger below is
+# scoped to this exact feature branch ONLY, specifically so that first supervised run can
+# happen without touching master; it runs the one new spec this workflow was added to validate
+# by default. Once this workflow has a confirmed green run and is merged to master through the
+# repo's normal review process, workflow_dispatch becomes usable for arbitrary on-demand runs
+# and this branch-scoped push trigger should be removed (it's a bootstrap, not the long-term
+# trigger).
 #
 # Required repo secrets (Settings > Secrets and variables > Actions):
 #   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY -- reuse the same staging/dev
@@ -25,6 +31,9 @@ name: Playwright e2e tests
 #   SUPABASE_SERVICE_ROLE_KEY is deliberately left unset, matching local dev (e2e/README.md
 #   notes the suite is designed to work without it).
 on:
+  push:
+    branches:
+      - feature/wall-art-unit-pricing-universal-studio
   workflow_dispatch:
     inputs:
       test_file:
@@ -78,9 +87,12 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           CHECKOUT_DISABLED: "true"
-          TEST_FILE: ${{ inputs.test_file }}
-          TEST_FILTER: ${{ inputs.test_filter }}
-          TEST_PROJECT: ${{ inputs.project }}
+          # inputs.* is only populated for workflow_dispatch runs; a push-triggered run (the
+          # bootstrap path -- see the header comment) falls back to validating just the one new
+          # spec this workflow was added for, on Desktop Chrome only.
+          TEST_FILE: ${{ github.event_name == 'workflow_dispatch' && inputs.test_file || 'e2e/restoredCustomerJourneys20.spec.ts' }}
+          TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.test_filter || '' }}
+          TEST_PROJECT: ${{ github.event_name == 'workflow_dispatch' && inputs.project || 'Desktop Chrome' }}
         run: |
           ARGS=()
           if [ -n "$TEST_FILE" ]; then
