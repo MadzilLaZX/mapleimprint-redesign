@@ -10,8 +10,8 @@ Last updated: 2026-12-28.
 ## Branch / latest commit
 
 - Branch: `feature/wall-art-unit-pricing-universal-studio`
-- Latest commit: `f915dc3` — "Round 4B Phase 7: reconcile missing-photography figures and add
-  supplier/category breakdown reports"
+- Latest commit: `3530754` — "Round 4B Phase 8: add e2e coverage for journeys 1-8, 10, 11,
+  16-18"
 - No merges into `master`. No Production deploys. `CHECKOUT_DISABLED=true` unchanged.
 
 ## Completed and committed this round
@@ -29,55 +29,38 @@ Last updated: 2026-12-28.
 - Phase 7 (`f915dc3`): reconciled the "35/36 missing SKUs" figure against "669 SanMar
   supplier-restricted" figure — confirmed zero overlap, two different measurements. Added
   three-way products/variants/image-views counts, new By-Category/By-Supplier/
-  Supplier-Blocked report sheets and CSVs. No live supplier-image fetches performed.
+  Supplier-Blocked report sheets and CSVs. No live supplier-image fetches performed. This was
+  produced by a backgrounded sub-agent that was interrupted mid-task by a session boundary;
+  its on-disk output was independently re-verified (real file diffs, real row counts, codepoint
+  check on a suspicious-looking character that turned out to be a terminal display artifact, not
+  real corruption) before being committed.
+- Low-memory tooling (`78c6d0a`, `671cd34`, `f83a4f9`, `be32aa0`, `e9bd8a6`): this dev laptop
+  (16GB RAM) repeatedly hit full-system OOM running `next dev` + Playwright locally, even from a
+  clean process slate. Added `docs/LOW-MEMORY-DEVELOPMENT.md` (binding resource rules),
+  dropped `playwright.config.ts` workers 2→1, and added `.github/workflows/e2e-playwright.yml`
+  to run the Playwright suite on GitHub-hosted runners instead. Two real bugs were found and
+  fixed while bringing that workflow up (see "Known issues" below) — it is now confirmed
+  working end-to-end on a real push-triggered run.
 
-## Current task (in progress, not yet committed)
+## Current task (in progress)
 
-Phase 8 — the restored 20 customer journeys. New file `e2e/restoredCustomerJourneys20.spec.ts`
-(uncommitted) covers journeys 1–8, 16, 17, 18. Status as of last run:
+Phase 8 — the restored 20 customer journeys. `e2e/restoredCustomerJourneys20.spec.ts`
+(committed in `3530754`) covers journeys 1–8, 10, 11, 16, 17, 18. All known selector/product
+bugs found during local runs were fixed (see commit message for the list: journey 2's cart
+selector, journey 5's quote-only bags gap, journeys 8/18's wrong product URL, journey 16's
+frozen-quantity architecture, journeys 10/11 newly written). **Not yet confirmed passing
+end-to-end** — the fixed file was just pushed; a CI run (`.github/workflows/e2e-playwright.yml`,
+triggered by the branch-scoped push trigger) is the next thing to check. If it's green on
+Desktop Chrome, still need: run on Mobile Chrome, then update the Phase 8 table in
+`docs/round4b-acceptance-requirements.md` with real evidence.
 
-- **Passing**: Journey 1 (buy 1 blank mug), 3 (customize mug → quote), 4 (customize two
-  tumblers → quote), 6 (engrave passport holder), 7 (engrave bamboo cutting board), 17 (cross
-  a real volume-discount threshold).
-- **Needs a real fix, not yet applied**:
-  - Journey 2 ("purchase two blank mugs") — test asserts `input[type="number"]` on `/cart`,
-    but the real cart UI (`src/components/cart/CartView.tsx`) uses a `<span>` quantity readout
-    with separate "Increase/Decrease quantity of {name}" buttons for blank items. Fix the
-    selector, not the app.
-  - Journey 5 ("customize one canvas tote bag") — picked
-    `q-tees-34-6l-large-canvas-deluxe-tote`, but **every** `bags` subcategory product (92/92,
-    confirmed via `products.json`) has `startingPrice: null`/`priceTiers: null`, so
-    `ProductCustomizer.tsx` renders `quoteOnly` and shows only "Request a quote" — there is no
-    "Customize This Product →" button and no Studio entry point for any tote bag today. This
-    is a real, pre-existing catalogue-pricing gap (owner-action item: the whole `bags`
-    subcategory needs price-chart data), not a test bug. Decide: either pick a different,
-    actually-priced product to represent "canvas tote bag" (none currently exist in `bags`),
-    or rewrite the test to exercise the real quote-only path honestly and log the pricing gap
-    in the Phase 8 table and the final owner-action inventory.
-  - Journey 8 (irregular product via Blank Studio) and Journey 18 (cart with apparel+mug+gift)
-    both use `engraving-marble-wood-coaster-round-square-pack-4` — button-click timeouts were
-    observed, but the run(s) that produced them coincided with the system-wide OOM crisis
-    below; the real button text/selector on that product page has not yet been re-verified
-    against a clean run. Re-run in isolation before concluding anything is actually broken.
-  - Journey 16 ("change quantities after customization") — investigated the real architecture:
-    once a Studio design is approved, quantity is **deliberately frozen**
-    (`CartView.tsx`: "Set in Studio — remove and redesign to change quantity"; no quantity
-    control exists anywhere in `StudioClient.tsx`/`ReviewPanel.tsx`). This is a considered
-    pricing-integrity decision, not a bug — parallel to the already-logged journey #10/#11
-    judgment call. The test as originally written (expecting an editable
-    `input[type="number"]` inside Review) tests something that was never built. Rewrite it to
-    verify the real supported mechanism instead: quantity is set before Studio entry, shown
-    read-only ("Qty N") after approval, and changed only via remove-and-redesign.
-- **Not yet written**: honest status write-up for journeys #10/#11 (canvas size/orientation
-  change). Already confirmed via code reading that `CanvasPrintConfigurator.tsx` DOES support
-  picking size/orientation **before** entering Studio (a real, working, already-built path —
-  size is parsed from `product.quoteOnlyInfo.sizes`, orientation toggled, both feed real
-  `widthIn`/`heightIn` into the `/api/studio` POST). The earlier "deliberately deferred, too
-  risky" judgment call in `CanvasOptionsEditor.tsx` is about a *different, narrower* case —
-  changing size *after* a photo is already placed mid-edit, which stays correctly excluded.
-  Journeys #10/#11 as literally phrased ("upload a photograph and change canvas sizes" /
-  "change canvas orientation") are satisfied by the pre-Studio configurator and can be tested
-  directly — this has not yet been written up or turned into a passing e2e test.
+Journeys 9, 12–15, 19, 20 already have evidence elsewhere in the suite (see the Phase 8 table's
+existing notes) and were deliberately not re-proven here.
+
+Known, disclosed (not fixed — owner-action item): **every** `hats-accessories/bags` product
+(92/92, confirmed via `products.json`) has `startingPrice`/`priceTiers === null`, so none of
+them can reach Studio today — only "Request a quote". Needs real price-chart data from the
+owner before any tote bag can be customized through Studio.
 
 ## Remaining (not started this round)
 
@@ -90,32 +73,54 @@ Phase 8 — the restored 20 customer journeys. New file `e2e/restoredCustomerJou
   activation) — to be **prepared only, never executed**, then brought to the owner as one
   consolidated go-live checkpoint.
 
-## Known issues (environment, not app)
+## Known issues
 
-- This machine has repeatedly hit full-system OOM (`FATAL ERROR: Zone Allocation failed`,
-  `The paging file is too small`) running `next dev` + Playwright, even right after a clean
-  process slate. Root cause investigated: NOT simply leaked processes every time — on
-  2026-12-28 a clean 0-`node.exe` state still OOM'd on the very next single-test Playwright
-  run. Treat every local test run as memory-risky; see `docs/LOW-MEMORY-DEVELOPMENT.md`.
-  `playwright.config.ts` `workers` dropped from 2 to 1 as a standing mitigation.
+**Environment (laptop), largely mitigated:**
+- This machine has repeatedly hit full-system OOM running `next dev` + Playwright, even from a
+  clean process slate — moved to CI (see above) rather than continuing to retry locally, per
+  explicit owner instruction. `docs/LOW-MEMORY-DEVELOPMENT.md` has the binding resource rules
+  for any local work that still happens here.
+
+**CI workflow bugs found and fixed while bringing `e2e-playwright.yml` up (both real, both
+now fixed — kept here so a fresh session doesn't need to rediscover them):**
+1. Setting `NEXT_PUBLIC_SUPABASE_URL`/`ANON_KEY` as step-level env on the `npx playwright test`
+   process itself falsely tripped `refuseIfProductionSupabaseUrl`'s production-Supabase guard
+   — not a real Production match (independently verified the staging project ref
+   `yqtkfogdcozqrvqblicn` against `docs/staging-migration-runbook-017-020.md` beforehand). The
+   guard's second signal compares a candidate URL against "whatever
+   `process.env.NEXT_PUBLIC_SUPABASE_URL` is configured as right now" — tautologically true for
+   any non-empty value when that's literally the same var being passed in, which is exactly how
+   `playwright.config.ts` calls it. Locally this never fires because only the spawned `next dev`
+   child process reads `.env.local` (via Next's own dotenv loading) — the parent Playwright CLI
+   process never sees these vars. Fixed in CI to match: the two Supabase values are written to
+   a throwaway `.env.local` file instead of being exported into the test-runner process's own
+   env. The safety check itself was not touched/weakened.
+2. `e2e/restoredCustomerJourneys20.spec.ts` had been sitting **uncommitted** this entire time
+   (always showed as `??` in `git status`), so the first real CI run said "No tests found" —
+   not a Playwright config problem, just an uncommitted file. Fixed by committing it (`3530754`).
+
+**App (pre-existing, non-fatal):**
 - One `export trigger failed: SUPABASE_SERVICE_ROLE_KEY is not set` warning appears in dev
-  server logs during Studio-approve flows. Pre-existing, non-fatal (expected in local dev
-  without that key configured), does not block the approve/cart flow itself.
+  server logs during Studio-approve flows. Expected in any environment without that key
+  configured (including local dev and this new CI workflow); does not block the approve/cart
+  flow itself.
+- Note for future test-writers: this spec (like most in the suite) never calls
+  `installStudioMocks()`, so `POST /api/studio` hits the real route and creates a real row in
+  the **staging** Supabase project (`mapleimprint-staging`) when run — never Production, and
+  consistent with how this project's staging environment has already been used/verified this
+  round, but worth knowing if staging data volume ever needs attention.
 
 ## Next safe action
 
-1. Re-check memory (`docs/LOW-MEMORY-DEVELOPMENT.md` thresholds). If under 70%, run **one**
-   targeted Playwright test at a time (`-g "JOURNEY N"`, `--workers=1`) — never the whole
-   spec file at once while memory is uncertain.
-2. Fix Journey 2's cart-quantity selector (CartView uses buttons + a `<span>`, not
-   `input[type=number]`).
-3. Re-verify Journeys 8 and 18 against the real coaster product page in isolation (clean
-   process slate first) before changing any selector — last failures may have been
-   OOM-induced, not real selector mismatches.
-4. Decide Journey 5's product pick (see "needs a real fix" above) and rewrite it.
-5. Rewrite Journey 16 against the real frozen-quantity/remove-and-redesign mechanism.
-6. Write the two new Journey #10/#11 tests against `CanvasPrintConfigurator.tsx`'s real
-   pre-Studio size/orientation picker.
-7. Once the full `restoredCustomerJourneys20.spec.ts` file passes on Desktop Chrome, run it on
-   Mobile Chrome too, then commit it and update the Phase 8 table in
-   `docs/round4b-acceptance-requirements.md` with real evidence.
+1. Check the latest run of `.github/workflows/e2e-playwright.yml` on this branch
+   (`gh run list --workflow=e2e-playwright.yml --limit 1`) — it should now have the committed
+   spec file and the env-var fix both in place.
+2. If green on Desktop Chrome: trigger/re-push to also validate Mobile Chrome (the workflow's
+   `project` input defaults to Desktop Chrome for push-triggered bootstrap runs — see the
+   workflow file's header comment for how to broaden it, or just change `TEST_PROJECT`'s
+   fallback temporarily).
+3. If red: read the failure via `gh run view <id> --log-failed` and the uploaded
+   `playwright-report`/`test-results` artifacts — do not guess from memory which selector is
+   wrong; each previous fix in this file came from reading the actual failure/page snapshot.
+4. Once fully green, update the Phase 8 table in `docs/round4b-acceptance-requirements.md`
+   with real evidence for journeys 1–8, 10, 11, 16–18, and move on to Phase 9.
