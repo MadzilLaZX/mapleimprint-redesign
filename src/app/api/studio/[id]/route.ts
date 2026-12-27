@@ -53,6 +53,11 @@ interface PatchBody {
   sides?: { sideType: DesignSideType; objects: Omit<WireDesignObject, "id">[] }[];
   pricingSnapshot?: PricingSnapshot;
   status?: DesignProjectRecord["status"];
+  /** Round 4B Phase 4, priority 8 (non-destructive configuration changes): lets
+   *  CanvasOptionsEditor update a canvas project's depth/frame choice without touching `sides` at
+   *  all -- a real customer-visible config field, never a new column, same as `colourName` already
+   *  read on GET (loadProjectRecord.ts). */
+  colourName?: string;
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -149,6 +154,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .update({
       ...(body.pricingSnapshot ? { pricingSnapshot: body.pricingSnapshot } : {}),
       ...(body.status ? { status: body.status } : {}),
+      ...(body.colourName ? { colourName: body.colourName } : {}),
       // Only a real edit (sides mutation) counts as a new revision — a bare pricing/status touch
       // isn't a design change.
       ...(body.sides ? { revision: current.revision + 1 } : {}),

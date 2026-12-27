@@ -12,6 +12,7 @@ import { ReviewPanel } from "@/components/studio/ReviewPanel";
 import { PreviewMode } from "@/components/studio/PreviewMode";
 import { PostCartConfirmation } from "@/components/studio/PostCartConfirmation";
 import { CropModal, type CropFraction } from "@/components/studio/CropModal";
+import { CanvasOptionsEditor } from "@/components/studio/CanvasOptionsEditor";
 import { ToolRail } from "@/components/studio/shell/ToolRail";
 import { SecondaryPanel } from "@/components/studio/shell/SecondaryPanel";
 import { TopBar } from "@/components/studio/shell/TopBar";
@@ -30,7 +31,8 @@ import { decorationProfileFor } from "@/lib/studio/productDecorationProfile";
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
 import { canvasPrintConfigFor } from "@/lib/studio/canvasPrintCustomization";
-import { parseCanvasFrameAndDepth } from "@/lib/studio/canvasFrameDepth";
+import { parseCanvasFrameAndDepth, splitCanvasColourName, buildCanvasColourName } from "@/lib/studio/canvasFrameDepth";
+import { canvasPrintOptionsFor } from "@/lib/houseProducts/wallArtsCatalog";
 import { engravingAnswersSessionKey, type EngravingAnswer } from "@/lib/studio/engravingPersonalization";
 import { backgroundUrlFor, printAreaPixelBox, printAreaOverrideFor, printAreasOverlap, PRINT_AREAS } from "@/lib/studio/printAreas";
 import { viewGroupFor } from "@/lib/studio/garmentViews";
@@ -230,6 +232,9 @@ export function StudioClient({ projectId }: { projectId: string }) {
   // add a second cart line for the same design (Section 18/34).
   const [approveState, setApproveState] = useState<"idle" | "adding" | "success" | "error">("idle");
   const [activeTool, setActiveTool] = useState<StudioToolId | null>(null);
+  const [showCanvasOptionsEditor, setShowCanvasOptionsEditor] = useState(false);
+  const [savingCanvasOptions, setSavingCanvasOptions] = useState(false);
+  const [canvasOptionsError, setCanvasOptionsError] = useState<string | null>(null);
   // Per-location, not a single shared value — Section 22 wants Inner Neck to auto-fit rather than
   // inherit whatever zoom level Front happened to be at, and Front to come back the way the
   // customer left it rather than staying zoomed in on a collar schematic's scale. Keying by
@@ -644,6 +649,32 @@ export function StudioClient({ projectId }: { projectId: string }) {
   // as drinkware, but have no vessel to resolve — see canvasPrintCustomization.ts.
   const canvasPrintConfig = project ? canvasPrintConfigFor(project) : null;
   const requiresQuote = drinkwareConfig?.requiresQuote ?? canvasPrintConfig?.requiresQuote ?? false;
+  // Priority 8 (non-destructive configuration changes): only the canvas family has real,
+  // disclosed depth/frame options with zero effect on print-area geometry -- see
+  // CanvasOptionsEditor's own comment for why size itself stays out of scope here.
+  const canvasOptions = project && family === "canvas" ? canvasPrintOptionsFor(project.productSlug) : null;
+  const currentCanvasSelection = project ? splitCanvasColourName(project.colourName) : null;
+
+  async function handleSaveCanvasOptions(next: { depth: string; frame: string }) {
+    if (!project) return;
+    setSavingCanvasOptions(true);
+    setCanvasOptionsError(null);
+    const nextColourName = buildCanvasColourName(project.colourName, next);
+    try {
+      const res = await fetch(`/api/studio/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ colourName: nextColourName }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't save your changes.");
+      setProject((p) => (p ? { ...p, colourName: nextColourName } : p));
+      setShowCanvasOptionsEditor(false);
+    } catch (err) {
+      setCanvasOptionsError(err instanceof Error ? err.message : "Couldn't save your changes.");
+    } finally {
+      setSavingCanvasOptions(false);
+    }
+  }
   // Banner's real dimensions vary per order (no fixed PRINT_AREAS entry to trust) — reuse the same
   // override lookup the 2D canvas already threads through for it, same reasoning as printAreaPixelBox.
   // "accessory" family (gifts-promo/packaging) reuses the generic "front"/"back" DesignSideType IDs
@@ -1734,8 +1765,25 @@ export function StudioClient({ projectId }: { projectId: string }) {
             canPreview={hasAnyDesign}
             onPreview={() => setMode("preview")}
             onReview={handleReviewClick}
+            onEditOptions={canvasOptions ? () => setShowCanvasOptionsEditor(true) : undefined}
           />
         </div>
+
+        {showCanvasOptionsEditor && canvasOptions && currentCanvasSelection && (
+          <CanvasOptionsEditor
+            depths={canvasOptions.depths}
+            frames={canvasOptions.frames}
+            currentDepth={currentCanvasSelection.depth}
+            currentFrame={currentCanvasSelection.frame}
+            saving={savingCanvasOptions}
+            error={canvasOptionsError}
+            onSave={handleSaveCanvasOptions}
+            onClose={() => {
+              setShowCanvasOptionsEditor(false);
+              setCanvasOptionsError(null);
+            }}
+          />
+        )}
 
         {/* min-h-0 is what lets this row actually shrink to "remaining space after the toolbar"
             instead of growing to fit its tallest child (the classic nested-flex trap) — every

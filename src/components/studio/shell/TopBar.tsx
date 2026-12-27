@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUUpLeft, ArrowUUpRight, Eye, Lock, SpinnerGap, WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowLeft, ArrowUUpLeft, ArrowUUpRight, Eye, Lock, PencilSimple, SpinnerGap, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 
 /** Section 3. PREVIEW and REVIEW are deliberately two different buttons/destinations — Preview
  *  answers "what will this look like," Review is the order-approval step. Never combine them.
@@ -21,11 +21,16 @@ export function TopBar({
   canPreview,
   onPreview,
   onReview,
+  onEditOptions,
 }: {
   onBack: () => void;
   backPending: boolean;
   productName: string;
   colourName: string;
+  /** Round 4B Phase 4, priority 8: only passed for a canvas project (the one family with
+   *  real, purely cosmetic depth/frame options to change post-session-start) -- renders a small
+   *  edit affordance next to colourName instead of leaving it as plain, unchangeable text. */
+  onEditOptions?: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -56,7 +61,19 @@ export function TopBar({
         </button>
         <div className="min-w-0">
           <p className="truncate font-display text-sm font-semibold text-ink-900">{productName}</p>
-          <p className="text-xs text-muted">{colourName}</p>
+          <div className="flex items-center gap-1">
+            <p className="truncate text-xs text-muted">{colourName}</p>
+            {onEditOptions && (
+              <button
+                type="button"
+                aria-label="Edit canvas depth and frame"
+                onClick={onEditOptions}
+                className="shrink-0 rounded-full p-1 text-ink-900/50 transition-colors hover:bg-canvas hover:text-ink-900"
+              >
+                <PencilSimple className="size-3" weight="bold" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

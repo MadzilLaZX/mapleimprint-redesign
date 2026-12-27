@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCanvasFrameAndDepth } from "./canvasFrameDepth";
+import { parseCanvasFrameAndDepth, splitCanvasColourName, buildCanvasColourName } from "./canvasFrameDepth";
 
 test("parseCanvasFrameAndDepth: real combined label (size · depth · frame) parses both fields", () => {
   const result = parseCanvasFrameAndDepth(`16"x20" Portrait · 1.5" Gallery Depth · Black Frame`);
@@ -24,4 +24,18 @@ test("parseCanvasFrameAndDepth: null/undefined/empty/unrecognized input never th
   assert.deepEqual(parseCanvasFrameAndDepth(undefined), { frameColor: null, depthIn: null });
   assert.deepEqual(parseCanvasFrameAndDepth(""), { frameColor: null, depthIn: null });
   assert.deepEqual(parseCanvasFrameAndDepth("Royal Blue"), { frameColor: null, depthIn: null });
+});
+
+test("splitCanvasColourName: splits the real CanvasPrintConfigurator label into its three segments", () => {
+  assert.deepEqual(splitCanvasColourName(`16"x20" Portrait · 1.5" Gallery Depth · Black Frame`), {
+    size: `16"x20" Portrait`,
+    depth: `1.5" Gallery Depth`,
+    frame: "Black Frame",
+  });
+});
+
+test("buildCanvasColourName: preserves the size segment exactly, swaps only depth/frame", () => {
+  const original = `16"x20" Portrait · 1.5" Gallery Depth · Black Frame`;
+  const result = buildCanvasColourName(original, { depth: `0.75" Slim Depth`, frame: "White Frame" });
+  assert.equal(result, `16"x20" Portrait · 0.75" Slim Depth · White Frame`);
 });

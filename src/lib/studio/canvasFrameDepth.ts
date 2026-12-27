@@ -29,3 +29,21 @@ export function parseCanvasFrameAndDepth(colourName: string | null | undefined):
   const depthIn = depthMatch ? Number(depthMatch[1]) : null;
   return { frameColor, depthIn };
 }
+
+/** Splits the real colourName label CanvasPrintConfigurator.tsx builds
+ *  (`${size} · ${depth} · ${frame}`, see its own `configLabel`) back into its three segments, so
+ *  CanvasOptionsEditor can show the customer's current depth/frame selection without re-deriving
+ *  it from scratch. Segment 0 (size) is never touched by the editor -- changing size changes the
+ *  real print-area dimensions baked into the project at creation, out of scope for this
+ *  non-destructive depth/frame-only control (see Phase 4's acceptance-doc note). */
+export function splitCanvasColourName(colourName: string): { size: string; depth: string; frame: string } {
+  const [size = "", depth = "", frame = ""] = colourName.split(" · ");
+  return { size, depth, frame };
+}
+
+/** Rebuilds the colourName label with a new depth/frame, preserving the original size segment
+ *  exactly (see splitCanvasColourName's comment on why size is never touched here). */
+export function buildCanvasColourName(colourName: string, next: { depth: string; frame: string }): string {
+  const { size } = splitCanvasColourName(colourName);
+  return [size, next.depth, next.frame].filter(Boolean).join(" · ");
+}

@@ -48,3 +48,11 @@ export const WALL_ARTS_CATALOGUE: CatalogueProduct[] = [
     },
   },
 ];
+
+/** Round 4B Phase 4, priority 8 (non-destructive configuration changes): lets Studio's
+ *  CanvasOptionsEditor offer the real, disclosed depth/frame choices for a canvas project without
+ *  duplicating them -- the same list CanvasPrintConfigurator.tsx reads from, never a second list
+ *  that could drift out of sync. */
+export function canvasPrintOptionsFor(productSlug: string): { depths: string[]; frames: string[] } | null {
+  return WALL_ARTS_CATALOGUE.find((p) => p.slug === productSlug)?.canvasPrintOptions ?? null;
+}
