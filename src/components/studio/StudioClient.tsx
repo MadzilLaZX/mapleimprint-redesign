@@ -2109,7 +2109,16 @@ export function StudioClient({ projectId }: { projectId: string }) {
                     // tap-target problem for the customer too, not just a test artifact. Dropping
                     // below it on mobile (lg:top-3, since the price pill is lg:hidden) removes the
                     // overlap instead of just resizing the already-adequately-sized dismiss button.
-                    priceBreakdown || requiresQuote ? "top-14 lg:top-3" : "top-3",
+                    //
+                    // Round 5 Phase 12: CanvasStage's own Mode A/B/C badge (`top-2`, centered, same
+                    // ~29px bottom edge regardless of label length) renders in the editor whenever
+                    // this hint can -- the price-pill branch above already clears it (top-14 = 56px),
+                    // but the no-price-pill branch previously stayed at the SAME top-3 the badge sits
+                    // at, visually overlapping it at narrow widths (disclosed, not fixed, in Round
+                    // 4B -- confirmed here via the Mode B "Illustrative Template" badge specifically,
+                    // its longest label). top-10 (40px) clears that same bottom edge without going as
+                    // far as the price-pill case, which has its own pill to clear too.
+                    priceBreakdown || requiresQuote ? "top-14 lg:top-3" : "top-10 lg:top-3",
                   )}
                 >
                   <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-ink-950/90 py-1.5 pl-3.5 pr-1.5 text-xs font-medium text-white shadow-lg">
