@@ -280,7 +280,8 @@ Generalized the UI into a shared `reviseToSizeBreakdown()` helper plus `reviseSi
 one size carries every other size over unchanged, same clone-not-mutate mechanism as the existing
 single-size control. Added a genuine multi-size unit test to `revise.test.ts` (8/8 pass locally)
 and a new e2e test, JOURNEY 16E, proving one size changes while the other stays untouched through
-the real cart/Studio/freeze flow (CI pending at commit `9f40d7e` — see Phase 14 for the result).
+the real cart/Studio/freeze flow. **Confirmed clean in CI** against commit `9f40d7e`:
+`validation.yml` run `52404035200` success, `e2e-playwright.yml` run `52404040232` success.
 
 **Not yet done:** reopening an approved design to edit the artwork itself (not just quantity) is
 not built; adjusting size/colour on an existing design is not built; the "reapprove revised
