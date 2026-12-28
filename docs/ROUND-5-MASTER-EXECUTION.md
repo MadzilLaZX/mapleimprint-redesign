@@ -339,8 +339,19 @@ Provisioning a real admin credential into CI is outside this round's standing au
 new secrets/credentials without being asked) — flagging this as an honest, structural testing gap
 rather than silently leaving it undocumented or attempting to work around it.
 
-Not yet reviewed this round: order list/detail page beyond the auth-gating already covered,
-fulfillment status transitions, refund UI, and the rest of this phase's scope.
+**Order list/detail pages — read in full, same conclusion as quotes.** `orders/page.tsx`: real
+search/filter/pagination against `MapleOrder`, with a genuinely security-conscious detail --
+free-text search input has `,`/`(`/`)` stripped before being interpolated into a PostgREST `.or()`
+filter string, so user input can't reshape the query. `orders/[reference]/page.tsx`: fulfillment
+status control, pickup-vs-delivery handling, stored shipping-quote display, postage purchase
+control, file inventory, zip download -- all real, all backed by existing tests
+(`orderFulfillment.test.ts`, `chitChatsStoredQuoteLookup.test.ts`,
+`chitChatsPostagePurchase*.test.ts`). One pre-existing code comment flags a real fixed bug (a
+shipping-address key mismatch that made every real order render without a street address) --
+already fixed, not a new finding.
+
+Not yet reviewed this round: refund UI, and the rest of this phase's scope beyond the
+list/detail pages for both orders and quotes.
 
 ## Phase 8 — Fulfillment and automation simulation — NOT YET STARTED
 
