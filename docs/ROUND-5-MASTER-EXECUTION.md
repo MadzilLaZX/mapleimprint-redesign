@@ -201,7 +201,9 @@ unit test for the `blankUnitPrice()` fix and a security regression test against 
 is closed.
 
 **Follow-up this round: the "spot-check by hand" claim below was WRONG — found and fixed a real,
-catalogue-wide apparel/headwear-chart monotonicity bug (commit pending).** The prior round's hand
+catalogue-wide apparel/headwear-chart monotonicity bug. Confirmed clean in CI against commit
+`136ddfc`: `validation.yml` run `52406407052` success, `e2e-playwright.yml` run `52406413205`
+success.** The prior round's hand
 check (tier boundaries 2→3, 10→11, 35→36, 70→71, 99→100, reasoning "the ratios involved are too
 small to ever flip the sign") was exactly the kind of claim this round's own bundle-pricing fix
 proved can't be trusted without an exhaustive scan. Wrote one (`pricing.test.ts`, mirroring
