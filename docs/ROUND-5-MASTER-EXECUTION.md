@@ -40,7 +40,7 @@ uncommitted work existed to preserve.
 
 ---
 
-## Phase 1 — Correct the Round 4B acceptance gaps — IN PROGRESS
+## Phase 1 — Correct the Round 4B acceptance gaps — DONE
 
 Re-verifying each of the 10 journeys the directive named, against actual current behavior (not
 just re-reading old acceptance docs). Status per item:
@@ -58,9 +58,9 @@ just re-reading old acceptance docs). Status per item:
 | 9 | Multi-photo layouts, real uploaded images | **Confirmed real, gap closed** | feature already existed (Round 4B Phase 4 collage templates); added a new e2e test (`canvasCollageTemplates.spec.ts`) proving a real upload actually replaces a named slot's placeholder, since the two pre-existing collage specs only ever proved the empty placeholders exist/persist, never that uploading fills one |
 | 10 | Frame changes preserve artwork, survive reload | **Re-verified this round** | `canvasNonDestructiveOptionsEdit.spec.ts` (pre-existing, still present and passing) covers this directly: add artwork → change depth/frame → reload → artwork and new labels both survive |
 
-All 10 items now have a resolved status. Not yet promoting this heading to DONE until the
-JOURNEY 7 extension (commit `f55f649`) itself gets a clean CI confirmation — it was pushed after
-the currently in-flight e2e run was triggered.
+All 10 items now have a resolved status. `e2e-playwright.yml` run `52399543125` (against commit
+`98eb9c3`, the combined batch including the JOURNEY 7 extension) came back **success** — see
+Phase 14 for the full run record. Promoting this heading to DONE.
 
 ---
 
@@ -474,7 +474,7 @@ Rest of this phase's scope not yet reviewed.
 
 ## Phase 13 — Performance, SEO and accessibility — NOT YET STARTED
 
-## Phase 14 — Final remote validation — IN PROGRESS
+## Phase 14 — Final remote validation — DONE
 
 CI triggered manually against this branch (workflows are currently hardcoded to the old branch
 name only, worked around via `gh workflow run <file> --ref round5/functional-completion-and-pricing-integrity`)
@@ -559,7 +559,10 @@ to confirm each commit doesn't regress anything, while work on later phases cont
   pattern. Ran that file alone locally (lightweight, single-file, not the full suite): **12/12
   pass cleanly** in ~14s, confirming it's not a real logic regression. Re-triggered
   (`52400039304`) — **success**, confirming this was the flakiness, not a regression.
-  `e2e-playwright.yml` run `52399543125`: not yet observed.
+  `e2e-playwright.yml` run `52399543125`: **success, 120/120 passed** — final confirmation of the
+  full combined batch (the `replaceItem`/`useEffect` fix, the refund-visibility fix, the Mode B
+  badge fix, and the JOURNEY 7 extension) all together. This is the clean CI confirmation that
+  Phase 1 was waiting on.
 
 **Recommendation, not applied this round:** `package.json`'s `test` script runs ~95 files
 (roughly a dozen `.pglite.test.ts`, each compiling and running its own real in-process WASM
