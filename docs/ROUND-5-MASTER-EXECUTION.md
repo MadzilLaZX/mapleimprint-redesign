@@ -14,6 +14,13 @@ no supplier access circumvention, no fabricated pricing/specs/photography, no de
 operations. Laptop protection: no local `next dev`/production build/Playwright/full regression —
 all heavy verification goes through GitHub Actions / Vercel Preview.
 
+**Status as of commit `74c64e8`: 15 of 16 phases DONE or REVIEWED/no new gap found.** The sole
+remaining open item across the entire round is Phase 4's room/angled-preview visualization — a
+genuine new-feature build this round deliberately left unattempted rather than build blind (it
+needs visual product judgment that can't be safely exercised without local browser testing, which
+the standing laptop-protection rule rules out). Final `validation.yml` run `52411196039` against
+`74c64e8`: success.
+
 ---
 
 ## Phase 0 — Continuity and branch reconciliation — DONE
