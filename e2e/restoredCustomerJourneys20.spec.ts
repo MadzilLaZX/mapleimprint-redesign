@@ -425,6 +425,58 @@ test("JOURNEY 16E -- revising one size of a multi-size design updates only that 
   await expect(main.getByText("Test Colour · S ×10, M ×15")).toBeVisible();
 });
 
+test("JOURNEY 16F -- Edit design reopens the SAME design in Studio with quantity UNCHANGED, so a customer can add artwork without being forced through the quantity stepper (Round 5 Phase 5 follow-up)", async ({ page }) => {
+  // Before this fix: the ONLY entry point back into Studio from the cart was a quantity +/-
+  // control -- a customer who just wanted to tweak their artwork (not change how many) had no
+  // discoverable path in without first clicking a quantity button, which would also (unintentionally)
+  // change their order quantity. "Edit design" reuses the exact same revise mechanism with the
+  // size breakdown passed through UNCHANGED, purely to reopen the existing artwork for editing.
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "Men's Pro-Lock Performance T-Shirt",
+  });
+
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
+  await page.getByRole("button", { name: "Customize This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").press("Enter");
+
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  await page.goto("/cart");
+  const main = page.getByRole("main");
+  await expect(main.getByText("Test Colour · One size ×24")).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit design" }).click();
+  await page.waitForURL(/\/studio\/e2e-test-project-revised/, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  const revisedFreezeResponse = page.waitForResponse((res) => res.url().includes("/api/studio/e2e-test-project-revised/freeze"));
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  const freezeJson = await (await revisedFreezeResponse).json();
+  expect(freezeJson.designSnapshot.totalQuantity, "Edit design must never change quantity on its own").toBe(24);
+  expect(
+    freezeJson.designSnapshot.sides[0].objects.length,
+    "the existing artwork must carry over into the reopened editor, not start from a blank canvas",
+  ).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  await page.goto("/cart");
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
+  await expect(main.getByText("Test Colour · One size ×24")).toBeVisible();
+});
+
 test("JOURNEY 17 -- cross a real volume-discount threshold: per-unit price actually drops at the next real tier", async ({ page }) => {
   await page.goto("/products/drinkware/mugs/sublimation-mug-11oz-white-case-36");
   const priceLine = page.locator("p").filter({ hasText: " / unit" }).first();

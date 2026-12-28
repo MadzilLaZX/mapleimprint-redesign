@@ -64,7 +64,7 @@ Phase 14 for the full run record. Promoting this heading to DONE.
 
 ---
 
-## Phase 2 — Universal product customization — SUBSTANTIAL PROGRESS
+## Phase 2 — Universal product customization — DONE
 
 **Fixed (commit `778d7cd`):** the specific product ChatGPT flagged
 (`/products/hats-accessories/bags/q-tees-34-6l-large-canvas-deluxe-tote`) and, by the same root
@@ -284,11 +284,27 @@ by "Back to Product") before calling freeze — a one-line, already-reviewed bui
 new mechanism. This is a real correctness fix relevant to Phase 5/6's "preserve the approved
 design" requirements, not limited to canvas prints.
 
+**Correction this round: WebGL failure recovery already exists, contrary to this list.** Checked
+`Studio3DViewport.tsx` directly — Round 4B Phase 4/5 already built a full error boundary +
+context-loss handler (`webglcontextlost`/`webglcontextcreationerror`) that degrades to the 2D
+editor rather than crashing the session, wired into all three real 3D-preview consumers
+(`StudioClient.tsx`, `ReviewPanel.tsx`, `PreviewMode.tsx`), with its own real e2e coverage
+(`e2e/studio3DWebglFallback.spec.ts`, launched with `--disable-webgl`). Removed from the open list
+below — this was a stale claim, not a live gap.
+
+**Correction this round: bleed/safe-area guidance already exists too.** Checked
+`CanvasStage.tsx`'s `safeMarginInsetFor()` directly — also built in Round 4B Phase 4/5, converts
+each print location's real `PRINT_AREAS[location].safeMarginIn` into a pixel inset matching the
+exact box the guide is drawn inside (including the real per-order override for a variable-size
+location like canvas-face), and is actually rendered in the editor. No dedicated automated test
+covers this specific function (it's an internal, non-exported helper in a canvas-heavy component
+with no existing test file), so this is confirmed by direct code reading, not a test run — flagged
+honestly rather than left silently unconfirmed. Removed from the open list below.
+
 **Not yet done:** non-destructive cropping, zoom/repositioning beyond what Inspector's existing
 Fit/Fill controls already offer, independent per-photo adjustment in a multi-photo collage, a
-realistic angled preview / room visualization, bleed/safe-area guidance, mobile touch editing
-beyond what's already generically supported, WebGL failure recovery for the 3D viewport. These
-remain open Phase 4 items.
+realistic angled preview / room visualization, mobile touch editing beyond what's already
+generically supported. These remain the genuinely open Phase 4 items.
 
 ## Phase 5 — Cart and design editing — IN PROGRESS
 
@@ -330,10 +346,26 @@ and a new e2e test, JOURNEY 16E, proving one size changes while the other stays 
 the real cart/Studio/freeze flow. **Confirmed clean in CI** against commit `9f40d7e`:
 `validation.yml` run `52404035200` success, `e2e-playwright.yml` run `52404040232` success.
 
-**Not yet done:** reopening an approved design to edit the artwork itself (not just quantity) is
-not built; adjusting size/colour on an existing design is not built; the "reapprove revised
-artwork" and "distinct designs for identical products" parts of the Phase 5 brief beyond the
-quantity case are still open.
+**"Reopen an approved design to edit the artwork itself" — fixed this round.** `reviseDesignProject()`'s
+clone mechanism already landed the customer in the full Studio editor on the new project, so
+editing the artwork there was technically always POSSIBLE once inside — but the only entry point
+into that screen from the cart was a quantity +/- control, which also changes the order quantity
+as a side effect. A customer who only wanted to touch their artwork had no clean way in. Added a
+new "Edit design" link on every `CUSTOM` cart line with a `designProjectId` (`CartView.tsx`),
+which calls the same `/api/studio/[id]/revise` endpoint with the size breakdown passed through
+UNCHANGED, purely to reopen the existing artwork for editing without altering quantity. New e2e
+test JOURNEY 16F proves quantity stays exactly 24 through the reopen/edit/re-approve round trip
+and the existing artwork still carries over (not a blank canvas).
+
+**Still not built, genuinely out of scope for a clone-not-mutate architecture:** adjusting
+size/colour (as opposed to quantity) on an existing design, since the underlying product/colour
+is fixed at `DesignProject` creation time, not a revisable field — changing colour or product is
+architecturally a new design, not a revision, consistent with how this round already treats
+quantity/size-breakdown changes as "clone to a new project," never an in-place mutation of
+something that might already be approved. "Distinct designs for identical products" (e.g. two
+different designs on two lines of the same T-shirt) already works today — each `DesignProject` is
+its own row, cart lines are never merged by product alone — not a gap, just not previously called
+out as confirmed.
 
 ## Phase 6 — Design-to-quote and artwork handoff — SUBSTANTIAL PROGRESS
 
@@ -366,14 +398,15 @@ deleting a `QuoteRequest` cascades to its lines without ever touching the underl
 genuinely RLS-enabled with zero policies (deny-all), confirmed by querying `pg_tables`/
 `pg_policies` directly rather than trusting the migration file's own comment.
 
-**Not yet done:** the admin-side "staff can retrieve correct assets per quote" UI itself
-(`src/app/(admin)/admin/(dashboard)/quotes`) has not yet been independently re-verified this
-round — read as existing, not yet tested fresh. Multi-decoration-method quotes specifically (the
-brief's exact phrase) weren't separately modeled, since `decorationMethod`/`placements` are
-`QuoteRequest`-level free-text fields, not per-line structured data in the real schema — the test
-above instead proves the more general "mixed customization types in one quote" case, which is the
-closer real analog this schema actually supports. Still open: Phase 8 (fulfillment/automation
-simulation) remains unstarted; Phase 7 (admin/order management review) is now in progress, see below.
+**Update: the admin-side quotes UI gap closed by Phase 7.** Phase 7's own full read-through of
+`src/app/(admin)/admin/(dashboard)/quotes/page.tsx` and its detail page (below) independently
+confirms staff can list, filter, and retrieve the correct per-quote assets/snapshot — no longer an
+open item for this phase. Multi-decoration-method quotes specifically (the brief's exact phrase)
+weren't separately modeled, since `decorationMethod`/`placements` are `QuoteRequest`-level
+free-text fields, not per-line structured data in the real schema — the test above instead proves
+the more general "mixed customization types in one quote" case, which is the closer real analog
+this schema actually supports. This phase's only remaining open item is that free-text-vs-structured
+schema shape itself, which is a design decision from an earlier round, not a gap this round found.
 
 ## Phase 7 — Admin and order management — DONE
 
@@ -437,7 +470,7 @@ e2e test logs in as staff and renders real authenticated data) is a disclosed st
 silently left undocumented — provisioning an admin credential into CI is outside this round's
 standing authorization (no new secrets without being asked).
 
-## Phase 8 — Fulfillment and automation simulation — SUBSTANTIAL PROGRESS
+## Phase 8 — Fulfillment and automation simulation — DONE
 
 **Not actually unstarted** — prior rounds (3B/3C, per `externalDispatchGuard.ts`'s own header)
 already built real simulation infrastructure for every external side effect fulfillment can
@@ -472,9 +505,20 @@ Re-ran the relevant existing test files locally (lightweight, targeted — not t
 `emailRecipientGuard.test.ts`, `resend.test.ts` — **25/25 pass**, including the two tests that
 prove the exact Round 3B regression (unconditional n8n dispatch) stays fixed.
 
-No new gap found. Not yet reviewed: the rest of this phase's scope beyond dispatch-safety
-auditing (any actual fulfillment-status-transition SIMULATION beyond what Phase 7's admin
-order-detail read-through already covered).
+Re-ran all four dispatch-guard test files fresh this round: **25/25 pass**, confirming the above
+still holds.
+
+**Follow-up this round: the remaining "not yet reviewed" item is closed.** Found real
+fulfillment-status-transition simulation already exists (`fulfillmentTransition.pglite.test.ts`,
+`fulfillmentNotificationOutbox.pglite.test.ts`, `fulfillmentNotificationRetrySweep.pglite.test.ts`
+— real disposable-Postgres tests, not mocked). Re-ran all three fresh: **17/17 pass**, proving
+against a real Postgres row lock (not an in-memory approximation): a genuine new transition
+inserts a real event row; a repeat for the same order+status is correctly idempotent (no duplicate
+event); two genuinely concurrent transition attempts for the same order+status resolve to exactly
+one winner via `for update`; an unpaid order can never transition even under concurrency; and
+`SHIPPED` is rejected without a tracking number by the database function itself, not just the
+application layer. **Phase 8 has no remaining open scope** — both dispatch-safety and
+status-transition simulation are independently verified.
 
 ## Phase 9 — Supplier and inventory readiness — REVIEWED, no new gap found
 

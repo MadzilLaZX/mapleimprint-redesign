@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Minus, Plus, ShoppingBag, SpinnerGap, Trash } from "@phosphor-icons/react/dist/ssr";
+import { Minus, PencilSimple, Plus, ShoppingBag, SpinnerGap, Trash } from "@phosphor-icons/react/dist/ssr";
 import { Button } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 import { ProductImage } from "@/components/ui/ProductImage";
@@ -63,6 +63,17 @@ export function CartView() {
   // One row's quantity changes; every other size in the breakdown is carried over unchanged, same
   // as reviseDesignProject's own "copies every existing side/object unchanged" guarantee applies
   // to the sizes that aren't the one being adjusted here.
+  // Round 5 Phase 5 follow-up: a customer wanting to tweak the ARTWORK itself (not quantity) had
+  // no discoverable path in -- the only entry point into Studio from the cart was a quantity
+  // stepper, and clicking it just to "unlock" editing would also (unintentionally) change
+  // quantity. This reuses the exact same clone-not-mutate revise mechanism with the size
+  // breakdown UNCHANGED, purely to land the customer back in the real Studio editor on their
+  // existing artwork, where they can edit freely before re-approving.
+  function editDesign(item: (typeof items)[number]) {
+    if (!item.sizeBreakdown || item.sizeBreakdown.length === 0) return;
+    void reviseToSizeBreakdown(item, item.sizeBreakdown);
+  }
+
   function reviseSizeAtIndex(item: (typeof items)[number], sizeIndex: number, delta: number) {
     if (!item.sizeBreakdown) return;
     const current = item.sizeBreakdown[sizeIndex];
@@ -178,6 +189,17 @@ export function CartView() {
                   {item.customizationType === "CUSTOM" && "Custom design"}
                   {item.customizationType === "MAPLE_DESIGNER" && "✦ Surprise me — designer's choice"}
                 </p>
+              )}
+              {item.customizationType === "CUSTOM" && item.designProjectId && (
+                <button
+                  type="button"
+                  onClick={() => editDesign(item)}
+                  disabled={revisingItemId === item.id}
+                  className="mt-1 block text-xs font-semibold text-crimson underline decoration-crimson/30 underline-offset-2 transition-colors hover:decoration-crimson disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <PencilSimple className="mr-1 inline size-3" weight="bold" />
+                  Edit design
+                </button>
               )}
               {(() => {
                 const price = unitPriceFor(item);
