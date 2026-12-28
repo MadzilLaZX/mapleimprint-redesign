@@ -16,6 +16,7 @@ import {
   bundleOption,
   bundleUnitLabel,
   bundleUnitPrice,
+  bundleTotalPrice,
   retailBundleEntryFor,
 } from "@/lib/houseProducts/pricing/bundles";
 import { getOrCreateClientSessionToken } from "@/lib/studio/session";
@@ -120,7 +121,11 @@ export function BundleConfigurator({
   const isUnit = entry.sellUnit === "unit";
   const bundleWord = isUnit ? "unit" : entry.sellUnit;
   const unitPrice = bundleUnitPrice(entry, qty);
-  const total = unitPrice !== null ? unitPrice * qty : null;
+  // Round 5 Phase 3: the displayed Total must come from bundleTotalPrice() directly, not
+  // unitPrice * qty -- at large quantities crossing a tier boundary, rounding unitPrice to the
+  // cent and multiplying it back out can itself reopen the "ordering more costs less" bug this
+  // page would otherwise be the first place a customer sees (see bundles.ts's own comment).
+  const total = bundleTotalPrice(entry, qty);
   const activeTier = [...entry.tiers].reverse().find((t) => qty >= t.bundleCount) ?? null;
 
   function handleAddToCart() {

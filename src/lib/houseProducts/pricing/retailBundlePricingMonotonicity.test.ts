@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PRODUCTS } from "@/lib/products.ts";
-import { bundleUnitPrice, retailBundleEntryFor } from "./bundles.ts";
+import { bundleUnitPrice, bundleTotalPrice, retailBundleEntryFor } from "./bundles.ts";
 
 function allBundleEntries() {
   const entries: { productSlug: string; productName: string; option: string | null }[] = [];
@@ -91,6 +91,36 @@ test("every real bundlePricing entry: total price for a larger quantity is never
         total >= previousTotal,
         `${productName}${option ? ` (${option})` : ""}: total at qty ${qty} ($${total}) is less than at a ` +
           `smaller quantity ($${previousTotal}) -- ordering more must never cost less in total`,
+      );
+      previousTotal = total;
+    }
+  }
+});
+
+test("Round 5 Phase 3: every real bundlePricing entry's bundleTotalPrice() is exhaustively monotonic, not just at 10 sampled quantities", () => {
+  // The four tests above only ever sampled quantities up to 1,000 -- which is exactly why the
+  // real 11oz mug cliff at 2,160 units (bundleUnitPrice(converted,2159)*2159 = $4,728.21 vs.
+  // bundleUnitPrice(converted,2160)*2160 = $4,082.40) went undetected until an owner caught it on
+  // the live Preview. This scans every integer quantity up to 3x the entry's largest real tier
+  // threshold (capped at 10,000 per entry to keep this fast) against bundleTotalPrice() -- the
+  // actual fix -- so any future catalogue edit that reopens this class of bug anywhere fails here.
+  const entries = allBundleEntries();
+  for (const { productSlug, productName, option } of entries) {
+    const product = PRODUCTS.find((p) => p.slug === productSlug)!;
+    const retailEntry = retailBundleEntryFor(product, option);
+    if (!retailEntry) continue;
+
+    const maxThreshold = Math.max(...retailEntry.tiers.map((t) => t.bundleCount));
+    const scanUpTo = Math.min(10_000, Math.max(maxThreshold * 3, 2));
+
+    let previousTotal = -Infinity;
+    for (let bundles = 1; bundles <= scanUpTo; bundles++) {
+      const total = bundleTotalPrice(retailEntry, bundles);
+      if (total === null) continue;
+      assert.ok(
+        total >= previousTotal,
+        `${productName}${option ? ` (${option})` : ""}: bundleTotalPrice at qty ${bundles} ($${total}) is less than ` +
+          `at a smaller quantity ($${previousTotal}) -- ordering more must never cost less in total`,
       );
       previousTotal = total;
     }

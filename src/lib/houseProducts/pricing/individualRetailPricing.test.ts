@@ -5,7 +5,7 @@ import {
   individualPriceCadFromTotal,
   roundUpToX9Cents,
 } from "./individualRetailPricing.ts";
-import { bundleUnitPrice } from "./bundles.ts";
+import { bundleUnitPrice, bundleTotalPrice } from "./bundles.ts";
 import type { SupplierBundlePricing } from "@/lib/products.ts";
 
 function round2(n: number): number {
@@ -87,9 +87,41 @@ test("11oz mug, case of 36, two real tiers: converts with tier 1 starting at qty
   assert.equal(bundleUnitPrice(converted, 1), 2.19);
   assert.equal(bundleUnitPrice(converted, 2), 2.19);
   assert.equal(round2(bundleUnitPrice(converted, 2)! * 2), 4.38);
-  // Below the (now item-denominated) bulk tier, still the base rate; at/above it, the bulk rate.
+  // bundleUnitPrice() alone is still a raw per-tier lookup (display only, see its own comment) --
+  // it still jumps from $2.19 to $1.89 right at 2,160 the same as before.
   assert.equal(bundleUnitPrice(converted, 2159), 2.19);
   assert.equal(bundleUnitPrice(converted, 2160), 1.89);
+});
+
+test("Round 5 Phase 3 regression: the 11oz mug's real total never drops when ordering more (the ChatGPT-reported $645.81 cliff)", () => {
+  const entry: SupplierBundlePricing = {
+    sellUnit: "case",
+    itemsPerBundle: 36,
+    tiers: [
+      { bundleCount: 1, totalItems: 36, perItemCad: null, totalCad: 77.22 },
+      { bundleCount: 60, totalItems: 2160, perItemCad: 1.82, totalCad: 3931.2 },
+    ],
+  };
+  const converted = convertBundleEntryToIndividualUnits(entry);
+
+  // bundleUnitPrice() x bundles alone reproduces the exact reported bug -- documented here, not
+  // fixed here, since bundleUnitPrice is display-only and must never be multiplied back out.
+  assert.equal(round2(bundleUnitPrice(converted, 2159)! * 2159), 4728.21);
+  assert.equal(round2(bundleUnitPrice(converted, 2160)! * 2160), 4082.4);
+
+  // bundleTotalPrice() is the real fix: the actual amount charged/displayed must never decrease.
+  assert.equal(bundleTotalPrice(converted, 2159), 4728.21);
+  assert.equal(bundleTotalPrice(converted, 2160), 4728.21); // held at the floor, not $4,082.40
+  assert.equal(bundleTotalPrice(converted, 2501), 4728.21); // still held, just below the crossover
+  assert.equal(bundleTotalPrice(converted, 2502), 4728.78); // natural rate has now caught up
+  assert.equal(bundleTotalPrice(converted, 10000), 18900); // far beyond the gap: plain $1.89/unit
+
+  let previousTotal = -Infinity;
+  for (let bundles = 1; bundles <= 10000; bundles++) {
+    const total = bundleTotalPrice(converted, bundles)!;
+    assert.ok(total >= previousTotal, `total at ${bundles} ($${total}) is less than at a smaller quantity ($${previousTotal})`);
+    previousTotal = total;
+  }
 });
 
 test("20oz tumbler, pack of 5, four real tiers: converts to the directive's own 1-9/10-24/25-74/75+ ladder", () => {

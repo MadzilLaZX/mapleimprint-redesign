@@ -179,7 +179,13 @@ function ApparelCustomizer({
   }
 
   async function handleCustomize() {
-    if (totalQty === 0 || !customizePricing) return;
+    // quoteOnly (no print-cost chart for this subcategory/stock state -- e.g. bags, aprons) no
+    // longer blocks Studio entirely (Round 5 Phase 2): the absence of a price chart must not
+    // prevent a customer from creating real artwork for a quote. customizePricing is null in that
+    // case, so pricingSnapshot below is sent as null, same as CanvasPrintConfigurator's established
+    // "no automated price" pattern -- StudioClient reads a null pricingSnapshot as quote-required
+    // and never fabricates a price for it.
+    if (totalQty === 0) return;
     setStartingStudio(true);
     setStudioError(null);
     try {
@@ -214,15 +220,17 @@ function ApparelCustomizer({
           colourName: selectedColour,
           sizeBreakdown,
           totalQuantity: totalQty,
-          pricingSnapshot: {
-            unitBasePrice: customizePricing.blankUnitPrice,
-            designFee: customizePricing.designFee,
-            chartFirstLocationCost: customizePricing.chartFirstLocationCost,
-            chartAdditionalLocationCost: customizePricing.chartAdditionalLocationCost,
-            quantity: totalQty,
-            total: customizePricing.total,
-            printRuleVersion: product.printRuleVersion,
-          },
+          pricingSnapshot: customizePricing
+            ? {
+                unitBasePrice: customizePricing.blankUnitPrice,
+                designFee: customizePricing.designFee,
+                chartFirstLocationCost: customizePricing.chartFirstLocationCost,
+                chartAdditionalLocationCost: customizePricing.chartAdditionalLocationCost,
+                quantity: totalQty,
+                total: customizePricing.total,
+                printRuleVersion: product.printRuleVersion,
+              }
+            : null,
           mockupImages,
           sides: sides.map((type) => ({ type })),
         }),
@@ -373,8 +381,9 @@ function ApparelCustomizer({
       <div className="mt-6 rounded-2xl bg-white p-4">
         {quoteOnly ? (
           <p className="text-sm text-muted">
-            This product isn&apos;t on our standard print-cost chart yet, so pricing is confirmed in
-            a quote rather than shown here.
+            This product isn&apos;t on our standard print-cost chart yet, so there&apos;s no automated
+            price to show here — design your artwork in Maple Studio below and we&apos;ll confirm a
+            firm price with your quote.
           </p>
         ) : (
           <div>
@@ -400,33 +409,40 @@ function ApparelCustomizer({
       )}
 
       <div className="mt-4 space-y-3">
+        <button
+          type="button"
+          onClick={handleCustomize}
+          disabled={totalQty === 0 || startingStudio}
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3.5 text-sm font-semibold text-ink-950 transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {startingStudio ? (
+            <SpinnerGap className="size-4 animate-spin" weight="bold" />
+          ) : quoteOnly ? (
+            "Design This Product →"
+          ) : (
+            // Generic on purpose -- this component serves every apparel/accessory subcategory
+            // (hoodies, jackets, hats, bags, aprons, etc.), not only shirts; the previous
+            // hardcoded "Customize This Shirt" showed verbatim on every one of those.
+            "Customize This Product →"
+          )}
+        </button>
+        <p className="text-center text-xs text-muted">
+          {quoteOnly
+            ? "Add your logo, artwork or text in Maple Studio — we'll confirm pricing with your quote."
+            : "Add your logo, artwork or text in Maple Studio."}
+        </p>
+
         {quoteOnly ? (
           <button
             type="button"
             onClick={handleRequestQuote}
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3 text-sm font-semibold text-ink-950"
+            disabled={totalQty === 0}
+            className="flex w-full items-center justify-center gap-2 rounded-full border border-ink-950/20 px-6 py-3 text-sm font-semibold text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Request a quote
+            Skip the editor — request a quote
           </button>
         ) : (
           <>
-            <button
-              type="button"
-              onClick={handleCustomize}
-              disabled={totalQty === 0 || startingStudio}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3.5 text-sm font-semibold text-ink-950 transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {startingStudio ? (
-                <SpinnerGap className="size-4 animate-spin" weight="bold" />
-              ) : (
-                // Generic on purpose -- this component serves every apparel/accessory subcategory
-                // (hoodies, jackets, hats, bags, aprons, etc.), not only shirts; the previous
-                // hardcoded "Customize This Shirt" showed verbatim on every one of those.
-                "Customize This Product →"
-              )}
-            </button>
-            <p className="text-center text-xs text-muted">Add your logo, artwork or text in Maple Studio.</p>
-
             <button
               type="button"
               onClick={handleBuyBlank}

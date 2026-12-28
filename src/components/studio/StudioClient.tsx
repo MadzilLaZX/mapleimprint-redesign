@@ -653,7 +653,13 @@ export function StudioClient({ projectId }: { projectId: string }) {
   // Canvas prints (Round 4) share the same "no automated price, route to Request a Quote" pattern
   // as drinkware, but have no vessel to resolve — see canvasPrintCustomization.ts.
   const canvasPrintConfig = project ? canvasPrintConfigFor(project) : null;
-  const requiresQuote = drinkwareConfig?.requiresQuote ?? canvasPrintConfig?.requiresQuote ?? false;
+  // Round 5 Phase 2: generalizes the existing drinkware/canvas-print "no automated price, route to
+  // Request a Quote" pattern to EVERY product family, not just those two. Any DesignProject genuinely
+  // created with a null pricingSnapshot (e.g. apparel-capability products with no print-cost chart,
+  // like hats-accessories/bags -- see ApparelCustomizer's quoteOnly branch) must route to quote here
+  // too, or `handleApproveAndAddToCart`'s `if (!requiresQuote && !priceBreakdown) return;` guard
+  // silently no-ops the Approve button with no feedback. Never fabricates a price either way.
+  const requiresQuote = drinkwareConfig?.requiresQuote ?? canvasPrintConfig?.requiresQuote ?? (project ? !project.pricingSnapshot : false);
   // Priority 8 (non-destructive configuration changes): only the canvas family has real,
   // disclosed depth/frame options with zero effect on print-area geometry -- see
   // CanvasOptionsEditor's own comment for why size itself stays out of scope here.

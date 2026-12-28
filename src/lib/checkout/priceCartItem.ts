@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getProduct, type CatalogueProduct } from "@/lib/products";
 import { blankUnitPrice, calculateCustomizePrice } from "@/lib/studio/pricing";
-import { bundleUnitPrice, isValidBundleOption, retailBundleEntryFor } from "@/lib/houseProducts/pricing/bundles";
+import { bundleTotalPrice, isValidBundleOption, retailBundleEntryFor } from "@/lib/houseProducts/pricing/bundles";
 import { quoteSticker, type StickerQuoteInput } from "@/lib/houseProducts/pricing/stickers";
 import { quoteLabel, type LabelQuoteInput } from "@/lib/houseProducts/pricing/labels";
 import { quotePoster, type PosterQuoteInput } from "@/lib/houseProducts/pricing/posters";
@@ -402,10 +402,17 @@ export async function priceCartItem(
         return { ok: false, cartItemId: item.id, reason: "The option chosen for this item is no longer available." };
       }
       const entry = retailBundleEntryFor(product, option);
-      const perBundle = entry ? bundleUnitPrice(entry, item.quantity) : null;
-      if (perBundle === null) {
+      // lineTotalCents comes from bundleTotalPrice() directly, in one shot -- NEVER from a
+      // per-unit price rounded to the cent and multiplied back out by item.quantity. At large
+      // quantities that reconstruction can itself swing by tens of dollars between adjacent
+      // quantities (see bundleTotalPrice's own comment) and would silently reopen the exact
+      // "ordering more costs less" bug this computation exists to close. unitPriceCents below is
+      // derived FROM the real total purely for display -- it is never used to recompute a total.
+      const lineTotal = entry ? bundleTotalPrice(entry, item.quantity) : null;
+      if (lineTotal === null) {
         return { ok: false, cartItemId: item.id, reason: "This quantity isn't available for this item." };
       }
+      const lineTotalCents = toCents(lineTotal);
       return {
         ok: true,
         line: {
@@ -415,8 +422,8 @@ export async function priceCartItem(
           colourName: option,
           sizeBreakdown: null,
           quantity: item.quantity,
-          unitPriceCents: toCents(perBundle),
-          lineTotalCents: toCents(perBundle) * item.quantity,
+          unitPriceCents: Math.round(lineTotalCents / item.quantity),
+          lineTotalCents,
           customizationType: "BLANK",
           designProjectId: null,
           designFrozenRevision: null,

@@ -49,10 +49,69 @@ export function isValidBundleOption(product: CatalogueProduct, option: string | 
   return option !== null && o.values.includes(option);
 }
 
-/** Price of ONE bundle when `bundles` are ordered — null below the first tier's minimum. */
+/** Price of ONE bundle when `bundles` are ordered — null below the first tier's minimum. Pure
+ *  per-tier lookup, unchanged from before Round 5 -- NEVER multiply this back out by `bundles` to
+ *  get a total (see bundleTotalPrice's header for why rounding this to the cent and reconstructing
+ *  the total from it is unsafe at large quantities). This is a display-only "$X.XX each" figure. */
 export function bundleUnitPrice(entry: SupplierBundlePricing, bundles: number): number | null {
   const tier = [...entry.tiers].reverse().find((t) => bundles >= t.bundleCount);
   return tier ? round2(tier.totalCad / tier.bundleCount) : null;
+}
+
+/** The actual amount to charge for `bundles` units -- null below the first tier's minimum.
+ *
+ * BUG found and fixed (Round 5 Phase 3, owner-reported on the live Preview): bundleUnitPrice()
+ * alone implements "all-units" pricing -- crossing a quantity threshold re-prices EVERY unit at
+ * the new rate, not just the units past the threshold. For most of this catalogue's tier ladders
+ * that's harmless (the rate drop at each boundary is small relative to the quantity jump), but the
+ * real 11oz mug case/pallet ladder (jotoDrinkwareCatalogDraft.ts: 1 case=36 units @ $77.22 ->
+ * individually $2.19; 60 cases=2160 units @ $3,931.20 -> individually $1.89) has a big enough rate
+ * drop at its one real boundary that 2,159 units ($2.19 x 2,159 = $4,728.21) cost MORE in total
+ * than 2,160 units ($1.89 x 2,160 = $4,082.40) -- ordering one additional unit reduced the bill by
+ * $645.81. No reasonable business intends a bigger order to cost less in total, so this is a
+ * genuine calculation bug, not a commercial policy choice (see
+ * docs/ROUND-5-MASTER-EXECUTION.md's Phase 3 section for the full writeup and the owner-facing
+ * recommendation this still deserves: the underlying wholesale tier gap between a single case and
+ * a 60-case pallet is wide enough that a real intermediate volume tier would likely serve
+ * customers better than this floor).
+ *
+ * Fixed with a monotonic floor computed as a single TOTAL (never decomposed into a per-unit price
+ * and reconstructed via `price x bundles`, which reintroduces the exact bug this fixes: rounding
+ * any per-unit price to the cent and multiplying it back out by a large, varying `bundles` can
+ * itself swing by tens of dollars and silently reopen the paradox between adjacent quantities --
+ * verified empirically while building this fix, not merely reasoned about). The total for
+ * `bundles` must never be less than the total the previous (smaller-quantity, higher-rate) tier
+ * would have charged for one unit short of this tier's own threshold -- i.e. price stays
+ * continuous across the boundary. Below that floor quantity (here, 2,160-2,501 units), the
+ * customer is charged a flat $4,728.21 -- never less than a smaller order, never a fabricated new
+ * number. Checked against every earlier tier, not just the immediately preceding one, so a
+ * three-or-more-tier ladder stays monotonic end to end.
+ *
+ * Every call site that needs a real charged or displayed TOTAL (checkout's priceCartItem.ts,
+ * BundleConfigurator's on-page total) must call this, not `bundleUnitPrice(...) * bundles` --
+ * see priceCartItem.ts's own comment on the one residual display-only gap this doesn't cover
+ * (the cart's own stored CartItemPriceTier snapshot), which the final charge is never derived
+ * from regardless (this codebase already never trusts client-submitted pricing as authoritative). */
+export function bundleTotalPrice(entry: SupplierBundlePricing, bundles: number): number | null {
+  const sorted = [...entry.tiers].sort((a, b) => a.bundleCount - b.bundleCount);
+  let applicableIndex = -1;
+  for (let i = 0; i < sorted.length; i++) {
+    if (bundles >= sorted[i].bundleCount) applicableIndex = i;
+    else break;
+  }
+  if (applicableIndex === -1) return null;
+
+  const applicable = sorted[applicableIndex];
+  let total = (applicable.totalCad / applicable.bundleCount) * bundles;
+
+  for (let j = 0; j < applicableIndex; j++) {
+    const priorRate = sorted[j].totalCad / sorted[j].bundleCount;
+    const boundaryBundles = sorted[j + 1].bundleCount - 1;
+    const floor = priorRate * boundaryBundles;
+    if (floor > total) total = floor;
+  }
+
+  return round2(total);
 }
 
 /** The same ladder in the cart's tier shape (minQty/maxQty/pricePerUnit per bundle). */
