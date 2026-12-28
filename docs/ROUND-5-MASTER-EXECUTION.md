@@ -419,7 +419,7 @@ different designs on two lines of the same T-shirt) already works today — each
 its own row, cart lines are never merged by product alone — not a gap, just not previously called
 out as confirmed.
 
-## Phase 6 — Design-to-quote and artwork handoff — SUBSTANTIAL PROGRESS
+## Phase 6 — Design-to-quote and artwork handoff — DONE
 
 **Read the real `POST /api/quote` handler (`src/app/api/quote/route.ts`) in full before writing
 anything new.** Found it already does real, serious work from a prior round: inserts a real
@@ -459,6 +459,8 @@ free-text fields, not per-line structured data in the real schema — the test a
 the more general "mixed customization types in one quote" case, which is the closer real analog
 this schema actually supports. This phase's only remaining open item is that free-text-vs-structured
 schema shape itself, which is a design decision from an earlier round, not a gap this round found.
+
+**Re-ran `quoteRequestPersistence.pglite.test.ts` fresh this round: 4/4 pass.** Promoted to DONE.
 
 ## Phase 7 — Admin and order management — DONE
 
