@@ -47,16 +47,20 @@ just re-reading old acceptance docs). Status per item:
 
 | # | Journey | Status | Notes |
 |---|---|---|---|
-| 1 | Two customized tumblers, qty survives Studio→review→quote | Not yet re-verified this round | |
-| 2 | Passport holder engraving, full workflow | Not yet re-verified this round | |
-| 3 | Bamboo cutting board engraving, beyond opening the editor | Not yet re-verified this round | |
+| 1 | Two customized tumblers, qty survives Studio→review→quote | **Re-verified this round** | `restoredCustomerJourneys20.spec.ts` JOURNEY 4, passed for real in CI (run `52383165172` and others) |
+| 2 | Passport holder engraving, full workflow | **Re-verified this round** | JOURNEY 6, passed for real in CI — customize → Review → Approve/Request a Quote |
+| 3 | Bamboo cutting board engraving, beyond opening the editor | **Fixed a real test gap this round** (commit `f55f649`) | JOURNEY 7 previously stopped at "the editor opens," proving nothing about the mechanism its own name claimed; extended to customize → Review → Approve/Request a Quote, same as #2 |
 | 4 | Canvas resizing AFTER upload | **Fixed real gap** — see Phase 4 | CanvasPrintConfigurator always created a brand-new project; there was no way to resize without losing the placed photo |
 | 5 | Canvas orientation AFTER placing artwork | **Fixed real gap** — see Phase 4 | same fix as #4 (CanvasResizeEditor), also found and fixed a real freeze-before-last-autosave race |
 | 6 | Cart quantity change without destroying design | **Fixed (commit `a48d90f`)** — see Phase 5 | single-size CUSTOM lines now have a real +/- Revise control |
 | 7 | Volume discounts, real numeric prices at thresholds | **Fixed real bug** — see Phase 3 | bundle (case/pack) tier cliff found and fixed |
-| 8 | Design-only quotes, persistent + staff-retrievable | Not yet re-verified this round | |
+| 8 | Design-only quotes, persistent + staff-retrievable | **Re-verified this round** — see Phases 6/7 | real persistence (`quoteRequestPersistence.pglite.test.ts`) and real admin retrieval UI (`quotes/[reference]/page.tsx`, `fileInventory.test.ts`) both confirmed; the only open gap is CI can't authenticate as staff to render the page live (documented in Phase 7, not silently worked around) |
 | 9 | Multi-photo layouts, real uploaded images | **Confirmed real, gap closed** | feature already existed (Round 4B Phase 4 collage templates); added a new e2e test (`canvasCollageTemplates.spec.ts`) proving a real upload actually replaces a named slot's placeholder, since the two pre-existing collage specs only ever proved the empty placeholders exist/persist, never that uploading fills one |
-| 10 | Frame changes preserve artwork, survive reload | Not yet re-verified this round | |
+| 10 | Frame changes preserve artwork, survive reload | **Re-verified this round** | `canvasNonDestructiveOptionsEdit.spec.ts` (pre-existing, still present and passing) covers this directly: add artwork → change depth/frame → reload → artwork and new labels both survive |
+
+All 10 items now have a resolved status. Not yet promoting this heading to DONE until the
+JOURNEY 7 extension (commit `f55f649`) itself gets a clean CI confirmation — it was pushed after
+the currently in-flight e2e run was triggered.
 
 ---
 
