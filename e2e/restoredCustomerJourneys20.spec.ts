@@ -138,6 +138,17 @@ test("JOURNEY 7 -- engrave one bamboo cutting board (a different live engraving 
   await page.getByRole("button", { name: "Start Your Engraving Design →" }).click();
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  // Round 5 Phase 1 (item #3): previously this test stopped at "the editor opens" -- proving
+  // nothing about the actual customize -> review -> quote mechanism for THIS product, only that
+  // its page routes into Studio at all. Carries it the rest of the way, same as JOURNEY 6 does
+  // for the passport holder, so "same mechanism" is actually demonstrated, not just asserted.
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").press("Enter");
+
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Approve|Request a Quote/i })).toBeVisible({ timeout: 10_000 });
 });
 
 test("JOURNEY 8 -- customize an irregular product using Blank Studio (a generic gifts-promo item, Mode C)", async ({ page }) => {
