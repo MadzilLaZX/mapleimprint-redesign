@@ -173,6 +173,38 @@ test("CUSTOM / SECURITY: canvas prints are rejected to Request a Quote even with
   if (!result.ok) assert.match(result.reason, /priced by quote/i);
 });
 
+// SECURITY (Round 5 Phase 3): price-list house products (printCatalogue.ts -- loyalty cards,
+// letterhead, rack cards, ...) are ordered entirely by quote (PriceListConfigurator.tsx's own
+// "Request this order" button never adds a cart item at all) -- the real UI never offers a
+// Customize/Studio entry point for one either, but POST /api/studio itself never enforced that.
+// Without this guard, a CUSTOM line for one of these would fall through to the generic dispatch:
+// calculateCustomizePrice() (via blankUnitPrice()) would subtract the APPAREL_CHART's $20
+// first-location cost from this product's real $0.39 price-list starting price, producing a
+// NEGATIVE total once quantity crosses into a higher chart tier -- confirmed for real against the
+// live catalogue at -$1,261.00 for 100 units before this fix. Uses the REAL loyalty-cards product
+// (not a synthetic fixture) specifically so this proves the live catalogue entry, not just a
+// hand-picked number that happens to be safe.
+test("CUSTOM / SECURITY: a real price-list house product (loyalty cards) is rejected to Request a Quote, never priced through the apparel chart", async () => {
+  const realProduct = getProduct("business-printing", "stationery", "loyalty-cards");
+  assert.ok(realProduct, "loyalty-cards must exist in the real catalogue for this test to be meaningful");
+  assert.equal(realProduct!.houseProductKind, "price-list");
+
+  const frozen = {
+    frozenAt: new Date().toISOString(),
+    frozenRevision: 1,
+    designSnapshot: frozenApparelSnapshot({
+      categorySlug: "business-printing",
+      subcategorySlug: "stationery",
+      productSlug: "loyalty-cards",
+      totalQuantity: 100,
+      sizeBreakdown: [{ size: "One size", qty: 100 }],
+    }),
+  };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1, quantity: 100 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /priced by quote/i);
+});
+
 // SECURITY (regression for the gap found investigating stale branch commit 5e815e3): RLS lets a
 // session PATCH its own DesignProject row, including pricingSnapshot, directly -- so this fixture's
 // unitBasePrice=10/chartFirstLocationCost=4/chartAdditionalLocationCost=2 must be read as "whatever

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blankUnitPrice, calculateCustomizePrice, calculateMugDecorationPrice, catalogueDisplayPrice, resolveProductPriceStatus } from "./pricing.ts";
-import type { CatalogueProduct } from "@/lib/products.ts";
+import { PRODUCTS, type CatalogueProduct } from "@/lib/products.ts";
 import { SHOP_PRODUCTS } from "@/lib/shopProducts.ts";
 
 // No test file existed for this module at all before this round, despite it being the pricing
@@ -77,6 +77,24 @@ test("blankUnitPrice: a mug (no apparel-shaped chart) returns startingPrice unch
   assert.equal(blankUnitPrice(mug), 9.99);
 });
 
+// Round 5 Phase 3: a `houseProductKind: "price-list"` product's `priceTiers` is its OWN quantity-
+// discount ladder (e.g. $0.39/unit for loyalty cards), never catalogue-engine's apparel-chart
+// output -- subtracting the chart's $20 first-location cost from a $0.39 price-list starting price
+// produced a genuinely negative "blank" price before this guard, which calculateCustomizePrice()
+// then used to compute a negative checkout total at higher quantities (see priceCartItem.test.ts's
+// "real price-list house product" security test for the full confirmed exploit chain).
+test("blankUnitPrice: a price-list house product returns null, never subtracts the apparel chart from its own price-list starting price", () => {
+  const loyaltyCards = tee({
+    categorySlug: "business-printing",
+    subcategorySlug: "stationery",
+    houseProductKind: "price-list",
+    startingPrice: 0.39,
+    priceTiers: [{ minQty: 100, maxQty: 199, pricePerUnit: 0.39, orderTotal: 39 }],
+  });
+  assert.equal(blankUnitPrice(loyaltyCards), null);
+  assert.equal(calculateCustomizePrice(loyaltyCards, 100, 1), null, "must never reach the apparel chart at all, at any quantity");
+});
+
 // --- calculateCustomizePrice: existing behavior, locked in unchanged ---
 
 test("calculateCustomizePrice: one print location at qty 1 reproduces the task's own worked example ($11.33 blank + $20 = $31.33)", () => {
@@ -109,6 +127,24 @@ test("calculateCustomizePrice: quantity tier changes the chart rate used -- qty 
 test("calculateCustomizePrice: returns null for a family with no apparel-shaped chart (e.g. mugs)", () => {
   const mug: CatalogueProduct = { ...tee(), subcategorySlug: "mugs", categorySlug: "drinkware" };
   assert.equal(calculateCustomizePrice(mug, 1, 1), null);
+});
+
+// Round 5 Phase 3 follow-up: found via the new exhaustive catalogue-wide scan below, NOT by hand --
+// same discovery method as the real bundle-pricing (11oz mug) bug this round already fixed. A
+// low-blank-price product crossing the 10->11 quantity-tier boundary (apparel chart: $18/unit
+// first-location cost drops to $15) previously had its TOTAL decrease, because the chart's own
+// rate drop ($3/unit) outweighs what 1 extra unit's own blank+printing cost adds back, at any
+// blank price under $15. Confirmed against the REAL live catalogue entry before being fixed.
+test("calculateCustomizePrice: REGRESSION -- ordering 11 units must never cost less in total than ordering 10, even though the per-unit chart rate drops at that boundary", () => {
+  const product = tee({ startingPrice: 33.99, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 33.99 }] });
+  assert.equal(calculateCustomizePrice(product, 1, 1)?.blankUnitPrice, 13.99, "sanity-check this fixture matches the real product's blank price");
+  const at10 = calculateCustomizePrice(product, 10, 1);
+  const at11 = calculateCustomizePrice(product, 11, 1);
+  assert.ok(at10 && at11);
+  assert.ok(
+    at11!.total >= at10!.total,
+    `11 units ($${at11!.total}) must cost at least as much in total as 10 units ($${at10!.total}) -- before this fix it was $318.89 vs $319.90`,
+  );
 });
 
 // --- calculateMugDecorationPrice: existing behavior, locked in unchanged ---
@@ -356,4 +392,56 @@ test("REGRESSION: ALLPRO Men's Pro-Lock Performance T-Shirt shows its real blank
     13.99,
     `Shop/homepage must display the real blank price ($13.99 as of the last supplier sync), not the chart-inclusive customized total`,
   );
+});
+
+// --- Round 5 Phase 3 follow-up: catalogue-wide exhaustive check for calculateCustomizePrice(),
+// the same exhaustive-scan treatment Phase 3 already gave bundleTotalPrice() after the real
+// 11oz-mug cliff bug. The apparel/headwear chart's own tier-boundary rate drops are much smaller
+// (max $3/unit) than bundle pricing's, so a plausible reversal was always less likely here -- but
+// "less likely" is exactly the kind of claim that should be proven empirically, not just reasoned
+// about by hand, per this round's other finding (every real price-list house product was quietly
+// producing a NEGATIVE total through this exact function before being guarded out of it entirely,
+// see blankUnitPrice()'s own fix above). This scans every genuinely chart-eligible real product --
+// never a house product, see that fix -- at every integer quantity up to 300 (3x the chart's
+// highest fixed tier boundary) and every print-location count from 1 to 5.
+
+function chartEligibleProducts(): CatalogueProduct[] {
+  return PRODUCTS.filter((p) => p.status !== "draft" && blankUnitPrice(p) !== null && calculateCustomizePrice(p, 1, 1) !== null);
+}
+
+test("sanity: the real catalogue has a substantial number of apparel/headwear chart-eligible products to check", () => {
+  const products = chartEligibleProducts();
+  assert.ok(products.length >= 50, `expected at least 50 chart-eligible products, found ${products.length}`);
+});
+
+test("every real chart-eligible product's calculateCustomizePrice() total is positive and never decreases as quantity rises, at every location count 1-5", () => {
+  const products = chartEligibleProducts();
+  for (const product of products) {
+    for (let locations = 1; locations <= 5; locations++) {
+      let previousTotal = -Infinity;
+      for (let qty = 1; qty <= 300; qty++) {
+        const result = calculateCustomizePrice(product, qty, locations);
+        assert.ok(result, `${product.name}: calculateCustomizePrice must not go null at qty ${qty}, locations ${locations}`);
+        assert.ok(
+          result!.total > 0,
+          `${product.name} at qty ${qty}, locations ${locations}: total must always be positive, was $${result!.total}`,
+        );
+        assert.ok(
+          result!.total >= previousTotal,
+          `${product.name} at qty ${qty}, locations ${locations}: total dropped from $${previousTotal} to $${result!.total} -- ` +
+            `ordering more must never cost less in total`,
+        );
+        previousTotal = result!.total;
+      }
+    }
+  }
+});
+
+// Never a house product -- the specific, confirmed bug class this round found and fixed
+// (blankUnitPrice()'s own "price-list" guard, and priceCartItem.ts's matching checkout rejection).
+test("no house product (any houseProductKind) is ever chart-eligible -- the apparel/headwear chart only ever applies to a genuine supplier product", () => {
+  const products = chartEligibleProducts();
+  for (const product of products) {
+    assert.equal(product.houseProductKind, undefined, `${product.name} (${product.houseProductKind}) must never reach the apparel/headwear chart`);
+  }
 });

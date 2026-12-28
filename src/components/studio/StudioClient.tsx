@@ -1674,6 +1674,13 @@ export function StudioClient({ projectId }: { projectId: string }) {
     const snapshot = project?.pricingSnapshot;
     if (!snapshot) return null;
     const locations = Math.max(1, locationsWithArt);
+    // Known, disclosed display-only gap (Round 5 Phase 3 follow-up, same posture as Phase 3's own
+    // bundle-pricing cart-display gap): this reconstructs from the tier's nominal per-unit rates,
+    // not calculateCustomizePrice()'s own monotonic-floored total -- at certain quantity-tier
+    // boundaries this live estimate can read a few dollars LOWER than what checkout will actually
+    // charge (checkout always recomputes fresh via calculateCustomizePrice() directly, never
+    // trusts this estimate). Never the reverse (never overcharges), and never the money-safety
+    // boundary -- see pricing.ts's own comment on that floor for the full reasoning.
     const perUnitPrinting = snapshot.chartFirstLocationCost + snapshot.chartAdditionalLocationCost * (locations - 1);
     const blankSubtotal = snapshot.unitBasePrice * snapshot.quantity;
     const printingSubtotal = perUnitPrinting * snapshot.quantity;

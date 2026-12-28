@@ -109,6 +109,22 @@ function tierFor<T extends { minQty: number; maxQty: number | null }>(chart: T[]
  *  get a real blank price via `product.startingPrice` directly where a chart isn't needed to
  *  subtract a printing component out of it first. */
 export function blankUnitPrice(product: CatalogueProduct): number | null {
+  // Round 5 Phase 3: a `houseProductKind: "price-list"` product's own `priceTiers` is ITS OWN
+  // quantity-discount tier ladder (e.g. $0.39/unit at 100-199 for loyalty cards), never
+  // catalogue-engine's apparel-chart output -- a completely different structure sharing the same
+  // field name. `ProductDetail.tsx` and priceCartItem.ts's BLANK branch each already special-cased
+  // this at their own call site (`priceListed ? null : blankUnitPrice(product)`); this is that same
+  // guard moved INSIDE the shared function so every caller gets it, closing a real gap neither of
+  // those two point-fixes covered: priceCartItem.ts's CUSTOM branch called calculateCustomizePrice()
+  // (which calls this function) with no such guard at all. Confirmed exploitable against all 29 real
+  // published price-list products: any of them, reached via a direct POST /api/studio bypassing the
+  // UI's own capability gate (the real product pages never offer a Customize button for these, but
+  // the API itself never checked that), produced a genuinely NEGATIVE checkout total once quantity
+  // crossed into a higher apparel-chart tier (e.g. -$1261 at qty 100 for loyalty-cards) instead of
+  // ever reaching the correct price-list recompute path -- a real, catalogue-wide pricing-integrity
+  // bug, not a hypothetical one. See priceCartItem.ts's CUSTOM branch for where that recompute path
+  // actually lives (recomputeHouseProductTotalCents) once this returns null.
+  if (product.houseProductKind === "price-list") return null;
   if (product.priceTiers === null || product.startingPrice === null) return null;
   const chart = chartFor(product);
   if (!chart) return product.startingPrice; // no printing-chart subtraction applies to this family
@@ -253,12 +269,35 @@ export function calculateCustomizePrice(
   const blank = blankUnitPrice(product);
   const chart = chartFor(product);
   if (blank === null || chart === null || quantity < 1) return null;
-  const tier = tierFor(chart, quantity);
+  const tierIndex = chart.findIndex((t) => quantity >= t.minQty && (t.maxQty === null || quantity <= t.maxQty));
+  const effectiveTierIndex = tierIndex === -1 ? chart.length - 1 : tierIndex;
+  const tier = chart[effectiveTierIndex];
   const locations = Math.max(1, printLocationsCount);
   const perUnitPrinting = tier.firstLocationCost + tier.additionalLocationCost * (locations - 1);
 
   const blankSubtotal = round2(blank * quantity);
-  const printingSubtotal = round2(perUnitPrinting * quantity);
+  // Round 5 Phase 3 follow-up: a catalogue-wide exhaustive test (this file's own test suite, same
+  // treatment Phase 3 already gave bundleTotalPrice() after the real 11oz-mug cliff) proved by
+  // EXHAUSTIVE SCAN, not hand reasoning, that the naive `perUnitPrinting * quantity` here has the
+  // identical class of bug: at a tier boundary where the per-unit printing rate drops, a real low-
+  // blank-price product (e.g. $13.99) can see its TOTAL decrease when quantity rises by exactly 1
+  // (confirmed: qty 10 -> 11 for the live "Men's Pro-Lock Performance T-Shirt" dropped $319.90 ->
+  // $318.89). The blank-garment portion alone is always monotonic (a flat per-unit rate x quantity
+  // can never decrease), so the floor only needs to apply to the printing component -- checked
+  // against every EARLIER tier's own rate at the largest quantity that tier could apply to (one
+  // unit below the next tier's own threshold), same floor construction as bundleTotalPrice(), not
+  // just the immediately preceding tier, since a future chart edit could in principle make an
+  // even-earlier tier the binding constraint.
+  let printingSubtotal = round2(perUnitPrinting * quantity);
+  for (let j = 0; j < effectiveTierIndex; j++) {
+    const priorTier = chart[j];
+    const nextThreshold = chart[j + 1]?.minQty;
+    if (nextThreshold === undefined) continue;
+    const boundaryQty = nextThreshold - 1;
+    const priorPerUnitPrinting = priorTier.firstLocationCost + priorTier.additionalLocationCost * (locations - 1);
+    const floor = round2(priorPerUnitPrinting * boundaryQty);
+    if (floor > printingSubtotal) printingSubtotal = floor;
+  }
   const designFee = 0;
 
   return {

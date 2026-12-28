@@ -173,15 +173,62 @@ curve. If this quantity range is realistic for a real customer, consider asking 
 one or two intermediate pallet tiers (e.g. 10/20/40 cases) to smooth the curve — a genuine
 commercial decision, not something this fix should invent numbers for.
 
-**Still outstanding (catalogue-wide, beyond the bundle/case-pack products already covered above):**
-- `APPAREL_CHART`/`HEADWEAR_CHART`/`MUG_CHART` (`src/lib/studio/pricing.ts`) use the same
-  "all-units" shape but with much smaller tier-boundary/rate-drop ratios (max $3/unit drop at
-  boundaries no higher than qty 100) — not yet exhaustively scanned the way bundle pricing now is.
-  Spot-check by hand (tier boundaries 2→3, 10→11, 35→36, 70→71, 99→100) shows no plausible
-  reversal at these small quantities (blank price is constant per unit regardless of quantity, so
-  only the printing surcharge can vary — the ratios involved are too small to ever flip the sign).
-  Not yet converted into an automated exhaustive test the way bundle pricing was; worth doing in
-  a follow-up pass for parity, but lower priority given the math margin is much wider.
+**Second, separate real bug found and fixed this round: a price-list house product's CUSTOM
+checkout line could produce a NEGATIVE total.** Discovered while investigating the monotonicity
+follow-up below, not something previously flagged. `blankUnitPrice()`/`calculateCustomizePrice()`
+had no `houseProductKind` guard at all (two OTHER call sites — `priceCartItem.ts`'s BLANK branch
+and `ProductDetail.tsx` — already had their own narrow point-fix for this exact class, but the
+CUSTOM branch at `priceCartItem.ts`'s `calculateCustomizePrice(underlyingProduct, ...)` call site
+did not). A `houseProductKind: "price-list"` product's own `priceTiers` is its OWN quantity-
+discount ladder (e.g. loyalty cards at $0.39/unit), a completely different structure that happens
+to share a field name with catalogue-engine's apparel-chart output — `familyFor()` defaults any
+unmapped subcategory (e.g. `business-printing/stationery`) to the "tee" family, so
+`calculateCustomizePrice` would subtract the apparel chart's $20 first-location cost from a $0.39
+price, and at quantity 100 that resolved to a confirmed **-$1,261.00** total. `POST /api/studio`
+never checks `resolveProductCapability().canCustomizeOnline` (the real product pages never offer a
+Customize/Studio entry point for one of these, but the API itself never enforced that either) — so
+this was reachable by calling that route directly, not merely a theoretical dead-code path.
+Confirmed against the real catalogue: **29 real, published price-list products** were all
+affected. **Fixed two ways**: (1) `blankUnitPrice()` now returns null for any `price-list` house
+product before ever reaching the chart math (`pricing.ts`) — the root-cause fix, benefiting every
+caller; (2) `priceCartItem.ts`'s CUSTOM branch now explicitly rejects a price-list product's
+CUSTOM line to Request a Quote, matching the exact same established pattern already used for
+drinkware/canvas-prints/engraving-draft (an explicit guard, not a silent fallback) — since
+`PriceListConfigurator.tsx` itself says plainly these are "ordered by quote" with no real checkout
+pricing path at all, there's no correct recompute formula to fall through to otherwise. Added a
+unit test for the `blankUnitPrice()` fix and a security regression test against the real
+`loyalty-cards` catalogue entry (`priceCartItem.test.ts`) proving the exact confirmed exploit chain
+is closed.
+
+**Follow-up this round: the "spot-check by hand" claim below was WRONG — found and fixed a real,
+catalogue-wide apparel/headwear-chart monotonicity bug (commit pending).** The prior round's hand
+check (tier boundaries 2→3, 10→11, 35→36, 70→71, 99→100, reasoning "the ratios involved are too
+small to ever flip the sign") was exactly the kind of claim this round's own bundle-pricing fix
+proved can't be trusted without an exhaustive scan. Wrote one (`pricing.test.ts`, mirroring
+`retailBundlePricingMonotonicity.test.ts`'s own treatment): scans every real, chart-eligible
+catalogue product (≥50 found) at every integer quantity 1-300 and every print-location count 1-5
+through `calculateCustomizePrice()`. **It failed immediately** — the REAL live "Men's Pro-Lock
+Performance T-Shirt" ($13.99 blank) drops from $319.90 to $318.89 crossing the 10→11-unit
+boundary (apparel chart's first-location cost falls $18→$15, a $3/unit drop that outweighs what 1
+extra unit adds back whenever blank price is under $15). Root cause: the blank-garment portion is
+always monotonic on its own (flat rate × quantity), but the PRINTING portion alone has the
+identical "all-units, no floor" shape bundle pricing had. **Fixed** the same way: added a
+monotonic floor to `printingSubtotal` specifically (not the blended total, so the itemized
+blank/printing breakdown customers see stays internally consistent) — checked against every
+earlier tier's own rate at the largest quantity that tier could apply to, same construction as
+`bundleTotalPrice()`. Re-ran the exhaustive scan clean afterward (34/34 pricing.test.ts tests
+pass). Added both a specific regression test (the exact 10→11 case above) and the general
+exhaustive scan so this can't silently regress.
+
+**Disclosed, not silently covered: one residual display-only gap, same posture as the bundle-cart
+gap below.** `StudioClient.tsx`'s own live per-session price estimate reconstructs from the
+tier's stored nominal `chartFirstLocationCost`/`chartAdditionalLocationCost` rates (so it can
+recompute live as the customer adds/removes print locations, without re-importing the chart) —
+it does NOT re-derive the monotonic floor, so at the exact quantity where the floor kicks in, this
+live estimate can read a few dollars lower than what checkout will actually charge. Never the
+reverse (never overcharges), and checkout itself never trusts this estimate — it always recomputes
+fresh via `calculateCustomizePrice()` directly. Flagged with its own comment in `StudioClient.tsx`
+at the exact spot, same as the bundle-cart gap's own disclosure below.
 - `individualRetailPricing.ts`'s rounding rule itself (round up to nearest X9 cents) — not
   re-audited this round for other distortions; only the monotonicity property was in scope here.
 - Setup fees, decoration charges, minimum orders, retail-to-wholesale conversions outside the

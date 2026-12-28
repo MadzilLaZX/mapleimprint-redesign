@@ -274,6 +274,31 @@ export async function priceCartItem(
       snapshot.sides.filter((s) => s.objects.length > 0).length,
     );
 
+    // Price-list house products (Round 5 Phase 3): same guardrail shape as drinkware/canvas-prints
+    // above, for the same reason -- PriceListConfigurator.tsx's own comment says it plainly,
+    // "there's no Studio template or server-side checkout pricing for these yet," ordered entirely
+    // by quote (its "Request this order" button never adds a cart item at all). The real UI never
+    // offers a Customize/Studio entry point for one of these either (resolveProductCapability()
+    // returns canCustomizeOnline: false), but POST /api/studio itself never enforced that -- a
+    // CUSTOM line for one of these, created by calling that route directly, would otherwise fall
+    // through to the generic dispatch below. Before this guard, that dispatch was a real, confirmed
+    // pricing-integrity bug, not just a theoretical one: product.priceTiers on a price-list product
+    // is ITS OWN quantity-discount ladder, a completely different structure that happens to share a
+    // field name with catalogue-engine's apparel-chart output -- so calculateCustomizePrice() (via
+    // blankUnitPrice()) was subtracting the apparel chart's $20 first-location cost from prices as
+    // low as $0.39, producing a genuinely NEGATIVE total once quantity crossed into a higher
+    // apparel-chart tier (confirmed: -$1,261.00 at quantity 100 for the real "loyalty-cards"
+    // product, one of 29 real published price-list products that could all reach this). Rejecting
+    // here closes it the same way it's already closed for drinkware/canvas-prints/engraving, and
+    // blankUnitPrice() itself was ALSO hardened (pricing.ts) as a second, independent backstop.
+    if (underlyingProduct.houseProductKind === "price-list") {
+      return {
+        ok: false,
+        cartItemId: item.id,
+        reason: "This item is priced by quote — please submit it through Request a Quote so we can confirm your order.",
+      };
+    }
+
     // Engraving (Round 4 Phase 12): a flat, owner-set per-item price (startingPrice) that no
     // configurator field (name/font/colour/shape/...) changes -- unlike every other kind below,
     // there's no quoteX()/chart formula to recompute, just the catalogue's own number times
