@@ -44,6 +44,12 @@ on:
   push:
     branches:
       - feature/wall-art-unit-pricing-universal-studio
+    # Skip the (otherwise automatic) run for commits that only touch progress/checkpoint docs --
+    # found worth adding after several docs-only commits each triggered a full ~10-20 min run for
+    # no code change at all. A commit that touches docs/** AND code still runs normally (GitHub
+    # only skips when EVERY changed file matches an ignore pattern).
+    paths-ignore:
+      - "docs/**"
   workflow_dispatch:
     inputs:
       test_file:
