@@ -350,8 +350,18 @@ control, file inventory, zip download -- all real, all backed by existing tests
 shipping-address key mismatch that made every real order render without a street address) --
 already fixed, not a new finding.
 
-Not yet reviewed this round: refund UI, and the rest of this phase's scope beyond the
-list/detail pages for both orders and quotes.
+**Refund UI — real gap found and fixed (commit `97f3af9`).** `MapleOrder.refundedCents`
+(`021_refund_tracking.sql`) was already tracked (passive bookkeeping off Square's own refund
+webhooks — this app has never issued a refund itself, by design) but neither admin page
+selected or displayed it, and the orders list's status filter had no option for
+`PARTIALLY_REFUNDED`/`REFUNDED` at all (only `PENDING_PAYMENT`/`PAID`/`PAYMENT_FAILED`/
+`CANCELLED`) even though the database can genuinely hold either. Fixed: both filter options
+added to the list page, and the refunded amount now displays (list: a small line under the
+status; detail: a prominent line near the total) whenever `refundedCents > 0`. No refund-issuing
+capability added anywhere — purely surfacing data this app already records.
+
+Remaining Phase 7 scope not yet reviewed: anything beyond the orders/quotes list+detail pages
+and this refund-visibility fix.
 
 ## Phase 8 — Fulfillment and automation simulation — NOT YET STARTED
 
