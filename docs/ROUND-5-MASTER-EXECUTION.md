@@ -339,9 +339,22 @@ a future pass with CI access to iterate against, not silently left unconfirmed. 
 product claim (independent per-photo adjustment) is still verified, just via code reading rather
 than a new e2e test. Removed from the open list below.
 
-**Not yet done:** non-destructive cropping, zoom/repositioning beyond what Inspector's existing
-Fit/Fill controls already offer, a realistic angled preview / room visualization, mobile touch
-editing beyond what's already generically supported. These remain the genuinely open Phase 4 items.
+**Correction this round: non-destructive cropping already exists too.** Checked `CropModal.tsx`
+directly — its own header comment says so plainly ("the crop is stored as fractions of the source
+image... rather than baked into a new file, so the original upload is never touched and 'Reset
+crop' is always available"). Confirmed wired end to end: `StudioClient.tsx`'s crop confirm handler
+patches only `cropX`/`cropY`/`cropWidth`/`cropHeight` onto the object (`assetUrl` itself never
+changes), and `CanvasStage.tsx` reads those same four fields back as fractions of the source
+image's natural dimensions to build Konva's own source-space `crop` rect at render time — the
+textbook non-destructive pattern, not a destructive re-upload. No dedicated unit or e2e test
+exists for this feature (confirmed by searching both suites), so — same honesty standard as the
+bleed/safe-area correction above — this is confirmed by direct code reading, not a test run.
+Removed from the open list below.
+
+**Not yet done:** zoom/repositioning beyond what Inspector's existing Fit/Fill controls already
+offer, a realistic angled preview / room visualization, mobile touch editing beyond what's already
+generically supported. These remain the genuinely open Phase 4 items — all three are real,
+substantial new-feature builds, not verification gaps like the corrections above.
 
 ## Phase 5 — Cart and design editing — DONE
 
