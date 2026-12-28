@@ -449,7 +449,32 @@ to confirm each commit doesn't regress anything, while work on later phases cont
   (`52380922505`): clean pass. Consistent with the already-documented pglite-contention flakiness
   (many `.pglite.test.ts` files spinning up in-process WASM Postgres sequentially in one `node`
   process) rather than a real regression from that batch's doc/test-only changes.
-- **Not yet re-triggered against `24cd8fe`** (the cart `replaceItem` fix) — that's the immediate
-  next step, to get a real CI confirmation that JOURNEY 16 now passes end-to-end.
+- Re-triggered against `a846315` (the `replaceItem` fix + its own Phase 14 write-up):
+  `validation.yml` `52383158162` — success. `e2e-playwright.yml` `52383165172` — **failure, the
+  SAME assertion, same symptom** (old qty-24 line and new qty-25 line both present). The
+  `replaceItem` atomicity fix made literally zero observable difference, which is itself the
+  tell: an atomicity fix changes timing-dependent behavior, and this didn't change at all,
+  so the bug had to be upstream of `replaceItem` entirely. Downloaded this run's own trace and
+  confirmed: `revisedFromCartItemId` — read via `useState(() => new URLSearchParams(window
+  .location.search).get(...))`, a lazy initializer evaluated during the component's render —
+  was `null` on the revised project's approval, even though the network trace showed the RSC
+  fetch for that page correctly included `?revisedFromCartItemId=studio-e2e-test-project` in its
+  URL. Root cause: for a client-side `router.push` transition (the normal way CartView's Revise
+  control gets here), Next's App Router can commit the new route's render before (or
+  concurrently with) updating `window.location`/the History API for the visible URL — unlike a
+  hard page load, where it's already settled by the time any script runs. The `projectId` PROP
+  (threaded through from the Server Component's `params`) correctly reflected the new route the
+  whole time; only the raw `window.location` read was racing the URL update. Since
+  `revisedFromCartItemId` came back falsy, `handleApproveAndAddToCart` took the plain `addItem()`
+  branch instead of `replaceItem()` — deterministically, not as a race — which explains why the
+  atomic fix was irrelevant: `replaceItem()` was simply never called. Fixed by moving the read
+  into a `useEffect` (runs strictly after the DOM commit, by which point Next has settled the
+  URL), on commit `e03e9ad`. That commit also adds the additional JOURNEY 16 verifications
+  requested this round: explicit removal of the original line, server-recalculated pricing for
+  the new quantity (not stale from the old one), a reload persisting the revised line, a failed
+  revision (16B) leaving the original untouched, an unrelated cart item (16C) surviving a revise
+  completely untouched, and a rapid double-click on Approve (16D) not inflating quantity.
+- Re-triggered against `e03e9ad`: `validation.yml` run `52398006526` and `e2e-playwright.yml` run
+  `52398013047` both queued; not yet observed.
 
 ## Phase 15 — Final handover — NOT YET STARTED
