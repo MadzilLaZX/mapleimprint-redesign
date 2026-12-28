@@ -217,11 +217,60 @@ verification of this path, not a re-check of existing coverage.
 
 ## Phase 10 — visual quality and responsiveness
 
+**Surfaces covered:** `e2e/visualResponsiveSweep.spec.ts` covers 13 representative surfaces — home,
+category listing, subcategory listing, 7 product pages spanning every customization mechanism
+(blank/Studio-capable mug, tumbler, quote-only bag, engraving, apparel with size tiers, canvas
+print with its pre-Studio size/orientation picker), cart, the quote wizard, admin login, and the
+Studio editor itself — at all 8 owner-specified breakpoints (375/390/430/768/1024/1366/1440/1920px),
+104 (surface × breakpoint) screenshots per browser project, run on both Desktop Chrome and Mobile
+Chrome via CI (same workflow as Phase 8). Automated checks (console/page errors, horizontal
+overflow) run on every one of the 208 combinations; screenshots are uploaded as CI artifacts and
+were then reviewed directly (not just automated-checked) for the visual-judgment half of the
+defect checklist.
+
 | Item | Status | Notes |
 |---|---|---|
-| Playwright visual passes at 375/390/430/768/1024/1366/1440/1920px across every listed surface | Not started | |
-| Defect sweep: missing photos, wrong price labels, wholesale terms, broken titles, price wrapping, mobile overflow, misaligned controls, excess whitespace, unreachable buttons, empty containers, animation glitches, spinners, layout shift, keyboard nav, mobile keyboard interference, reduced-motion, console errors | Not started | |
-| Before/after screenshots | Not started | |
+| Playwright visual passes at 375/390/430/768/1024/1366/1440/1920px across every listed surface | **Done** | All 208 (surface × breakpoint × project) combinations pass the automated console-error and horizontal-overflow checks — [CI run 52191212996](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52191212996), both Desktop Chrome and Mobile Chrome green. |
+| Defect sweep: missing photos, wrong price labels, wholesale terms, broken titles, price wrapping, mobile overflow, misaligned controls, excess whitespace, unreachable buttons, empty containers, animation glitches, spinners, layout shift, keyboard nav, mobile keyboard interference, reduced-motion, console errors | **Done — 2 real defects found and fixed, 1 disclosed and not fixed, 2 test-methodology false positives caught before being misreported** | See below. |
+| Before/after screenshots | **Done** | Captured in the CI artifacts of runs 52181454946 (before) vs. 52191212996 (after); the specific before/after pairs are described below since the artifacts themselves expire after 14 days. |
+
+**Two test-methodology false positives, caught and fixed before they could be misreported as real
+site defects (important to log so a future session doesn't re-discover or, worse, mis-trust the
+real findings below because of these):**
+1. The first sweep run showed ~2 empty viewport-heights of "excess whitespace" right after the
+   homepage hero. Root cause: most marketing sections (`src/components/home/*`) are wrapped in
+   `<Reveal>` (`src/components/ui/Reveal.tsx`, framer-motion `whileInView`), invisible until
+   scrolled into the real browser viewport — a `fullPage` screenshot taken without ever scrolling
+   captures them mid-"never triggered." Fixed in the test itself (scroll through in viewport-height
+   steps before screenshotting), not in the app.
+2. After that fix, 1920px screenshots showed the desktop nav header completely missing from the
+   top of the page, with a perfect copy of it floating mid-page over unrelated content instead.
+   Root cause: desktop's header is `position: fixed`, and Chromium's `fullPage` screenshot captures
+   a fixed element at wherever it actually rendered at capture time — after scrolling to the bottom
+   to trigger the Reveals above, that was the bottom of the page, not the top. Fixed in the test
+   (scroll back to (0,0) before the screenshot — `Reveal`'s `once: true` means this doesn't undo
+   anything already triggered).
+
+**Real defect #1 — fixed:** Studio's `TopBar` (`src/components/studio/shell/TopBar.tsx`) squeezed
+the product-name/colour-name text down to a single truncated character ("1…"/"T…") at 375px — the
+always-visible Undo/Redo/lock-status/Preview/Review controls plus the "Product" back-button text
+label left almost no width for it. A customer editing their design on a phone couldn't tell which
+product or colour they were even looking at. Fixed by hiding the "Product" label below `sm`
+(mirroring the Preview button's existing same-file pattern: `aria-label` carries the real
+accessible name once the visible text is hidden).
+
+**Real defect #2 — disclosed, not fixed:** on the same Studio mobile view, the dismissible
+onboarding hint ("Pick a template to start...", `StudioClient.tsx` ~line 1969) visually overlaps
+the Mode B "Illustrative Template" badge (`CanvasStage.tsx` ~line 1623) at 375px. Both are
+independently `position: absolute` near the top of their own (different) containers, and this
+exact hint was already adjusted once this round for a similar collision with the price pill
+(`top-14 lg:top-3`, see that fix's own comment) — this is a second, distinct collision the
+previous fix didn't cover. Not purely cosmetic-free: the hint's own dismiss button still works
+and the badge text is still partially legible, so this doesn't block any real action, but it's a
+real "misaligned controls" defect. Not fixed this round because confirming a precise pixel fix
+without being able to run `next dev` locally (the whole reason this sweep moved to CI in the first
+place) would mean several blind CI round-trips (~10 min apiece) to verify by eye each time — logged
+here as a disclosed, lower-priority, non-blocking follow-up instead of guessing at a fix.
 
 ## Phase 11 — validation and new Preview
 

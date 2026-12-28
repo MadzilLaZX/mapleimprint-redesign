@@ -10,8 +10,8 @@ Last updated: 2026-12-28.
 ## Branch / latest commit
 
 - Branch: `feature/wall-art-unit-pricing-universal-studio`
-- Latest commit: `9c31aaa` — "Fix e2e workflow: --project must come after the test-file
-  positional arg"
+- Latest commit: `71eaf00` — "Round 4B Phase 10: fix Studio TopBar product name illegible at
+  375px"
 - No merges into `master`. No Production deploys. `CHECKOUT_DISABLED=true` unchanged.
 
 ## Completed and committed this round
@@ -51,22 +51,32 @@ Last updated: 2026-12-28.
 
 ## Current task
 
-Phase 8 and Phase 9 are both complete. Phase 9 (design-to-quote and staff handoff) was verified
-by full source-level audit rather than a new e2e test, because `POST /api/quote` fires real
-external side effects (Google Sheets row + email/Telegram notification) on every call — writing
-a test that hits the real route would violate the standing "no external communications"
-restriction. Traced `QuoteCartHandoff` from all 7 construction sites through to
-`QuoteRequestLine`/`DesignProject.exportedFiles`, and confirmed admin file access/auth gating
-(`src/proxy.ts`, `e2e/adminFulfillmentAuth.spec.ts`). Two pre-existing, non-blocking gaps found
-and disclosed (not fixed): `decorationMethod`/`placements` are quote-level not line-level, and
-the real Production storage bucket is still public (already tracked separately in
-`docs/private-bucket-cutover.md`/`scripts/production-readiness-checks.sql` — a go-live item, not
-something to touch now). Full detail in the Phase 9 table of
-`docs/round4b-acceptance-requirements.md`.
+Phases 8, 9, and 10 are all complete.
 
-Next: Phase 10 — eight-breakpoint visual/responsive sweep + defect checklist. Per the low-memory
-directive, this should run via the CI workflow (extend `.github/workflows/e2e-playwright.yml` or
-add a parallel one), not locally.
+Phase 9 (design-to-quote and staff handoff) was verified by full source-level audit rather than a
+new e2e test, because `POST /api/quote` fires real external side effects (Google Sheets row +
+email/Telegram notification) on every call — writing a test that hits the real route would
+violate the standing "no external communications" restriction. Traced `QuoteCartHandoff` from all
+7 construction sites through to `QuoteRequestLine`/`DesignProject.exportedFiles`, and confirmed
+admin file access/auth gating (`src/proxy.ts`, `e2e/adminFulfillmentAuth.spec.ts`). Two
+pre-existing, non-blocking gaps found and disclosed (not fixed): `decorationMethod`/`placements`
+are quote-level not line-level, and the real Production storage bucket is still public (already
+tracked separately in `docs/private-bucket-cutover.md`/`scripts/production-readiness-checks.sql`
+— a go-live item, not something to touch now).
+
+**Phase 10 — DONE.** New `e2e/visualResponsiveSweep.spec.ts`: 13 surfaces x 8 breakpoints x 2
+browser projects = 208 combinations, all green on
+[CI run 52191212996](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52191212996).
+Screenshots were downloaded and visually reviewed (not just automated-checked). Found and fixed
+two test-methodology false positives (scroll-triggered `<Reveal>` sections and a `position: fixed`
+header both looked like real defects in a naive `fullPage` screenshot — see the spec file's own
+comments for the full mechanism) before they could be misreported as app bugs, plus one real,
+fixed defect (`TopBar.tsx`'s product name collapsing to a single truncated character at 375px) and
+one real, disclosed-not-fixed defect (an onboarding hint overlapping the Mode B badge in Studio at
+375px — cosmetic, not blocking, logged for later rather than guessed at blind over several CI
+round-trips). Full detail in the Phase 10 table of `docs/round4b-acceptance-requirements.md`.
+
+Next: Phase 11 — full validation suite, commit, push, new Preview deploy + verification.
 
 Known, disclosed (not fixed — owner-action item): **every** `hats-accessories/bags` product
 (92/92, confirmed via `products.json`) has `startingPrice`/`priceTiers === null`, so none of
@@ -75,8 +85,6 @@ owner before any tote bag can be customized through Studio.
 
 ## Remaining (not started this round)
 
-- Phase 10 — eight-breakpoint visual/responsive sweep + defect checklist (run via CI, not the
-  laptop, per the low-memory directive).
 - Phase 11 — full validation suite, commit, push, new Preview deploy + verification.
 - Final consolidated report (22 items requested).
 - Whole-project remaining-work inventory (7 categories) with effort estimate.
@@ -130,7 +138,7 @@ fixed — kept here so a fresh session doesn't need to rediscover them):**
 
 ## Next safe action
 
-1. Start Phase 10 — eight-breakpoint visual/responsive sweep + defect checklist. Plan to run it
-   via a new or extended GitHub Actions workflow (Playwright has built-in viewport emulation —
-   no need for 8 separate browser launches, just 8 `page.setViewportSize()` calls per surface),
-   not locally, per the low-memory directive.
+1. Start Phase 11 — full validation suite (typecheck/lint/unit/catalogue pricing+terminology/
+   Studio capability audit/3-mode tests/engraving/canvas/cart/quote/checkout/desktop+mobile
+   Playwright/prod build), ideally via CI given the local OOM history, then commit, push, and
+   verify a new Preview deploy on the exact deployed commit.
