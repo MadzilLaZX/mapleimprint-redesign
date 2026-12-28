@@ -407,7 +407,7 @@ private-artwork-delivery re-verification.
 
 ## Phase 13 — Performance, SEO and accessibility — NOT YET STARTED
 
-## Phase 14 — Final remote validation — NOT YET STARTED
+## Phase 14 — Final remote validation — IN PROGRESS
 
 CI triggered manually against this branch (workflows are currently hardcoded to the old branch
 name only, worked around via `gh workflow run <file> --ref round5/functional-completion-and-pricing-integrity`)
@@ -419,13 +419,37 @@ to confirm each commit doesn't regress anything, while work on later phases cont
   cause: this was a PRE-EXISTING e2e spec that encoded the OLD (buggy) behavior — "no Studio button
   exists for this product" — as the correct, asserted outcome. The Phase 2 fix in `778d7cd` made
   that assertion false (a real "Design This Product →" button now exists), so the test's own
-  premise, not the fix, was wrong. Rewrote the test (and `JOURNEY 16`, which had the same problem
-  for the Phase 5 revise-quantity fix landed afterward) to exercise the NEW, correct behavior
-  instead of asserting the old gap's absence-of-feature as a feature. Added matching mocks to
-  `e2e/studioMocks.ts` for the new `/api/studio/[id]/revise` flow. All 76 visible steps up to the
-  point of truncation in the one failing run were otherwise green.
-- Both runs above predate commit `a48d90f` (Phase 1/5 revise-quantity) and the e2e-spec-rewrite
-  commit that follows it — re-triggering both workflows against current `HEAD` is the immediate
-  next step.
+  premise, not the fix, was wrong. Rewrote the test (and `JOURNEY 16`) to exercise the NEW, correct
+  behavior instead of asserting the old gap's absence-of-feature as a feature.
+- Run against `26821e6` (the rewrite above): `validation.yml` `52208106720` — success.
+  `e2e-playwright.yml` `52208118388` — failure, only `JOURNEY 16`: a 30s timeout clicking a
+  DISABLED "Review" button on the revised Studio project. Root-caused (not guessed) by tracing
+  `hasAnyDesign`/`canPreview` to `freezeDesignProject()` reading straight from the database, never
+  from the client's live `sides` state — `handleApproveAndAddToCart()` never called the existing
+  `flushPendingSave()` helper before freezing, so a design edited and approved within the 900ms
+  autosave debounce could be frozen before its last edit had actually landed. This is a genuine,
+  pre-existing production bug (not introduced this round), only surfaced because a scripted e2e
+  test has no human pause between edit and approve. Fixed by adding `await flushPendingSave();` as
+  the first line of the approve handler (commit `6dc4bb5`).
+- Run against `6dc4bb5`: `validation.yml` `52210825821` — success. `e2e-playwright.yml`
+  `52210836423` — **116/117 passed**, confirming the `flushPendingSave()` fix genuinely resolved
+  the disabled-button timeout (JOURNEY 16 got past that point this time) AND that the new
+  `canvasResizeAfterPlacement.spec.ts` and `canvasCollageTemplates.spec.ts` tests passed for real
+  under CI. The ONE remaining failure was a DIFFERENT bug in the same test: the revised design's
+  approval left BOTH the old (qty 24) and new (qty 25) cart lines, instead of replacing one with
+  the other — confirmed from the actual downloaded trace/error-context (not just the assertion):
+  `CartProvider`'s `removeItem(oldId)` then `addItem(newItem)` as two separate `setItems()` calls
+  sometimes composed as if the removal never happened, with no exception and no duplicate network
+  call to explain it. Fixed by adding `CartProvider.replaceItem(oldId, item, qty)` — one
+  `setItems()` call, one `prev` snapshot, no window for only half the swap to land — and switching
+  `StudioClient` to use it (commit `24cd8fe`).
+- Validation run `52213453830` (against the Phase 2/6/7/11 doc-and-test-only commits) came back
+  **failure** on `src/lib/checkout/searchPathHardening.pglite.test.ts` with a native
+  `corrupted size vs. prev_size` allocator error — not a logic assertion failure. Re-ran
+  (`52380922505`): clean pass. Consistent with the already-documented pglite-contention flakiness
+  (many `.pglite.test.ts` files spinning up in-process WASM Postgres sequentially in one `node`
+  process) rather than a real regression from that batch's doc/test-only changes.
+- **Not yet re-triggered against `24cd8fe`** (the cart `replaceItem` fix) — that's the immediate
+  next step, to get a real CI confirmation that JOURNEY 16 now passes end-to-end.
 
 ## Phase 15 — Final handover — NOT YET STARTED
