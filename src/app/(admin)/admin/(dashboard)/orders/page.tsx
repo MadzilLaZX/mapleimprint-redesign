@@ -16,7 +16,7 @@ export default async function AdminOrdersPage({
   let query = supabaseAdmin
     .from("MapleOrder")
     .select(
-      "id, reference, status, contactName, contactEmail, totalCents, currency, createdAt, fulfillmentStatus, shippingAddress",
+      "id, reference, status, contactName, contactEmail, totalCents, refundedCents, currency, createdAt, fulfillmentStatus, shippingAddress",
       { count: "exact" },
     )
     .order("createdAt", { ascending: false })
@@ -50,6 +50,8 @@ export default async function AdminOrdersPage({
           <option value="PAID">Paid</option>
           <option value="PAYMENT_FAILED">Payment failed</option>
           <option value="CANCELLED">Cancelled</option>
+          <option value="PARTIALLY_REFUNDED">Partially refunded</option>
+          <option value="REFUNDED">Refunded</option>
         </select>
         <select name="fulfillment" defaultValue={fulfillment ?? ""} className="rounded-full border border-sand px-4 py-2 text-sm">
           <option value="">All fulfillment statuses</option>
@@ -93,7 +95,17 @@ export default async function AdminOrdersPage({
                     {order.contactName}
                     <div className="text-xs text-muted">{order.contactEmail}</div>
                   </td>
-                  <td className="px-4 py-3">{order.status}</td>
+                  <td className="px-4 py-3">
+                    {order.status}
+                    {/* refundedCents is cumulative across however many separate Square refund
+                        events arrived for this order (see 021_refund_tracking.sql) -- shown
+                        whenever it's nonzero, even if a later state change ever meant `status`
+                        itself stopped literally reading REFUNDED/PARTIALLY_REFUNDED, so staff
+                        never lose visibility into money that was genuinely returned. */}
+                    {order.refundedCents > 0 && (
+                      <div className="text-xs text-muted">Refunded ${(order.refundedCents / 100).toFixed(2)}</div>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     {/* Unpaid orders have no fulfillment concept yet -- a dash, not "AWAITING_PRODUCTION"
                         or any other status that would misleadingly imply payment already succeeded. */}

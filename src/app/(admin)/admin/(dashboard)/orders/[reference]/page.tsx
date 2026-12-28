@@ -16,7 +16,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
   const { data: order } = await supabaseAdmin
     .from("MapleOrder")
     .select(
-      "id, reference, status, contactName, contactEmail, contactPhone, shippingAddress, subtotalCents, taxCents, shippingCents, totalCents, currency, createdAt, fulfillmentStatus, shippingCarrier, trackingNumber, orderNotes",
+      "id, reference, status, contactName, contactEmail, contactPhone, shippingAddress, subtotalCents, taxCents, shippingCents, totalCents, refundedCents, currency, createdAt, fulfillmentStatus, shippingCarrier, trackingNumber, orderNotes",
     )
     .eq("reference", reference)
     .maybeSingle();
@@ -75,6 +75,18 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
           <p className="mt-2 font-display text-lg font-semibold text-ink-900">
             ${(order.totalCents / 100).toFixed(2)} {order.currency}
           </p>
+          {/* refundedCents is cumulative across however many separate Square refund events have
+              arrived for this order (021_refund_tracking.sql) -- this app never issues a refund
+              itself (no Square refunds.create() call exists anywhere in this codebase, by design;
+              see that migration's own header), it only reflects one a staff member already
+              completed directly in Square's own dashboard, so staff looking here aren't left
+              checking Square separately to see whether, or how much, was actually returned. */}
+          {order.refundedCents > 0 && (
+            <p className="mt-1 text-sm font-semibold text-crimson">
+              Refunded ${(order.refundedCents / 100).toFixed(2)}
+              {order.refundedCents < order.totalCents ? " (partial)" : ""}
+            </p>
+          )}
           <p className="mt-1 text-xs text-muted">
             Subtotal ${(order.subtotalCents / 100).toFixed(2)} · {isPickup ? "Pickup" : "Shipping"}{" "}
             {order.shippingCents === 0 ? "Free" : `$${(order.shippingCents / 100).toFixed(2)}`}
