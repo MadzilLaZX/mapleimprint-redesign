@@ -83,14 +83,25 @@ Known, disclosed (not fixed — owner-action item): **every** `hats-accessories/
 them can reach Studio today — only "Request a quote". Needs real price-chart data from the
 owner before any tote bag can be customized through Studio.
 
-## Remaining (not started this round)
+## Remaining
 
-- Phase 11 — full validation suite, commit, push, new Preview deploy + verification.
-- Final consolidated report (22 items requested).
-- Whole-project remaining-work inventory (7 categories) with effort estimate.
+- **Phase 11 — validation suite**: lint/typecheck/build/unit tests all done and green (CI run
+  52193977231). Desktop+Mobile Chrome Playwright confirmation on the TopBar-fix-inclusive commit:
+  CI run 52193977035 was in progress (not stalled, well under its 45-min timeout) as of this
+  checkpoint — check its result next. Preview deploy + browser confirmation on the final commit:
+  not yet done, blocked only on that run finishing.
+- **Final consolidated report — done.** `docs/round4b-consolidated-report.md`. Note: the literal
+  "22 items" enumeration has no surviving record anywhere in this repo (checked); the report is
+  organized by the real Phase 0–11 structure instead, same honest-disclosure precedent Round 4
+  itself set for its own lost lists.
+- **Whole-project remaining-work inventory — done.** `docs/round4b-whole-project-inventory-2026-12-28.md`
+  (7 categories, effort estimate, shortest path to launch). Found one real reconciliation issue
+  while writing it: `maple-imprint-master-readiness-report.md` (2026-12-23) described
+  `fix/studio-pricing-integrity` as unmerged — it's actually already merged into this branch's own
+  history (`f89381b`); that doc describes `master`'s state, not this branch's.
 - Production launch preparation materials (migrations/backups/deployment procedure/checkout
   activation) — to be **prepared only, never executed**, then brought to the owner as one
-  consolidated go-live checkpoint.
+  consolidated go-live checkpoint. Not started yet.
 
 ## Known issues
 
