@@ -207,7 +207,7 @@ function refitQrForLocation(
 }
 
 export function StudioClient({ projectId }: { projectId: string }) {
-  const { addItem, removeItem } = useCart();
+  const { addItem, replaceItem } = useCart();
   const router = useRouter();
   // Round 5 Phase 1/5: set only when this project was opened via CartView's "Revise" control
   // (reviseQuantity() -> /studio/[newId]?revisedFromCartItemId=...) -- on a successful approval
@@ -1743,24 +1743,24 @@ export function StudioClient({ projectId }: { projectId: string }) {
       // frozen and is about to be added. The old line (and its own DesignProject row, untouched in
       // the database) stays exactly as it was until this exact moment, satisfying "preserve the
       // previously approved design until the replacement has been successfully saved."
-      if (revisedFromCartItemId) removeItem(revisedFromCartItemId);
-      addItem(
-        {
-          id: `studio-${project.id}`,
-          name: project.productName,
-          image: project.mockupImages.front ?? project.mockupImages.back ?? "",
-          categorySlug: project.categorySlug,
-          categoryName: project.categorySlug,
-          colourName: project.colourName,
-          sizeBreakdown: project.sizeBreakdown,
-          startingPrice: priceBreakdown.total / project.totalQuantity,
-          customizationType: "CUSTOM",
-          designProjectId: project.id,
-          designRevision: project.revision,
-          designFrozenRevision: data?.frozenRevision,
-        },
-        project.totalQuantity,
-      );
+      // A real CI run caught removeItem() then addItem() as two separate calls occasionally
+      // leaving BOTH lines in the cart -- replaceItem() does the swap as one atomic state update.
+      const newItem = {
+        id: `studio-${project.id}`,
+        name: project.productName,
+        image: project.mockupImages.front ?? project.mockupImages.back ?? "",
+        categorySlug: project.categorySlug,
+        categoryName: project.categorySlug,
+        colourName: project.colourName,
+        sizeBreakdown: project.sizeBreakdown,
+        startingPrice: priceBreakdown.total / project.totalQuantity,
+        customizationType: "CUSTOM" as const,
+        designProjectId: project.id,
+        designRevision: project.revision,
+        designFrozenRevision: data?.frozenRevision,
+      };
+      if (revisedFromCartItemId) replaceItem(revisedFromCartItemId, newItem, project.totalQuantity);
+      else addItem(newItem, project.totalQuantity);
       setApproveState("success");
       // A short beat showing the button's own "✓ Added to Cart" state (Section 2's "success
       // moment") before advancing to the full post-cart header+tray view — long enough to

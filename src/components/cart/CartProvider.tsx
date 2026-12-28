@@ -63,6 +63,9 @@ type CartContextValue = {
   items: CartItem[];
   addItem: (item: Omit<CartItem, "quantity">, qty?: number) => void;
   removeItem: (id: string) => void;
+  /** Atomically removes `oldId` and adds `item` in a single state update -- see replaceItem's own
+   *  definition for why this needs to be one call rather than removeItem() then addItem(). */
+  replaceItem: (oldId: string, item: Omit<CartItem, "quantity">, qty?: number) => void;
   updateQuantity: (id: string, qty: number) => void;
   clearCart: () => void;
   totalCount: number;
@@ -137,6 +140,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems((prev) => prev.filter((i) => i.id !== id));
   }, []);
 
+  // Round 5: StudioClient's "Revise" flow needs to drop the OLD cart line and add the NEW one as
+  // a single, atomic transition -- two separate removeItem()+addItem() calls were observed (real
+  // CI run, not a theory) to sometimes leave BOTH lines in the cart, the old one never removed.
+  // One setItems() call, computed from one `prev` snapshot, closes that gap regardless of the
+  // exact scheduling cause -- there is no window in which only one half of the swap can land.
+  const replaceItem = useCallback((oldId: string, item: Omit<CartItem, "quantity">, qty = 1) => {
+    setItems((prev) => mergeCartItem(prev.filter((i) => i.id !== oldId), item, qty));
+  }, []);
+
   const updateQuantity = useCallback((id: string, qty: number) => {
     setItems((prev) =>
       prev.map((i) => (i.id === id ? { ...i, quantity: Math.max(1, qty) } : i)),
@@ -148,8 +160,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const totalCount = useMemo(() => items.reduce((sum, i) => sum + i.quantity, 0), [items]);
 
   const value = useMemo(
-    () => ({ items, addItem, removeItem, updateQuantity, clearCart, totalCount, hydrated }),
-    [items, addItem, removeItem, updateQuantity, clearCart, totalCount, hydrated],
+    () => ({ items, addItem, removeItem, replaceItem, updateQuantity, clearCart, totalCount, hydrated }),
+    [items, addItem, removeItem, replaceItem, updateQuantity, clearCart, totalCount, hydrated],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

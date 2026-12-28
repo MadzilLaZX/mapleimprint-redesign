@@ -105,3 +105,40 @@ test("a quantity-only add (no sizeBreakdown on either side) just sums quantity",
   assert.equal(second[0].quantity, 5);
   assert.equal(second[0].sizeBreakdown, undefined);
 });
+
+// Round 5 Phase 1/5: a real CI run caught CartView's "Revise" flow leaving BOTH the old and new
+// line in the cart -- traced to StudioClient calling removeItem() then addItem() as two separate
+// setItems() calls, which (for a reason never fully pinned down -- no exception, no duplicate
+// network call, just the final cart state) sometimes composed as if the removal never happened.
+// Fixed by replacing both calls with CartProvider's new replaceItem(), implemented as exactly this
+// one-call composition -- these tests lock that composition in, independent of the React/DOM
+// layer neither this runner nor replaceItem() itself can exercise directly.
+test("REPLACE SEMANTICS: removing the old id and merging the new item in one filter+merge call leaves exactly one line, never both", () => {
+  const original = mergeCartItem([], blankItem({ id: "studio-e2e-test-project", customizationType: "CUSTOM" }), 24);
+  const afterRevise = mergeCartItem(
+    original.filter((i) => i.id !== "studio-e2e-test-project"),
+    blankItem({ id: "studio-e2e-test-project-revised", customizationType: "CUSTOM" }),
+    25,
+  );
+  assert.equal(afterRevise.length, 1);
+  assert.equal(afterRevise[0].id, "studio-e2e-test-project-revised");
+  assert.equal(afterRevise[0].quantity, 25);
+});
+
+test("REPLACE SEMANTICS: other lines in the cart survive a replace untouched", () => {
+  const unrelated = blankItem({ id: "other-product", name: "Other Product" });
+  const original = mergeCartItem(
+    mergeCartItem([], unrelated, 1),
+    blankItem({ id: "studio-old", customizationType: "CUSTOM" }),
+    1,
+  );
+  const afterRevise = mergeCartItem(
+    original.filter((i) => i.id !== "studio-old"),
+    blankItem({ id: "studio-new", customizationType: "CUSTOM" }),
+    1,
+  );
+  assert.equal(afterRevise.length, 2);
+  assert.ok(afterRevise.some((i) => i.id === "other-product"));
+  assert.ok(afterRevise.some((i) => i.id === "studio-new"));
+  assert.ok(!afterRevise.some((i) => i.id === "studio-old"));
+});
