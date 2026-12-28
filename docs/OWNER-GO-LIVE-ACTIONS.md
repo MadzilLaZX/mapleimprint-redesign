@@ -9,6 +9,14 @@ this document is what's left to turn it into the real, live site.
 
 You will do these roughly in order. Some can happen in parallel — that's noted.
 
+**2026-12-28 update:** everything below was re-checked after this round's work and is still
+accurate — nothing here changed. One more small item worth knowing about alongside step 1 below:
+before the real admin dashboard (order/quote management) can be used for real, someone needs to
+set a real admin password in that environment — there's no step for this above because it's a
+5-minute setup action, not a decision, but don't skip it before go-live. For the fuller current
+picture across the whole project (not just go-live), see
+`docs/round4b-whole-project-inventory-2026-12-28.md`.
+
 ---
 
 ## 1. Give Claude access to your real Supabase project
