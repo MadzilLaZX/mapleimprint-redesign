@@ -296,7 +296,49 @@ review) and Phase 8 (fulfillment/automation simulation) remain unstarted.
 
 ## Phase 10 — Shipping and pickup — NOT YET STARTED
 
-## Phase 11 — Payment and database readiness — NOT YET STARTED
+## Phase 11 — Payment and database readiness — IN PROGRESS
+
+**Storage bucket privacy — RESOLVED, not UNKNOWN.** The directive specifically asked to establish
+this live rather than infer it from comments/migration files. Used existing authorized read-only
+Supabase access (MCP `execute_sql` against the real `maple-imprint-catalogue` project,
+`ovqkwedpwmuusnijbxro`) to query `storage.buckets` directly — **confirmed live, 2026-12-28**:
+`design-uploads` (the real customer-artwork bucket, `DESIGN_UPLOADS_BUCKET`) has `public: false`.
+Also checked `pg_policies` on `storage.objects`: exactly one policy exists for that table,
+`session_scoped_insert_design_uploads` (INSERT only, role `public`, session-scoped) — **no SELECT
+policy exists for `anon`/`authenticated` at all**, meaning even a caller with the public anon key
+cannot read an object directly; every real read path genuinely must go through a signed URL
+(`signedStorageUrl.ts`) issued server-side with the service-role key. This is a correct, private
+configuration — no gap found, and this is now a live-confirmed fact, not an inference. (For
+contrast: `product-images`, the public catalogue-photo bucket, is correctly `public: true`.)
+
+**Migration chain reconciliation — real live data, not assumption.** Queried Production's actual
+applied-migration history (`list_migrations` against `ovqkwedpwmuusnijbxro`) and compared it
+against the repo's 28 migration files (`001` through `028`):
+- The tracked history's last filename-aligned entry is `008_supplier_product_weight`
+  (2026-11-11) — matching prior rounds' understanding.
+- **New, independently confirmed finding:** migration `009_restrict_payment_function_permissions.sql`
+  is ALSO already live, applied out-of-band (its own file header already discloses this —
+  "APPLIED against the maple-imprint-catalogue Supabase project... 2026-11-11, same out-of-band
+  process as 001-008" — not previously independently verified against the live database until
+  now). Confirmed by querying `information_schema.routine_privileges` directly:
+  `mark_order_paid_and_sync_attempt`'s real, current EXECUTE grants in Production are exactly
+  `{postgres, service_role}` — zero `anon`/`authenticated`/`public` — exactly what 009 intends.
+  The live history's own differently-named entries around the same date
+  (`mark_order_paid_atomic_function`, `...recreate`, `...clear_failure_reason`,
+  `restrict_mark_order_paid_function_to_service_role`) are this same out-of-band work, tracked
+  under ad-hoc names rather than the repo's clean 007/009 filenames — consistent with, and now
+  confirming, `pgliteTestHarness.ts`'s existing note about `004b_design_object_asset_id` being a
+  similar untracked-by-filename case.
+- **Net correction to carry forward:** Production's real effective state is "008 plus the
+  already-disclosed out-of-band 004b and 009" — NOT a blanket "nothing past 008." Only
+  `010_chit_chats_shipping_quotes.sql` through `028_order_notes.sql` are genuinely unapplied.
+  **No Production migration execution was performed or authorized this round** — this is read-only
+  reconciliation of what already exists, per the standing constraint.
+
+**Not yet done:** an ordered 010-028 migration/recovery plan incorporating this corrected starting
+point; re-confirming checkout-recovery-round3's server-authoritative-pricing/idempotency/webhook
+integration claims fresh this round; guest checkout, shipping fallback, confirmation page,
+private-artwork-delivery re-verification.
 
 ## Phase 12 — Responsive design and visual polish — NOT YET STARTED
 
