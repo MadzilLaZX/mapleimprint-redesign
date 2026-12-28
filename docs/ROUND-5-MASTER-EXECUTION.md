@@ -558,7 +558,7 @@ to confirm each commit doesn't regress anything, while work on later phases cont
   crash, not a logic assertion), consistent with the already-documented pglite-resource-contention
   pattern. Ran that file alone locally (lightweight, single-file, not the full suite): **12/12
   pass cleanly** in ~14s, confirming it's not a real logic regression. Re-triggered
-  (`52400039304`) to confirm clean on retry, same methodology as the earlier instance.
+  (`52400039304`) — **success**, confirming this was the flakiness, not a regression.
   `e2e-playwright.yml` run `52399543125`: not yet observed.
 
 **Recommendation, not applied this round:** `package.json`'s `test` script runs ~95 files
