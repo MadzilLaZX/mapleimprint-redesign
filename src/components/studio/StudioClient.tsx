@@ -206,8 +206,17 @@ function refitQrForLocation(
 }
 
 export function StudioClient({ projectId }: { projectId: string }) {
-  const { addItem } = useCart();
+  const { addItem, removeItem } = useCart();
   const router = useRouter();
+  // Round 5 Phase 1/5: set only when this project was opened via CartView's "Revise" control
+  // (reviseQuantity() -> /studio/[newId]?revisedFromCartItemId=...) -- on a successful approval
+  // below, the OLD cart line is replaced rather than left alongside a duplicate. Read once on
+  // mount via plain window.location (not next/navigation's useSearchParams, which would force
+  // this whole page into a Suspense boundary it doesn't otherwise need) -- the query param's only
+  // job is to seed this, not to stay in sync with later client-side navigation.
+  const [revisedFromCartItemId] = useState(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("revisedFromCartItemId"),
+  );
   const reduceMotion = useHydrationSafeReducedMotion();
   const [project, setProject] = useState<DesignProjectRecord | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -1646,6 +1655,12 @@ export function StudioClient({ projectId }: { projectId: string }) {
       }
 
       if (!priceBreakdown) return; // non-quote path always has a real pricingSnapshot -- see the guard above
+      // Round 5 Phase 1/5: a revised design (opened via CartView's "Revise" control) replaces the
+      // OLD cart line here, once -- and only once -- THIS new design has itself been successfully
+      // frozen and is about to be added. The old line (and its own DesignProject row, untouched in
+      // the database) stays exactly as it was until this exact moment, satisfying "preserve the
+      // previously approved design until the replacement has been successfully saved."
+      if (revisedFromCartItemId) removeItem(revisedFromCartItemId);
       addItem(
         {
           id: `studio-${project.id}`,

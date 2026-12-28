@@ -1,8 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Minus, Plus, ShoppingBag, Trash } from "@phosphor-icons/react/dist/ssr";
+import { Minus, Plus, ShoppingBag, SpinnerGap, Trash } from "@phosphor-icons/react/dist/ssr";
 import { Button } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 import { ProductImage } from "@/components/ui/ProductImage";
@@ -11,6 +12,7 @@ import { PRIMARY_CTA } from "@/lib/constants";
 import { cn } from "@/lib/cn";
 import { unitPriceFor } from "@/lib/pricing/cartItemPrice";
 import { FREE_SHIPPING_THRESHOLD_CENTS } from "@/lib/checkout/chitChatsShippingProvider";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
 
 // Dollars, matching chitChatsShippingProvider.ts's own cents constant -- kept derived from the
 // single source of truth rather than a second hardcoded "300" here, so the two can't drift.
@@ -19,6 +21,41 @@ const FREE_SHIPPING_THRESHOLD_DOLLARS = FREE_SHIPPING_THRESHOLD_CENTS / 100;
 export function CartView() {
   const { items, removeItem, updateQuantity, totalCount } = useCart();
   const router = useRouter();
+  const [revisingItemId, setRevisingItemId] = useState<string | null>(null);
+  const [reviseError, setReviseError] = useState<string | null>(null);
+
+  // Round 5 Phase 1/5: a CUSTOM line's quantity is "fixed at approval time" (see the design-freeze
+  // mechanism) because the price/production package is priced for exactly that quantity -- but
+  // that must not mean removing and completely redesigning from scratch is the only way to change
+  // it. Reopens the SAME artwork in Studio at a new quantity via POST /api/studio/[id]/revise
+  // (which clones the design, never mutates the original -- see revise.ts), then lets the customer
+  // review/re-approve before it replaces this cart line. Only offered for a single-size line --
+  // a multi-size breakdown's per-size split isn't editable from this simple +/- control yet (see
+  // docs/ROUND-5-MASTER-EXECUTION.md's Phase 5 section for that follow-up).
+  async function reviseQuantity(item: (typeof items)[number], delta: number) {
+    if (!item.designProjectId || !item.sizeBreakdown || item.sizeBreakdown.length !== 1) return;
+    const newQty = item.sizeBreakdown[0].qty + delta;
+    if (newQty < 1) return;
+    setReviseError(null);
+    setRevisingItemId(item.id);
+    try {
+      const res = await fetch(`/api/studio/${item.designProjectId}/revise`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          totalQuantity: newQty,
+          sizeBreakdown: [{ size: item.sizeBreakdown[0].size, qty: newQty }],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Couldn't start your revision.");
+      router.push(`/studio/${data.id}?revisedFromCartItemId=${encodeURIComponent(item.id)}`);
+    } catch (err) {
+      setReviseError(friendlyErrorMessage(err, "Couldn't start your revision. Please try again."));
+      setRevisingItemId(null);
+    }
+  }
 
   const pricedItems = items.filter((i) => unitPriceFor(i) !== null);
   const unpricedCount = items.length - pricedItems.length;
@@ -70,6 +107,9 @@ export function CartView() {
 
   return (
     <Container className="max-w-3xl">
+      {reviseError && (
+        <p className="mb-4 rounded-xl bg-crimson/10 px-4 py-3 text-sm font-medium text-crimson">{reviseError}</p>
+      )}
       <div className="flex items-center justify-between">
         <h2 className="font-display text-xl font-semibold text-ink-900">
           {totalCount} item{totalCount === 1 ? "" : "s"}
@@ -130,10 +170,35 @@ export function CartView() {
                 ) : null;
               })()}
             </div>
-            {item.customizationType === "CUSTOM" ? (
-              // Quantity/sizes for a Studio design are fixed at approval time (see the
-              // design-freeze mechanism) — the price/production package is priced for exactly
-              // this quantity, so it isn't adjustable from the cart like a plain product line.
+            {item.customizationType === "CUSTOM" && item.designProjectId && item.sizeBreakdown?.length === 1 ? (
+              // Revising opens the SAME approved design in Studio at a new quantity instead of
+              // forcing a remove-and-redesign-from-scratch -- see reviseQuantity() above.
+              <div className="flex shrink-0 items-center gap-1 rounded-full border border-sand p-1">
+                <button
+                  type="button"
+                  aria-label={`Decrease quantity of ${item.name} (reopens your design in Studio)`}
+                  onClick={() => reviseQuantity(item, -1)}
+                  disabled={revisingItemId === item.id || item.quantity <= 1}
+                  className="flex size-7 items-center justify-center rounded-full text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Minus className="size-3.5" weight="bold" />
+                </button>
+                <span className="w-6 text-center text-sm font-semibold text-ink-900">
+                  {revisingItemId === item.id ? <SpinnerGap className="mx-auto size-3.5 animate-spin" weight="bold" /> : item.quantity}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Increase quantity of ${item.name} (reopens your design in Studio)`}
+                  onClick={() => reviseQuantity(item, 1)}
+                  disabled={revisingItemId === item.id}
+                  className="flex size-7 items-center justify-center rounded-full text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Plus className="size-3.5" weight="bold" />
+                </button>
+              </div>
+            ) : item.customizationType === "CUSTOM" ? (
+              // Multi-size breakdowns aren't revisable from this simple +/- control yet (see
+              // docs/ROUND-5-MASTER-EXECUTION.md's Phase 5 section) -- still fixed at approval time.
               <span
                 title="Set in Studio — remove and redesign to change quantity"
                 className="shrink-0 rounded-full border border-sand px-3 py-1.5 text-sm font-semibold text-ink-900/70"
