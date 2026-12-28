@@ -351,10 +351,27 @@ exists for this feature (confirmed by searching both suites), so — same honest
 bleed/safe-area correction above — this is confirmed by direct code reading, not a test run.
 Removed from the open list below.
 
-**Not yet done:** zoom/repositioning beyond what Inspector's existing Fit/Fill controls already
-offer, a realistic angled preview / room visualization, mobile touch editing beyond what's already
-generically supported. These remain the genuinely open Phase 4 items — all three are real,
-substantial new-feature builds, not verification gaps like the corrections above.
+**Partial correction this round: free drag/resize already exists architecturally and mobile touch
+gestures already have real, substantial coverage — narrowed, not removed, from the open list.**
+Every canvas object (`CanvasStage.tsx`) is `draggable={interactive}` with Konva's `Transformer`
+attached for free-form resize via on-canvas handles — Inspector's Larger/Smaller buttons are
+explicitly documented as "a real, precise, Tab-and-Enter-operable ALTERNATIVE" to this, not the
+only way to zoom/reposition. Separately, `e2e/studioTouchGestures.spec.ts` already drives REAL
+multi-touch input via Chrome DevTools Protocol (`Input.dispatchTouchEvent`) against a real Mobile
+Chrome Chromium instance, covering two-finger pinch-zoom (reflected in the real zoom control),
+one-finger pan, `touchcancel` gesture-interruption recovery, and pinch-over-an-object correctly
+moving the viewport rather than the object — real functional coverage, not a stub, with its own
+header honestly disclosing its one genuine limit (simulated CDP touch, not a physical device, so
+gesture feel/inertia/iOS-specific quirks still need real-device testing, which this round cannot
+do). **What's still genuinely untested, not just under-built:** no e2e test drives an actual
+canvas-pixel DRAG to move or Transformer-resize an object (every existing resize test exercises
+the Inspector button alternative specifically, per that suite's own comments) on either mouse or
+one-finger touch — the capability is architecturally real (confirmed by code reading) but has no
+automated proof of its own, a test-coverage gap rather than a missing feature.
+
+**Not yet done (genuine remaining feature gaps):** a realistic angled preview / room
+visualization. This is the one item in this phase that is a real, substantial new-feature build,
+not a verification gap.
 
 ## Phase 5 — Cart and design editing — DONE
 
