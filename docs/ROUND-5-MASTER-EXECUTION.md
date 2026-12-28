@@ -459,7 +459,7 @@ which address is actually correct for which purpose.
 **No new gap found this round.** The subsystem's open items are owner-decisions already on
 record, not implementation work this round can close.
 
-## Phase 11 — Payment and database readiness — IN PROGRESS
+## Phase 11 — Payment and database readiness — SUBSTANTIAL PROGRESS
 
 **Storage bucket privacy — RESOLVED, not UNKNOWN.** The directive specifically asked to establish
 this live rather than infer it from comments/migration files. Used existing authorized read-only
@@ -498,10 +498,49 @@ against the repo's 28 migration files (`001` through `028`):
   **No Production migration execution was performed or authorized this round** — this is read-only
   reconciliation of what already exists, per the standing constraint.
 
-**Not yet done:** an ordered 010-028 migration/recovery plan incorporating this corrected starting
-point; re-confirming checkout-recovery-round3's server-authoritative-pricing/idempotency/webhook
-integration claims fresh this round; guest checkout, shipping fallback, confirmation page,
-private-artwork-delivery re-verification.
+**Ordered 010-028 migration/recovery plan — already exists as an executable rehearsal, not just a
+written plan.** `migrationBatch009to027.pglite.test.ts` (built in a prior round per its own header,
+"2026-12-22 Phase 2 directive") builds the real Production baseline through 008 once, then applies
+009 through 028 one at a time, in file order, on top of whatever the previous migration left
+behind — checking schema/function existence, grants (service_role only, never anon/authenticated),
+and, for 011/021/024 specifically, real synthetic data moving through the actual behavior change.
+Re-ran it fresh this round (targeted, single-file, lightweight): **21/21 pass**, including the
+full end-to-end lifecycle test on the fully-migrated schema. This supersedes the "not yet done"
+status below — the ordered plan is this file, already rehearsed and currently green against the
+corrected Phase 11 starting point (008 plus the disclosed out-of-band 004b/009).
+
+**Server-authoritative pricing/idempotency/webhook claims — re-confirmed fresh, not re-cited from
+an old doc.** Ran `priceCartItem.test.ts`, `computeQuote.test.ts`, `checkoutAttemptState.test.ts`,
+`src/app/api/checkout/pay/route.test.ts`, and `src/app/api/webhooks/square/route.test.ts` locally
+(targeted, 5 files, lightweight): **63/63 pass**. Confirms, for real this round: a fabricated
+`pricingSnapshot` is ignored for apparel/house-product/bundle items (the real catalogue/chart/
+formula price is recomputed server-side regardless of what the client claims); an inventory check
+that throws fails closed (never silently treated as available); the Square webhook rejects an
+absent, mismatched, or wrong-key signature (401/400) and returns 503 without touching the DB when
+signing isn't configured at all, never silently accepting an unverified event.
+
+**Guest checkout, confirmation page, private-artwork-delivery — confirmed via code reading, no
+gap found.** There is no real account/login system at all yet (`/account/page.tsx`'s sign-in form
+is explicitly `disabled`, labeled "coming soon") — checkout is guest-only by design, not a mode
+that needs separate verification against an authenticated path that doesn't exist.
+`/order/[reference]/confirmation/page.tsx` is correctly token-gated (the high-entropy reference
+*is* the access control, read via the service-role client), rate-limited per-IP (added 2026-12-22
+after a real sustained-guesser risk was identified), `noindex`'d, and shows real `fulfillmentStatus`-
+driven progress steps (never a static always-the-same list). Private-artwork-delivery is real:
+`buildFileInventory()` returns separate `production`/`preview`/`assets` arrays, and the
+confirmation page destructures only `preview`/`assets` — the 300dpi production files never reach
+this customer-facing route, matching the comment's own claim and `/quote/[reference]/status`'s
+identical split.
+
+**Shipping fallback — confirmed real, not fabricated.** `ChitChatsShippingProvider` throws
+`ShippingRateUnavailableError` (never a fabricated free/invented rate) on any real failure —
+unreachable carrier, unsupported destination, or missing packaging dimensions — and both checkout
+API routes already catch that error and route to a manual "request a shipping quote" path instead
+of silently completing checkout. The one already-disclosed, still-open item is Production itself:
+`resolveShippingProvider` keeps Production on `FreeShippingProvider` (ships every order free, no
+cap) until a separate, deliberate owner-approved edit activates the real policy there too — flagged
+in that file's own header as a "PRODUCTION LAUNCH BLOCKER," not a silent gap, and moot today since
+`CHECKOUT_DISABLED` stays true in Production regardless.
 
 ## Phase 12 — Responsive design and visual polish — IN PROGRESS
 
