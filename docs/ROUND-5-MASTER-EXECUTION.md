@@ -561,4 +561,15 @@ to confirm each commit doesn't regress anything, while work on later phases cont
   (`52400039304`) to confirm clean on retry, same methodology as the earlier instance.
   `e2e-playwright.yml` run `52399543125`: not yet observed.
 
+**Recommendation, not applied this round:** `package.json`'s `test` script runs ~95 files
+(roughly a dozen `.pglite.test.ts`, each compiling and running its own real in-process WASM
+Postgres) as one `node --test` invocation with no `--test-concurrency` override, so Node's default
+per-file concurrency (CPU-count-based) lets several of those WASM instances start at once — a
+very plausible mechanism for exactly the native V8/allocator crashes seen twice this round, on a
+GitHub Actions runner's limited cores/memory. Likely fix: `--test-concurrency=1`. Not applied
+here because (a) it would measurably slow every future validation run, a real cost, for a
+hypothesis that's plausible but not proven, and (b) every actual occurrence this round resolved
+cleanly on a simple re-trigger, so there's no open failure this is needed to unblock. Worth trying
+deliberately (on its own, not bundled with an unrelated change) if this keeps recurring.
+
 ## Phase 15 — Final handover — NOT YET STARTED
