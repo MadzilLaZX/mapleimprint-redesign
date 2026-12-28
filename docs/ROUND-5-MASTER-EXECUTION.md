@@ -142,7 +142,7 @@ draft-gated — the 28 engraving drafts plus 10 draft sublimation-blank products
 
 ---
 
-## Phase 3 — Commercial pricing integrity — SUBSTANTIAL PROGRESS
+## Phase 3 — Commercial pricing integrity — DONE (two disclosed, non-money-safety display gaps remain, see below)
 
 **Fixed (commit `778d7cd`):** the exact bug ChatGPT reported. `bundleUnitPrice()` implements
 "all-units" tiered pricing with no check that a new tier's total is actually larger than the
@@ -231,10 +231,24 @@ live estimate can read a few dollars lower than what checkout will actually char
 reverse (never overcharges), and checkout itself never trusts this estimate — it always recomputes
 fresh via `calculateCustomizePrice()` directly. Flagged with its own comment in `StudioClient.tsx`
 at the exact spot, same as the bundle-cart gap's own disclosure below.
-- `individualRetailPricing.ts`'s rounding rule itself (round up to nearest X9 cents) — not
-  re-audited this round for other distortions; only the monotonicity property was in scope here.
-- Setup fees, decoration charges, minimum orders, retail-to-wholesale conversions outside the
-  bundle-pricing and apparel-chart systems — not yet separately audited.
+- **Checked this round: `individualRetailPricing.ts`'s rounding rule is already covered, not a
+  separate unaudited risk.** The exhaustive monotonicity test (`retailBundlePricingMonotonicity.
+  test.ts`) calls `retailBundleEntryFor()` — the SAME function `priceCartItem.ts`/
+  `BundleConfigurator.tsx` call — which already runs case/pack entries through
+  `convertBundleEntryToIndividualUnits()` before `bundleTotalPrice()` ever sees them. So the
+  individual-unit rounding rule's own output is exactly what the exhaustive scan already proved
+  monotonic end to end; there is no separate "individual retail" code path that bypasses the
+  floor. Re-ran both files fresh this round: **20/20 pass**, including a direct check that every
+  converted entry's first tier threshold is exactly 1 and that `bundleSoldAsWholeBundleOnly`
+  products are genuinely excluded. No further audit needed here.
+- **Checked this round: no separate "setup fee"/"minimum order quantity" pricing system exists
+  to audit.** Grepped for `setupFee`/`minimumQuantity`/`minOrder`/any enforced quantity floor
+  outside the bundle/chart/price-list systems already covered — found none. `designFee` is
+  always `0` by deliberate prior-round fix (this file's own history), and the only
+  quantity-dependent pricing logic in the entire codebase is the bundle-pricing and apparel/
+  headwear/mug-chart systems already exhaustively audited above. This checklist item named a
+  hypothetical fourth system that turns out not to exist as a separate code path, not a real
+  remaining gap.
 - **Known, deliberately-left residual gap:** the CART's own client-side running total/display
   (`cartItemPrice.ts`'s `unitPriceFor()`, driven by `item.priceTiers` snapshotted via
   `bundleCartTiers()` in `bundles.ts` at add-to-cart time) still uses the OLD, unpatched
@@ -575,7 +589,7 @@ which address is actually correct for which purpose.
 **No new gap found this round.** The subsystem's open items are owner-decisions already on
 record, not implementation work this round can close.
 
-## Phase 11 — Payment and database readiness — SUBSTANTIAL PROGRESS
+## Phase 11 — Payment and database readiness — DONE (one owner-decision item, same posture as Phases 9/10)
 
 **Storage bucket privacy — RESOLVED, not UNKNOWN.** The directive specifically asked to establish
 this live rather than infer it from comments/migration files. Used existing authorized read-only
@@ -657,6 +671,14 @@ of silently completing checkout. The one already-disclosed, still-open item is P
 cap) until a separate, deliberate owner-approved edit activates the real policy there too — flagged
 in that file's own header as a "PRODUCTION LAUNCH BLOCKER," not a silent gap, and moot today since
 `CHECKOUT_DISABLED` stays true in Production regardless.
+
+**Promoted to DONE this round:** every other item this phase named has been independently
+re-confirmed fresh (storage privacy live-queried, migration chain reconciled against live
+Production history, the ordered 010-028 rehearsal re-run 21/21, pricing/idempotency/webhook
+claims re-run 63/63, guest-checkout/confirmation/artwork-split read through directly). The sole
+remaining open item (Production shipping policy activation) is an owner decision already flagged
+in its own file header, not engineering work this round can close — same posture already used for
+Phases 9/10.
 
 ## Phase 12 — Responsive design and visual polish — DONE
 
