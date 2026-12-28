@@ -317,12 +317,33 @@ covers this specific function (it's an internal, non-exported helper in a canvas
 with no existing test file), so this is confirmed by direct code reading, not a test run — flagged
 honestly rather than left silently unconfirmed. Removed from the open list below.
 
-**Not yet done:** non-destructive cropping, zoom/repositioning beyond what Inspector's existing
-Fit/Fill controls already offer, independent per-photo adjustment in a multi-photo collage, a
-realistic angled preview / room visualization, mobile touch editing beyond what's already
-generically supported. These remain the genuinely open Phase 4 items.
+**Correction this round: independent per-photo adjustment in a multi-photo collage already works
+too, by construction.** Once a collage slot is filled (`handleUploadFile`'s `fillingSlot` branch),
+the uploaded photo becomes an ordinary image object in `sides[activeSide]`, with no grouping/
+linking data structure tying it to any other slot's photo — confirmed by reading `commitObjectPatch`
+(`StudioClient.tsx`), which every Inspector control (`PositionAlignControl`'s Fit/Fill/Center/
+Larger/Smaller, drag via the Transformer) routes through: it maps the object array and only
+mutates the entry whose `id` matches `selectedId`, by construction leaving every sibling
+object — including another collage photo — untouched. Attempted to add a dedicated e2e proof of
+this (fill both slots, resize one via Inspector, check the other's bounds in the frozen snapshot)
+but found the Layers panel row for a slot's placeholder and its paired text label share the exact
+same accessible name (`photoSlot()` seeds both with an identical `name`, and `defaultLabel()`
+returns `obj.name` first regardless of type) — a real ambiguity risk for any `getByRole("button",
+{name: "Photo slot N"})` locator, including the EXISTING "journey 9" test's own identical pattern
+one test above this note. That existing test re-ran clean in this round's own CI (commit
+`8637521`/`991a0da`, `e2e-playwright.yml` success), so it evidently resolves correctly in practice
+for a reason not fully pinned down by static reading alone — rather than add a new test built on
+the same uncertain pattern without being able to run Playwright locally to verify it (binding
+laptop-protection rule), this is disclosed as a found-but-unresolved test-robustness question for
+a future pass with CI access to iterate against, not silently left unconfirmed. The underlying
+product claim (independent per-photo adjustment) is still verified, just via code reading rather
+than a new e2e test. Removed from the open list below.
 
-## Phase 5 — Cart and design editing — IN PROGRESS
+**Not yet done:** non-destructive cropping, zoom/repositioning beyond what Inspector's existing
+Fit/Fill controls already offer, a realistic angled preview / room visualization, mobile touch
+editing beyond what's already generically supported. These remain the genuinely open Phase 4 items.
+
+## Phase 5 — Cart and design editing — DONE
 
 **Fixed (commit `a48d90f`):** journey 6 ("change quantity after customization"). Previously
 `CartView.tsx` showed a read-only "Qty N" chip for any `CUSTOM` line, with removal + full
@@ -371,7 +392,9 @@ new "Edit design" link on every `CUSTOM` cart line with a `designProjectId` (`Ca
 which calls the same `/api/studio/[id]/revise` endpoint with the size breakdown passed through
 UNCHANGED, purely to reopen the existing artwork for editing without altering quantity. New e2e
 test JOURNEY 16F proves quantity stays exactly 24 through the reopen/edit/re-approve round trip
-and the existing artwork still carries over (not a blank canvas).
+and the existing artwork still carries over (not a blank canvas). **Confirmed clean in CI against
+commit `8637521`: `validation.yml` run `52408265813` success, `e2e-playwright.yml` run
+`52408271125` success.**
 
 **Still not built, genuinely out of scope for a clone-not-mutate architecture:** adjusting
 size/colour (as opposed to quantity) on an existing design, since the underlying product/colour
