@@ -1,0 +1,88 @@
+name: Validation suite (lint, typecheck, unit tests, build)
+
+# Round 4B Phase 11: lint/typecheck/unit-tests/build, run on a GitHub-hosted runner instead of the
+# developer's own laptop -- see docs/LOW-MEMORY-DEVELOPMENT.md. Companion to
+# e2e-playwright.yml, which covers the Playwright side (desktop+mobile customer journeys, the
+# 8-breakpoint visual sweep). This workflow never builds a Production bundle (VERCEL_ENV is never
+# set here, so scripts/check-production-env-gate.mjs's own production-only gate is always a no-op)
+# and never deploys anything -- `next build` here only proves the app type-checks, lints and
+# compiles; it does not publish the output anywhere.
+#
+# Same branch-scoped push-trigger bootstrap rationale as e2e-playwright.yml: workflow_dispatch
+# only runs a workflow already registered on the default branch, which this repo's standing
+# restrictions forbid merging to just to register. Remove this push trigger once this workflow is
+# merged to master through normal review.
+#
+# Required repo secrets: same two already configured for e2e-playwright.yml
+# (NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY) -- `next build` needs them present to
+# compile routes that reference them, even though nothing here ever talks to that project for
+# real (no server actually runs in this workflow).
+on:
+  push:
+    branches:
+      - feature/wall-art-unit-pricing-universal-studio
+    paths-ignore:
+      - "docs/**"
+  workflow_dispatch:
+
+jobs:
+  lint-typecheck-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check required secrets are set
+        run: |
+          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "::error::NEXT_PUBLIC_SUPABASE_URL and/or NEXT_PUBLIC_SUPABASE_ANON_KEY repo secrets are not set."
+            exit 1
+          fi
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - uses: actions/checkout@v4
+
+      - name: Write .env.local (gitignored, destroyed with the runner)
+        run: |
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          } > .env.local
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck + build (next build type-checks by default -- no ignoreBuildErrors set)
+        run: npm run build
+        env:
+          # Never a real Production build: VERCEL_ENV is intentionally unset, so
+          # check-production-env-gate.mjs's prebuild hook always no-ops here.
+          CHECKOUT_DISABLED: "true"
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
