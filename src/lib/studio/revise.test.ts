@@ -162,6 +162,37 @@ test("a frozen, not-yet-ordered design revises to a new project with the new qua
   assert.equal(newObject.row.id, undefined, "the copied object must get a fresh id, never reuse the old one");
 });
 
+test("a genuine multi-size revision (one size's quantity changed, another carried over) reprices on the new TOTAL and preserves the full breakdown", async () => {
+  // Round 5 follow-up: CartView's per-size revise control sends the FULL sizeBreakdown array back
+  // (every size, not just the one the customer changed) -- this exercises that shape directly
+  // against the real function, not just through the e2e mock.
+  const multiSizeFrozenRow = { ...frozenApparelProjectRow, sizeBreakdown: [{ size: "S", qty: 2 }, { size: "M", qty: 2 }], totalQuantity: 4 };
+  const { client, getInserted } = fakeSupabase({
+    designProjectSelect: { data: multiSizeFrozenRow, error: null },
+    designSideSelect: { data: sideWithOneObject, error: null },
+    orderLineSelect: { data: null, error: null },
+  });
+
+  const result = await reviseDesignProject(client, "session-token-1", "proj-1", {
+    totalQuantity: 5,
+    sizeBreakdown: [{ size: "S", qty: 2 }, { size: "M", qty: 3 }],
+  });
+
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+
+  const newProject = getInserted().find((i) => i.table === "DesignProject")!;
+  assert.equal(newProject.row.totalQuantity, 5);
+  assert.deepEqual(newProject.row.sizeBreakdown, [{ size: "S", qty: 2 }, { size: "M", qty: 3 }], "S must carry over unchanged alongside M's real change");
+  // Same 3-10 unit tier as the single-size test above -- repriced on the new TOTAL (5), not per size.
+  const snapshot = newProject.row.pricingSnapshot as { total: number; chartFirstLocationCost: number; unitBasePrice: number };
+  assert.equal(snapshot.chartFirstLocationCost, 18);
+  assert.equal(snapshot.unitBasePrice, 13.99);
+  // toFixed(2) here, not strict equality -- (13.99 + 18) * 5 itself hits a genuine binary
+  // floating-point representation artifact (159.95000000000002), same as the real calculation.
+  assert.equal(snapshot.total.toFixed(2), ((13.99 + 18) * 5).toFixed(2));
+});
+
 test("REFUSES to revise a design that's already part of a real, submitted order", async () => {
   const { client, getInserted } = fakeSupabase({
     designProjectSelect: { data: frozenApparelProjectRow, error: null },

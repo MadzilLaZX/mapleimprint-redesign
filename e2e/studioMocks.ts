@@ -43,6 +43,11 @@ export interface MockProjectOptions {
    *  Studio-canvas CORS/load-resilience verification), since this mock otherwise bypasses the
    *  real server-side resolution entirely. */
   mockupImages?: Partial<Record<"front" | "back", string>>;
+  /** Defaults to a single "One size" row (24 units) -- set this to exercise a genuine multi-size
+   *  CUSTOM cart line (e.g. S/M/L), the shape CartView's per-size revise control (Round 5 follow-up
+   *  to Phase 1/5) is actually for. `totalQuantity` is always derived as this array's own sum, same
+   *  as the real reviseDesignProject() does, so the two can never drift apart in this mock. */
+  initialSizeBreakdown?: { size: string; qty: number }[];
 }
 
 function emptyProjectRecord(
@@ -114,10 +119,14 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
     await route.fulfill({ json: { id: PROJECT_ID } });
   });
 
+  const initialOverride = opts.initialSizeBreakdown
+    ? { sizeBreakdown: opts.initialSizeBreakdown, totalQuantity: opts.initialSizeBreakdown.reduce((sum, s) => sum + s.qty, 0) }
+    : {};
+
   await page.route(`**/api/studio/${PROJECT_ID}`, async (route) => {
     const method = route.request().method();
     if (method === "GET") {
-      const record = emptyProjectRecord(opts, [], { dims: resizedDims });
+      const record = emptyProjectRecord(opts, [], { dims: resizedDims, ...initialOverride });
       record.sides[0].objects = savedObjectsBySide[opts.sideType] ?? [];
       await route.fulfill({ json: record });
       return;
@@ -146,7 +155,7 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
   });
 
   await page.route(`**/api/studio/${PROJECT_ID}/freeze`, async (route) => {
-    const record = emptyProjectRecord(opts, [], { dims: resizedDims });
+    const record = emptyProjectRecord(opts, [], { dims: resizedDims, ...initialOverride });
     record.sides[0].objects = savedObjectsBySide[opts.sideType] ?? [];
     await route.fulfill({ json: { frozenRevision: 1, designSnapshot: record } });
   });

@@ -274,7 +274,7 @@ test("JOURNEY 16B -- a failed revision request leaves the original cart line unt
   await reviseButton.click();
 
   // Stays on /cart (no navigation into Studio happened) with a visible error (CartView surfaces
-  // the server's own error.message verbatim via friendlyErrorMessage -- see reviseQuantity()) and
+  // the server's own error.message verbatim via friendlyErrorMessage -- see reviseToSizeBreakdown()) and
   // -- the real point of this test -- the original line is still exactly as it was: never
   // speculatively removed before the replacement is known to have succeeded.
   await expect(page.getByText("Simulated server failure")).toBeVisible({ timeout: 10_000 });
@@ -364,6 +364,65 @@ test("JOURNEY 16D -- rapidly double-clicking Approve on a revision cannot create
   await page.goto("/cart");
   await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
   await expect(page.getByRole("main").getByText("Test Colour · One size ×24")).toBeVisible();
+});
+
+test("JOURNEY 16E -- revising one size of a multi-size design updates only that size, others untouched (Round 5 Phase 5 follow-up)", async ({ page }) => {
+  // Round 5 follow-up: CartView previously showed a locked, un-revisable "Qty N" chip for ANY
+  // multi-size CUSTOM line (see this file's own history, and
+  // docs/ROUND-5-MASTER-EXECUTION.md's Phase 5 section) even though reviseDesignProject() itself
+  // has always accepted an arbitrary sizeBreakdown array -- only the UI was single-size-only. Now
+  // each size gets its own +/- control; increasing one size must leave every other size's own
+  // quantity exactly as it was.
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "Men's Pro-Lock Performance T-Shirt",
+    initialSizeBreakdown: [
+      { size: "S", qty: 10 },
+      { size: "M", qty: 14 },
+    ],
+  });
+
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
+  await page.getByRole("button", { name: "Customize This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").press("Enter");
+
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  await page.goto("/cart");
+  const main = page.getByRole("main");
+  await expect(main.getByText("Test Colour · S ×10, M ×14")).toBeVisible();
+  // No single-size +/- control, and no locked chip either -- this is the new per-size control.
+  await expect(page.getByTitle("Set in Studio — remove and redesign to change quantity")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /Increase quantity of size M for Men's Pro-Lock Performance T-Shirt/i }).click();
+  await page.waitForURL(/\/studio\/e2e-test-project-revised/, { timeout: 15_000 });
+  const revisedFreezeResponse = page.waitForResponse((res) => res.url().includes("/api/studio/e2e-test-project-revised/freeze"));
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  const freezeJson = await (await revisedFreezeResponse).json();
+  expect(freezeJson.designSnapshot.sizeBreakdown).toEqual([
+    { size: "S", qty: 10 },
+    { size: "M", qty: 15 },
+  ]);
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  // S stays at 10 (untouched), M moved from 14 to 15 -- the old combined text is gone, the new
+  // one is the only cart line.
+  await page.goto("/cart");
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
+  await expect(main.getByText("Test Colour · S ×10, M ×14")).toHaveCount(0);
+  await expect(main.getByText("Test Colour · S ×10, M ×15")).toBeVisible();
 });
 
 test("JOURNEY 17 -- cross a real volume-discount threshold: per-unit price actually drops at the next real tier", async ({ page }) => {

@@ -210,7 +210,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
   const { addItem, replaceItem } = useCart();
   const router = useRouter();
   // Round 5 Phase 1/5: set only when this project was opened via CartView's "Revise" control
-  // (reviseQuantity() -> /studio/[newId]?revisedFromCartItemId=...) -- on a successful approval
+  // (reviseToSizeBreakdown() -> /studio/[newId]?revisedFromCartItemId=...) -- on a successful approval
   // below, the OLD cart line is replaced rather than left alongside a duplicate.
   //
   // Read in an effect, NOT a lazy useState(() => ...) initializer (a real CI run caught this: for

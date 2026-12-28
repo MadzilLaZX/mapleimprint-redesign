@@ -29,13 +29,12 @@ export function CartView() {
   // that must not mean removing and completely redesigning from scratch is the only way to change
   // it. Reopens the SAME artwork in Studio at a new quantity via POST /api/studio/[id]/revise
   // (which clones the design, never mutates the original -- see revise.ts), then lets the customer
-  // review/re-approve before it replaces this cart line. Only offered for a single-size line --
-  // a multi-size breakdown's per-size split isn't editable from this simple +/- control yet (see
-  // docs/ROUND-5-MASTER-EXECUTION.md's Phase 5 section for that follow-up).
-  async function reviseQuantity(item: (typeof items)[number], delta: number) {
-    if (!item.designProjectId || !item.sizeBreakdown || item.sizeBreakdown.length !== 1) return;
-    const newQty = item.sizeBreakdown[0].qty + delta;
-    if (newQty < 1) return;
+  // review/re-approve before it replaces this cart line. `revise.ts` itself has always accepted an
+  // arbitrary sizeBreakdown array -- only this UI ever restricted itself to a single size; the two
+  // callers below both funnel into this one request, just building the new breakdown differently.
+  async function reviseToSizeBreakdown(item: (typeof items)[number], newSizeBreakdown: { size: string; qty: number }[]) {
+    if (!item.designProjectId) return;
+    const newQty = newSizeBreakdown.reduce((sum, s) => sum + s.qty, 0);
     setReviseError(null);
     setRevisingItemId(item.id);
     try {
@@ -43,10 +42,7 @@ export function CartView() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          totalQuantity: newQty,
-          sizeBreakdown: [{ size: item.sizeBreakdown[0].size, qty: newQty }],
-        }),
+        body: JSON.stringify({ totalQuantity: newQty, sizeBreakdown: newSizeBreakdown }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Couldn't start your revision.");
@@ -55,6 +51,26 @@ export function CartView() {
       setReviseError(friendlyErrorMessage(err, "Couldn't start your revision. Please try again."));
       setRevisingItemId(null);
     }
+  }
+
+  function reviseSingleSize(item: (typeof items)[number], delta: number) {
+    if (!item.sizeBreakdown || item.sizeBreakdown.length !== 1) return;
+    const newQty = item.sizeBreakdown[0].qty + delta;
+    if (newQty < 1) return;
+    void reviseToSizeBreakdown(item, [{ size: item.sizeBreakdown[0].size, qty: newQty }]);
+  }
+
+  // One row's quantity changes; every other size in the breakdown is carried over unchanged, same
+  // as reviseDesignProject's own "copies every existing side/object unchanged" guarantee applies
+  // to the sizes that aren't the one being adjusted here.
+  function reviseSizeAtIndex(item: (typeof items)[number], sizeIndex: number, delta: number) {
+    if (!item.sizeBreakdown) return;
+    const current = item.sizeBreakdown[sizeIndex];
+    if (!current) return;
+    const newQty = current.qty + delta;
+    if (newQty < 1) return;
+    const newSizeBreakdown = item.sizeBreakdown.map((s, i) => (i === sizeIndex ? { size: s.size, qty: newQty } : s));
+    void reviseToSizeBreakdown(item, newSizeBreakdown);
   }
 
   const pricedItems = items.filter((i) => unitPriceFor(i) !== null);
@@ -172,12 +188,12 @@ export function CartView() {
             </div>
             {item.customizationType === "CUSTOM" && item.designProjectId && item.sizeBreakdown?.length === 1 ? (
               // Revising opens the SAME approved design in Studio at a new quantity instead of
-              // forcing a remove-and-redesign-from-scratch -- see reviseQuantity() above.
+              // forcing a remove-and-redesign-from-scratch -- see reviseSingleSize() above.
               <div className="flex shrink-0 items-center gap-1 rounded-full border border-sand p-1">
                 <button
                   type="button"
                   aria-label={`Decrease quantity of ${item.name} (reopens your design in Studio)`}
-                  onClick={() => reviseQuantity(item, -1)}
+                  onClick={() => reviseSingleSize(item, -1)}
                   disabled={revisingItemId === item.id || item.quantity <= 1}
                   className="flex size-7 items-center justify-center rounded-full text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -189,16 +205,50 @@ export function CartView() {
                 <button
                   type="button"
                   aria-label={`Increase quantity of ${item.name} (reopens your design in Studio)`}
-                  onClick={() => reviseQuantity(item, 1)}
+                  onClick={() => reviseSingleSize(item, 1)}
                   disabled={revisingItemId === item.id}
                   className="flex size-7 items-center justify-center rounded-full text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Plus className="size-3.5" weight="bold" />
                 </button>
               </div>
+            ) : item.customizationType === "CUSTOM" && item.designProjectId && item.sizeBreakdown && item.sizeBreakdown.length > 1 ? (
+              // Round 5 follow-up: a multi-size breakdown is now revisable too, one size at a time
+              // -- every other size in the breakdown carries over unchanged (reviseSizeAtIndex()
+              // above), same clone-not-mutate mechanism as the single-size control to the left.
+              <div className="flex shrink-0 flex-col gap-1 rounded-2xl border border-sand p-2">
+                {item.sizeBreakdown.map((s, i) => (
+                  <div key={s.size} className="flex items-center gap-2">
+                    <span className="w-10 shrink-0 text-xs font-semibold text-ink-900/70">{s.size}</span>
+                    <div className="flex items-center gap-1 rounded-full border border-sand p-0.5">
+                      <button
+                        type="button"
+                        aria-label={`Decrease quantity of size ${s.size} for ${item.name} (reopens your design in Studio)`}
+                        onClick={() => reviseSizeAtIndex(item, i, -1)}
+                        disabled={revisingItemId === item.id || s.qty <= 1}
+                        className="flex size-6 items-center justify-center rounded-full text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Minus className="size-3" weight="bold" />
+                      </button>
+                      <span className="w-5 text-center text-xs font-semibold text-ink-900">
+                        {revisingItemId === item.id ? <SpinnerGap className="mx-auto size-3 animate-spin" weight="bold" /> : s.qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Increase quantity of size ${s.size} for ${item.name} (reopens your design in Studio)`}
+                        onClick={() => reviseSizeAtIndex(item, i, 1)}
+                        disabled={revisingItemId === item.id}
+                        className="flex size-6 items-center justify-center rounded-full text-ink-900 transition-colors hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Plus className="size-3" weight="bold" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             ) : item.customizationType === "CUSTOM" ? (
-              // Multi-size breakdowns aren't revisable from this simple +/- control yet (see
-              // docs/ROUND-5-MASTER-EXECUTION.md's Phase 5 section) -- still fixed at approval time.
+              // No designProjectId at all (the legacy pre-Studio-revision case) -- fixed at
+              // approval time, same as always.
               <span
                 title="Set in Studio — remove and redesign to change quantity"
                 className="shrink-0 rounded-full border border-sand px-3 py-1.5 text-sm font-semibold text-ink-900/70"
