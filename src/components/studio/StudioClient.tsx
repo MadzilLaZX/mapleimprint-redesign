@@ -211,13 +211,23 @@ export function StudioClient({ projectId }: { projectId: string }) {
   const router = useRouter();
   // Round 5 Phase 1/5: set only when this project was opened via CartView's "Revise" control
   // (reviseQuantity() -> /studio/[newId]?revisedFromCartItemId=...) -- on a successful approval
-  // below, the OLD cart line is replaced rather than left alongside a duplicate. Read once on
-  // mount via plain window.location (not next/navigation's useSearchParams, which would force
-  // this whole page into a Suspense boundary it doesn't otherwise need) -- the query param's only
-  // job is to seed this, not to stay in sync with later client-side navigation.
-  const [revisedFromCartItemId] = useState(() =>
-    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("revisedFromCartItemId"),
-  );
+  // below, the OLD cart line is replaced rather than left alongside a duplicate.
+  //
+  // Read in an effect, NOT a lazy useState(() => ...) initializer (a real CI run caught this: for
+  // a client-side router.push transition -- the normal way CartView's Revise control gets here --
+  // window.location can still reflect the PREVIOUS page's URL at the exact moment this component's
+  // initializer runs during that transition's render, even though the `projectId` prop above
+  // already correctly reflects the NEW route. An effect runs strictly after this render commits,
+  // by which point Next has settled the History API for the new URL -- next/navigation's
+  // useSearchParams() would also work but forces this whole page into a Suspense boundary it
+  // doesn't otherwise need, for a value that's only ever read once, well after mount.
+  const [revisedFromCartItemId, setRevisedFromCartItemId] = useState<string | null>(null);
+  useEffect(() => {
+    // One-shot sync from a browser-only external store (the URL), same pattern and same lint
+    // exception as CartProvider's own one-time localStorage read.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRevisedFromCartItemId(new URLSearchParams(window.location.search).get("revisedFromCartItemId"));
+  }, []);
   const reduceMotion = useHydrationSafeReducedMotion();
   const [project, setProject] = useState<DesignProjectRecord | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

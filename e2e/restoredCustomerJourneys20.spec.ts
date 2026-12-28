@@ -193,15 +193,166 @@ test("JOURNEY 16 -- change quantity after customization: Revise reopens the SAME
 
   // The existing artwork carried over (not a blank canvas) -- Review -> Approve succeeds without
   // adding anything new, which only works if the carried-over design already has an object on it
-  // (StudioClient/freeze.ts both reject an empty design with no design elements at all).
+  // (StudioClient/freeze.ts both reject an empty design with no design elements at all). Proved
+  // directly here (not just inferred from Approve not erroring) by inspecting the real freeze
+  // response's own designSnapshot.
+  const revisedFreezeResponse = page.waitForResponse((res) => res.url().includes("/api/studio/e2e-test-project-revised/freeze"));
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  const freezeJson = await (await revisedFreezeResponse).json();
+  expect(
+    freezeJson.designSnapshot.sides[0].objects.length,
+    "the revised design must carry the original's design objects over, not start from a blank canvas",
+  ).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  // The OLD cart line is replaced, not duplicated alongside the new one -- and server-authoritative
+  // pricing was recalculated for the NEW quantity (25), not left stale at the old one (24): both
+  // quantities price at the same $16.00/unit in this mock, so a stale total would show $384.00 (the
+  // old line's own total) or $784.00 (both lines combined -- the original Round 5 Phase 1/5 bug)
+  // instead of the correct $400.00.
+  await page.goto("/cart");
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
+  await expect(main.getByText("Test Colour · One size ×24")).toHaveCount(0);
+  await expect(main.getByText("Test Colour · One size ×25")).toBeVisible();
+  await expect(main.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible();
+  await expect(main.getByText("$400.00", { exact: false })).toBeVisible();
+
+  // A refresh re-reads the cart from localStorage from scratch -- proves the revised line is what
+  // actually PERSISTED, not just what's briefly true in React state before any reload.
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
+  await expect(main.getByText("Test Colour · One size ×25")).toBeVisible();
+});
+
+test("JOURNEY 16B -- a failed revision request leaves the original cart line untouched (Round 5 Phase 1/5 fix)", async ({ page }) => {
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "Men's Pro-Lock Performance T-Shirt",
+  });
+
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
+  await page.getByRole("button", { name: "Customize This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").press("Enter");
+
   await page.getByRole("button", { name: "Review", exact: true }).click();
   await page.getByRole("button", { name: "Approve & add to cart" }).click();
   await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
 
-  // The OLD cart line is replaced, not duplicated alongside the new one.
+  await page.goto("/cart");
+  const main = page.getByRole("main");
+  await expect(main.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible();
+
+  // Registered AFTER installStudioMocks's own route for the same URL -- Playwright runs the
+  // most-recently-registered matching handler first, so this one wins outright (it fulfills
+  // directly, never calling route.fallback()) without needing to touch studioMocks.ts itself.
+  await page.route("**/api/studio/e2e-test-project/revise", async (route) => {
+    await route.fulfill({ status: 500, json: { error: "Simulated server failure" } });
+  });
+
+  const reviseButton = page.getByRole("button", { name: /Increase quantity of Men's Pro-Lock Performance T-Shirt/i });
+  await reviseButton.click();
+
+  // Stays on /cart (no navigation into Studio happened) with a visible error (CartView surfaces
+  // the server's own error.message verbatim via friendlyErrorMessage -- see reviseQuantity()) and
+  // -- the real point of this test -- the original line is still exactly as it was: never
+  // speculatively removed before the replacement is known to have succeeded.
+  await expect(page.getByText("Simulated server failure")).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(/\/cart$/);
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
+  await expect(main.getByText("Test Colour · One size ×24")).toBeVisible();
+});
+
+test("JOURNEY 16C -- revising one design's quantity leaves an unrelated cart item completely untouched (Round 5 Phase 1/5 fix)", async ({ page }) => {
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "Men's Pro-Lock Performance T-Shirt",
+  });
+
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
+  await page.getByRole("button", { name: "Customize This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").press("Enter");
+
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  // A second, totally independent cart line -- a plain blank mug, no Studio project at all --
+  // added alongside the custom design.
+  await page.goto("/products/drinkware/mugs/sublimation-mug-11oz-white-case-36");
+  await page.getByRole("button", { name: "Add to cart — blank" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  await page.goto("/cart");
+  const main = page.getByRole("main");
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(2);
+
+  const reviseButton = page.getByRole("button", { name: /Increase quantity of Men's Pro-Lock Performance T-Shirt/i });
+  await reviseButton.click();
+  await page.waitForURL(/\/studio\/e2e-test-project-revised/, { timeout: 15_000 });
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  // Still exactly 2 lines (never 1 -- the mug lost -- or 3 -- a stray duplicate), the mug
+  // completely unaffected, and the T-shirt line is the REVISED one.
+  await page.goto("/cart");
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(2);
+  await expect(main.getByText("11oz Sublimation White Mug", { exact: false })).toBeVisible();
+  await expect(main.getByText("Test Colour · One size ×24")).toHaveCount(0);
+  await expect(main.getByText("Test Colour · One size ×25")).toBeVisible();
+});
+
+test("JOURNEY 16D -- rapidly double-clicking Approve on a revision cannot create a duplicate cart line (Round 5 Phase 1/5 fix)", async ({ page }) => {
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "Men's Pro-Lock Performance T-Shirt",
+  });
+
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
+  await page.getByRole("button", { name: "Customize This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").press("Enter");
+
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  // dblclick fires two click events in rapid succession -- a real double-click, not two separate
+  // test steps -- the same way an impatient customer double-clicking a slow button would.
+  await page.getByRole("button", { name: "Approve & add to cart" }).dblclick();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  // mergeCartItem() already collapses two adds of the SAME id into one line with quantity
+  // summed -- so a line-count check alone can't catch a double-submission here, only a doubled
+  // quantity (48, not 24) can. Checking the quantity is the real assertion; the line count is
+  // the secondary one.
   await page.goto("/cart");
   await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
-  await expect(main.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible();
+  await expect(page.getByRole("main").getByText("Test Colour · One size ×24")).toBeVisible();
 });
 
 test("JOURNEY 17 -- cross a real volume-discount threshold: per-unit price actually drops at the next real tier", async ({ page }) => {
