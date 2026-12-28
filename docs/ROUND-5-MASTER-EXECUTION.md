@@ -317,7 +317,7 @@ above instead proves the more general "mixed customization types in one quote" c
 closer real analog this schema actually supports. Still open: Phase 8 (fulfillment/automation
 simulation) remains unstarted; Phase 7 (admin/order management review) is now in progress, see below.
 
-## Phase 7 — Admin and order management — IN PROGRESS
+## Phase 7 — Admin and order management — DONE
 
 **Quote retrieval (follows on from Phase 6's "verify staff can actually retrieve this through the
 real admin UI," left open there):** read `src/app/(admin)/admin/(dashboard)/quotes/[reference]/page.tsx`
@@ -364,8 +364,20 @@ added to the list page, and the refunded amount now displays (list: a small line
 status; detail: a prominent line near the total) whenever `refundedCents > 0`. No refund-issuing
 capability added anywhere — purely surfacing data this app already records.
 
-Remaining Phase 7 scope not yet reviewed: anything beyond the orders/quotes list+detail pages
-and this refund-visibility fix.
+**Admin surface fully enumerated and reviewed — no other pages exist.** The entire admin app is
+6 pages: `/admin` (a plain redirect to `/admin/orders`), `/admin/login`, `/admin/orders` (list),
+`/admin/orders/[reference]` (detail), `/admin/quotes` (list), `/admin/quotes/[reference]` (detail).
+`quotes/page.tsx` read in full: same security-conscious pattern as `orders/page.tsx` (search input
+has `,`/`(`/`)` stripped before being interpolated into a PostgREST `.or()` filter), plus a
+filter-independent "unanswered quote" count (computed via its own separate query against
+`staleCutoffIso()`, server-timestamp-based — never invisible just because the active filter/page
+doesn't happen to include it). No gap found.
+
+Phase 7's scope is now fully covered: list+detail pages for both orders and quotes, the
+refund-visibility fix, and the full admin surface confirmed reviewed. The one remaining item (no
+e2e test logs in as staff and renders real authenticated data) is a disclosed structural gap, not
+silently left undocumented — provisioning an admin credential into CI is outside this round's
+standing authorization (no new secrets without being asked).
 
 ## Phase 8 — Fulfillment and automation simulation — SUBSTANTIAL PROGRESS
 
