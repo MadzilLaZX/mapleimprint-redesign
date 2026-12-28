@@ -367,7 +367,44 @@ capability added anywhere — purely surfacing data this app already records.
 Remaining Phase 7 scope not yet reviewed: anything beyond the orders/quotes list+detail pages
 and this refund-visibility fix.
 
-## Phase 8 — Fulfillment and automation simulation — NOT YET STARTED
+## Phase 8 — Fulfillment and automation simulation — SUBSTANTIAL PROGRESS
+
+**Not actually unstarted** — prior rounds (3B/3C, per `externalDispatchGuard.ts`'s own header)
+already built real simulation infrastructure for every external side effect fulfillment can
+trigger, found a real gap each time (n8n firing unconditionally the moment any order reached PAID,
+even on Preview with real Sandbox credentials), and closed it. This round's contribution: an
+independent re-audit, from scratch, of every real-dispatch call site rather than trusting the
+prior write-up at face value.
+
+Grepped every production (non-test) file referencing either the shared guard
+(`canDispatchRealFulfillmentSideEffect`) or a function that can cause a real external effect
+(`sendEmail`, `sendTelegramMessage`, `appendOrderRow`/`appendRefundRow`, the n8n webhook fetch).
+Confirmed each one independently:
+- **n8n order-confirmation webhook, Sheets order-row, Sheets refund-row** (`fulfillOrder.ts`):
+  all three explicitly call `canDispatchRealFulfillmentSideEffect` before dispatching, and
+  `captureSimulatedDispatch` otherwise — real tests (`fulfillOrderExternalDispatchGuard.test.ts`)
+  confirm outside genuine Production (`VERCEL_ENV`+Square environment pairing), nothing is
+  fetched, even with a real-looking webhook URL configured.
+- **Chit Chats postage purchase** (`chitChatsPostagePurchaseGate.ts`): same guard, same pattern.
+- **Email** (`sendEmail`, `resend.ts`): a DIFFERENT but equally real two-layer gate — no-ops
+  entirely with no `RESEND_API_KEY`/`RESEND_FROM_EMAIL` configured (true in this environment),
+  and separately checks `isRecipientApprovedForEnvironment` (an allowlist) outside Production
+  regardless. Not routed through the shared fulfillment guard, but not a gap — it's the
+  email-specific equivalent, already covering the same risk for a channel the generic guard
+  was never meant to own.
+- **Telegram** (`sendTelegramMessage`): no-ops with no `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`
+  configured. Lower-risk by design (contact/quote inquiry notifications, not a financial
+  transaction with a third party), consistent with the existing risk tiering rather than an
+  oversight.
+
+Re-ran the relevant existing test files locally (lightweight, targeted — not the full suite):
+`fulfillOrderExternalDispatchGuard.test.ts`, `fulfillOrderN8nPayload.test.ts`,
+`emailRecipientGuard.test.ts`, `resend.test.ts` — **25/25 pass**, including the two tests that
+prove the exact Round 3B regression (unconditional n8n dispatch) stays fixed.
+
+No new gap found. Not yet reviewed: the rest of this phase's scope beyond dispatch-safety
+auditing (any actual fulfillment-status-transition SIMULATION beyond what Phase 7's admin
+order-detail read-through already covered).
 
 ## Phase 9 — Supplier and inventory readiness — NOT YET STARTED
 
