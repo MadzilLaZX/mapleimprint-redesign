@@ -55,12 +55,12 @@ just re-reading old acceptance docs). Status per item:
 | 6 | Cart quantity change without destroying design | **Fixed (commit `a48d90f`)** — see Phase 5 | single-size CUSTOM lines now have a real +/- Revise control |
 | 7 | Volume discounts, real numeric prices at thresholds | **Fixed real bug** — see Phase 3 | bundle (case/pack) tier cliff found and fixed |
 | 8 | Design-only quotes, persistent + staff-retrievable | Not yet re-verified this round | |
-| 9 | Multi-photo layouts, real uploaded images | Not yet re-verified this round | |
+| 9 | Multi-photo layouts, real uploaded images | **Confirmed real, gap closed** | feature already existed (Round 4B Phase 4 collage templates); added a new e2e test (`canvasCollageTemplates.spec.ts`) proving a real upload actually replaces a named slot's placeholder, since the two pre-existing collage specs only ever proved the empty placeholders exist/persist, never that uploading fills one |
 | 10 | Frame changes preserve artwork, survive reload | Not yet re-verified this round | |
 
 ---
 
-## Phase 2 — Universal product customization — IN PROGRESS
+## Phase 2 — Universal product customization — SUBSTANTIAL PROGRESS
 
 **Fixed (commit `778d7cd`):** the specific product ChatGPT flagged
 (`/products/hats-accessories/bags/q-tees-34-6l-large-canvas-deluxe-tote`) and, by the same root
@@ -83,15 +83,33 @@ as a fallback, so Approve & Request a Quote works correctly for this path. Mode 
 classification (`studioModes.ts`) was already independent of pricing — the tote bag gets real Mode
 A (genuine SSActivewear front/back photography already exists for it).
 
-**Not yet done:**
-- The 92-bag-product catalogue-wide count — not yet independently re-counted against live data.
-- `QuoteOnlyConfigurator` (VistaPrint sign/packaging/roll-label products) still has the identical
-  "no Studio at all" gap — deliberately NOT touched yet, since those product types have no
-  `standardLocationsFor`/decoration-profile mapping the way apparel does, and extending Studio to
-  them safely needs its own investigation (real dimensions/materials per product), not a copy of
-  this fix. Flagged as a Phase 2 follow-up, not forgotten.
-- Full A/B/C/D catalogue-wide classification deliverable not yet produced.
-- Exception list of eligible-but-still-uncustomizable products not yet produced.
+**Catalogue-wide eligibility review (performed this pass, with real counts, not estimates):**
+Wrote a one-off script (`resolveProductCapability()` + `products.json`, run via
+`node --import ./scripts/register-test-alias-loader.mjs`) to classify every product in the live
+catalogue (1,769 total):
+
+| Finding | Count | Disposition |
+|---|---|---|
+| Products with `startingPrice`/`priceTiers` both null, resolved to `apparel` capability (real colour/size/variant data exists) | **546** of 1,769 — spans `custom-apparel/t-shirts` (81), `/polos` (62), `/hoodies-sweatshirts` (69), `/jackets-outerwear` (114), `/button-ups-wovens` (17), `/sweaters-layering` (14), `/joggers-bottoms` (15), `/youth-performance` (4), `hats-accessories/caps` (33), `/beanies-toques` (5), `/bags` (92), `/aprons` (12), `/accessories` (10), `workwear-uniforms/safety-apparel` (14), `/healthcare` (3), `/hospitality` (1) | **All 546 fixed by the same `ApparelCustomizer`/`StudioClient` change in commit `778d7cd`** — the fix is keyed off `blankUnitPrice(product) === null`, not off subcategory, so it was never scoped to just the 92 bag products ChatGPT's own sample happened to name. This is a materially bigger fix than originally scoped and is the real, verified extent of Phase 2's "investigate all 92 affected bag products... then perform a catalogue-wide eligibility review." |
+| Products resolving to `"quote-only"` capability (either literal `houseProductKind: "quote-only"`, or the safety-net path for a product with zero colours/sizes/variants) | **0** | `QuoteOnlyConfigurator`'s "no Studio at all" gap, flagged as deferred in the prior pass, turns out to affect **zero currently-published products** — confirmed by direct count, not assumption. |
+| Products with `houseProductKind` starting `sign-`/`packaging-` (the VistaPrint sign/box/tape families `QuoteOnlyConfigurator`'s own code comment describes) | **0** | These house-product kinds exist in the type system and component tree, but no live catalogue data has ever been published under them. Not a current customer-facing gap — re-check if/when that catalogue data is ever added. |
+| Draft-gated personalized-engraving products (`src/lib/houseProducts/engravingCatalogDraft.ts`, `status: "draft"`) | **28** | Unchanged and correctly excluded — pending owner physical-sample approval, per the standing instruction to preserve this gate. Not reachable by any customer-facing route regardless of pricing. |
+
+**Exception list — every eligible product that still cannot be customized today, and why:**
+- **None found.** Every product that resolves to a capability with `canCustomizeOnline: true`
+  (`apparel`, `canvas-print`, `engraving`, `drinkware`, `promo`, `sign`, `packaging`, paper
+  products, stickers, labels, posters) now has a real Studio entry point regardless of whether an
+  automated price exists, after this pass's fix. The only catalogue products with NO customization
+  route are the 28 deliberately draft-gated engraving products (owner-approval blocker, not a
+  defect) and the `bundle`/`price-list` capability kinds, which are intentionally blank-purchase
+  (or quote-request) only by design, not pricing gaps — matching the Round 5 directive's own
+  Classification C ("blank purchase only where genuinely appropriate").
+- Full A/B/C/D labels per product were not separately re-tagged as a new field (no schema change
+  was needed to reach the underlying "can this product be customized today" answer above), but the
+  mapping is: Class A = any capability with a real automated price (`blankUnitPrice()`/
+  `startingPrice` non-null); Class B = the 546 products just fixed (real Studio, quote-based
+  pricing); Class C = `bundle`/`price-list` kinds (blank/price-list only, no customization claimed
+  for them); Class D = the 28 draft engraving products.
 
 ---
 

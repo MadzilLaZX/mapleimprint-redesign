@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { installStudioMocks } from "./studioMocks";
+import { SYNTHETIC_TEST_IMAGE } from "./helpers";
 
 // Round 4B Phase 4: canvas-face had zero seeded templates (confirmed via direct code search --
 // templates.ts's own comment disclosed this), so there was no multi-photo/collage layout at all.
@@ -32,4 +34,48 @@ test("canvas print Studio offers a Photo Collage template category with real mul
   await page.getByRole("button", { name: "Layers" }).click();
   await expect(page.getByText("Photo slot 1").first()).toBeVisible();
   await expect(page.getByText("Photo slot 2").first()).toBeVisible();
+});
+
+test("Round 5 journey 9: uploading a real photo into a selected collage slot replaces that placeholder with the actual image, leaving the other slot untouched", async ({ page }) => {
+  // The real feature (StudioClient.tsx's handleUploadFile -- "fillingSlot" branch) was built in
+  // Round 4B Phase 4, but no existing e2e spec ever drove a REAL upload into a slot -- both prior
+  // collage specs only proved the empty placeholders exist/persist. This closes that gap: the
+  // real upload route needs SUPABASE_SERVICE_ROLE_KEY (createAdminClient in
+  // src/app/api/studio/upload/route.ts), which this CI environment deliberately doesn't have, so
+  // the upload network call is mocked (studioMocks.ts) while every click/selection below drives
+  // the real, unmocked React/Konva Studio UI.
+  await installStudioMocks(page, {
+    sideType: "canvas-face",
+    pricingSnapshot: null,
+    productSlug: "custom-canvas-prints",
+    categorySlug: "wall-arts",
+    subcategorySlug: "canvas-prints",
+    productName: "Custom Canvas Print",
+  });
+
+  await page.goto("/products/wall-arts/canvas-prints/custom-canvas-prints");
+  await page.getByRole("button", { name: /Position Your Photo/ }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("tab", { name: "Photo Collage", exact: false }).or(page.getByText("Photo Collage", { exact: true })).first().click();
+  await page.getByRole("button", { name: "Use Two Photos, Side by Side template" }).click();
+
+  if ((page.viewportSize()?.width ?? 0) < 1024) {
+    await page.getByRole("button", { name: "Details", exact: true }).click();
+  }
+  await page.getByRole("button", { name: "Layers" }).click();
+  await expect(page.getByText("Photo slot 1").first()).toBeVisible();
+  await expect(page.getByText("Photo slot 2").first()).toBeVisible();
+
+  // Select slot 1's own layer (the real select button, not just a visible label) so
+  // handleUploadFile's "fillingSlot" branch fires for THIS slot specifically.
+  await page.getByRole("button", { name: "Photo slot 1" }).click();
+  await page.locator('input[type="file"]').first().setInputFiles(SYNTHETIC_TEST_IMAGE);
+
+  // The real claim this journey is about: slot 1's placeholder is GONE, replaced by a genuine
+  // image layer -- not left as an empty box -- while slot 2 (never selected) is untouched.
+  await expect(page.getByText("Photo slot 1")).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByText("Photo slot 2").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Image" })).toBeVisible();
 });
