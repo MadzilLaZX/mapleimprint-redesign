@@ -84,18 +84,38 @@ test("JOURNEY 4 -- customize two tumblers: real quantity carries through to the 
   await expect(page).toHaveURL(/\/quote|\/contact/, { timeout: 15_000 });
 });
 
-test("JOURNEY 5 -- customize one canvas tote bag (real supplier bag product; every bags SKU in the catalogue has no price-chart data, so this is genuinely quote-only, not a Studio flow)", async ({ page }) => {
-  // Confirmed by direct catalogue inspection: all 92 hats-accessories/bags products have
-  // startingPrice/priceTiers === null, so ProductCustomizer.tsx's quoteOnly branch is the ONLY
-  // real path for any tote bag today -- there is no "Customize This Product ->"/Studio entry
-  // point to test here. This is a genuine, pre-existing catalogue-pricing gap (see
-  // docs/round4b-progress-checkpoint.md), not a test-selector mistake -- the test below
-  // exercises the real, honest flow rather than asserting a button that doesn't exist.
+test("JOURNEY 5 -- customize one canvas tote bag (Round 5 Phase 2 fix: a bag has no print-cost chart, but still gets a real Studio entry, exiting through a quote)", async ({ page }) => {
+  // Confirmed by direct catalogue inspection: all hats-accessories/bags products have
+  // startingPrice/priceTiers === null (STRUCTURALLY_UNCHARTABLE_SUBCATEGORIES in
+  // src/lib/studio/pricing.ts) -- but that must not mean no Studio design is possible, only that
+  // no automated price exists. ApparelCustomizer's quoteOnly branch now sends pricingSnapshot:null
+  // to /api/studio and offers a real "Design This Product" entry, same pattern as
+  // CanvasPrintConfigurator's established no-automated-price flow. This replaces the pre-Round-5
+  // version of this test, which asserted the Studio button's ABSENCE as the correct, honest
+  // behavior -- it no longer is.
+  await installStudioMocks(page, {
+    sideType: "front",
+    pricingSnapshot: null,
+    productSlug: "q-tees-34-6l-large-canvas-deluxe-tote",
+    categorySlug: "hats-accessories",
+    subcategorySlug: "bags",
+    productName: "34.6L Large Canvas Deluxe Tote",
+  });
   await page.goto("/products/hats-accessories/bags/q-tees-34-6l-large-canvas-deluxe-tote");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByRole("button", { name: "Customize This Product →" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Request a quote" }).click();
-  await expect(page).toHaveURL(/\/contact\?type=quote/, { timeout: 10_000 });
+  await page.getByRole("button", { name: "Increase One Size quantity" }).click();
+  await page.getByRole("button", { name: "Design This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").press("Enter");
+
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Approve & Request a Quote/i })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: /Approve & Request a Quote/i }).click();
+  await expect(page).toHaveURL(/\/quote|\/contact/, { timeout: 15_000 });
 });
 
 test("JOURNEY 6 -- engrave one passport holder: product page -> Studio -> Approve routes to a quote", async ({ page }) => {
@@ -130,13 +150,13 @@ test("JOURNEY 8 -- customize an irregular product using Blank Studio (a generic 
   await expect(page.getByText("Design Only", { exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
-test("JOURNEY 16 -- change quantity after customization: quantity is frozen once a design is approved (by design, for pricing integrity); the real supported way to change it is remove-and-redesign", async ({ page }) => {
-  // Investigated the real architecture before writing this: once a Studio design is approved,
-  // CartView.tsx shows a READ-ONLY "Qty N" chip ("Set in Studio — remove and redesign to change
-  // quantity") instead of the +/- stepper blank lines get, and no quantity control exists
-  // anywhere in StudioClient.tsx/ReviewPanel.tsx. This is a deliberate pricing-integrity decision
-  // (the production package is priced for exactly that quantity), not a bug -- so this test
-  // verifies the real, supported mechanism instead of asserting a control that was never built.
+test("JOURNEY 16 -- change quantity after customization: Revise reopens the SAME design in Studio at a new quantity, replacing the old cart line (Round 5 Phase 1/5 fix)", async ({ page }) => {
+  // Before Round 5: once a Studio design is approved, CartView.tsx showed a READ-ONLY "Qty N"
+  // chip with no way to change it other than removing the line and redesigning from scratch. Now
+  // a single-size CUSTOM line gets a real +/- control that calls POST /api/studio/[id]/revise
+  // (mocked here -- see studioMocks.ts's REVISED_PROJECT_ID section), which clones the SAME
+  // artwork into a new project at the new quantity; approving that new project replaces the old
+  // cart line instead of leaving a duplicate.
   await installStudioMocks(page, {
     sideType: "front",
     productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
@@ -145,43 +165,43 @@ test("JOURNEY 16 -- change quantity after customization: quantity is frozen once
     productName: "Men's Pro-Lock Performance T-Shirt",
   });
 
-  // installStudioMocks's project record carries a fixed synthetic quantity (24), independent of
-  // whatever the real product page's own stepper shows -- so this test can't prove a SPECIFIC
-  // number propagating end-to-end without rewriting shared mock infrastructure other passing
-  // specs depend on. What it proves instead is the real, load-bearing claim: the cart shows a
-  // frozen, non-editable chip (not the +/- stepper a blank line gets) with the exact disclosed
-  // explanation, and removing + redesigning is a real, repeatable, working mechanism.
-  async function customizeAndApprove() {
-    await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
-    await page.getByRole("button", { name: "Increase M quantity" }).click();
-    // Apparel's generic ProductCustomizer says "Customize This Product ->" -- distinct from
-    // drinkware's DrinkwareConfigurator, which says "Customize Your Product ->" (journeys 3/4).
-    await page.getByRole("button", { name: "Customize This Product →" }).click();
-    await page.waitForURL(/\/studio\//, { timeout: 15_000 });
-    await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
+  // Apparel's generic ProductCustomizer says "Customize This Product ->" -- distinct from
+  // drinkware's DrinkwareConfigurator, which says "Customize Your Product ->" (journeys 3/4).
+  await page.getByRole("button", { name: "Customize This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole("button", { name: "Text" }).click();
-    await page.getByRole("button", { name: /add heading/i }).click();
-    await page.getByLabel("Edit text").press("Enter");
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").press("Enter");
 
-    await page.getByRole("button", { name: "Review", exact: true }).click();
-    await page.getByRole("button", { name: "Approve & add to cart" }).click();
-    await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
-  }
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
 
-  await customizeAndApprove();
   await page.goto("/cart");
-  const frozenQtyChip = page.getByTitle("Set in Studio — remove and redesign to change quantity");
-  await expect(frozenQtyChip).toBeVisible();
-  await expect(frozenQtyChip.getByRole("button")).toHaveCount(0);
-  await page.getByRole("button", { name: /^Remove /i }).first().click();
-  await expect(frozenQtyChip).toHaveCount(0);
+  const main = page.getByRole("main");
+  await expect(main.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible();
+  await expect(page.getByTitle("Set in Studio — remove and redesign to change quantity")).toHaveCount(0);
 
-  // The real supported way to "change quantity after customization": remove, then redesign from
-  // scratch. Proves the mechanism actually works end-to-end a second time, not just once.
-  await customizeAndApprove();
+  const reviseButton = page.getByRole("button", { name: /Increase quantity of Men's Pro-Lock Performance T-Shirt/i });
+  await expect(reviseButton).toBeVisible();
+  await reviseButton.click();
+  await page.waitForURL(/\/studio\/e2e-test-project-revised/, { timeout: 15_000 });
+
+  // The existing artwork carried over (not a blank canvas) -- Review -> Approve succeeds without
+  // adding anything new, which only works if the carried-over design already has an object on it
+  // (StudioClient/freeze.ts both reject an empty design with no design elements at all).
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  // The OLD cart line is replaced, not duplicated alongside the new one.
   await page.goto("/cart");
-  await expect(frozenQtyChip).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
+  await expect(main.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible();
 });
 
 test("JOURNEY 17 -- cross a real volume-discount threshold: per-unit price actually drops at the next real tier", async ({ page }) => {

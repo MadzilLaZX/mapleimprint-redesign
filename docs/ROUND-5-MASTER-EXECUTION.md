@@ -52,7 +52,7 @@ just re-reading old acceptance docs). Status per item:
 | 3 | Bamboo cutting board engraving, beyond opening the editor | Not yet re-verified this round | |
 | 4 | Canvas resizing AFTER upload | Not yet re-verified this round | |
 | 5 | Canvas orientation AFTER placing artwork | Not yet re-verified this round | |
-| 6 | Cart quantity change without destroying design | Not yet re-verified this round | |
+| 6 | Cart quantity change without destroying design | **Fixed (commit `a48d90f`)** — see Phase 5 | single-size CUSTOM lines now have a real +/- Revise control |
 | 7 | Volume discounts, real numeric prices at thresholds | **Fixed real bug** — see Phase 3 | bundle (case/pack) tier cliff found and fixed |
 | 8 | Design-only quotes, persistent + staff-retrievable | Not yet re-verified this round | |
 | 9 | Multi-photo layouts, real uploaded images | Not yet re-verified this round | |
@@ -139,12 +139,56 @@ commercial decision, not something this fix should invent numbers for.
   re-audited this round for other distortions; only the monotonicity property was in scope here.
 - Setup fees, decoration charges, minimum orders, retail-to-wholesale conversions outside the
   bundle-pricing and apparel-chart systems — not yet separately audited.
+- **Known, deliberately-left residual gap:** the CART's own client-side running total/display
+  (`cartItemPrice.ts`'s `unitPriceFor()`, driven by `item.priceTiers` snapshotted via
+  `bundleCartTiers()` in `bundles.ts` at add-to-cart time) still uses the OLD, unpatched
+  per-bucket-rate lookup, not `bundleTotalPrice()`. Not patched this round because (a) a provably
+  correct single-flat-rate-per-bucket display value does not exist for a gap this wide — the mug's
+  own numbers require a rate that is simultaneously ≥$2.19 and ≤$1.89, a contradiction — so any
+  quick patch here would just be a different wrong number, and (b) the REAL charge
+  (`priceCartItem.ts` → `bundleTotalPrice()`) never trusts this snapshot anyway; it always
+  re-derives from the live catalogue, so this is a display-only cosmetic risk (the cart page may
+  show a rounded estimate that doesn't exactly match the server-confirmed total at checkout), never
+  a money-safety one. Flagged for a future pass if the owner wants the cart's own display to match
+  the final total exactly at these large case/pallet quantities.
 
 ---
 
 ## Phase 4 — Canvas Studio completion — NOT YET STARTED
 
-## Phase 5 — Cart and design editing — NOT YET STARTED
+## Phase 5 — Cart and design editing — IN PROGRESS
+
+**Fixed (commit `a48d90f`):** journey 6 ("change quantity after customization"). Previously
+`CartView.tsx` showed a read-only "Qty N" chip for any `CUSTOM` line, with removal + full
+redesign as the only way to change quantity. Added a real mechanism:
+- New `src/lib/studio/revise.ts` / `POST /api/studio/[id]/revise`: clones an existing, frozen
+  (`status: "ordered"`) `DesignProject` (all sides/objects copied verbatim) into a **new** project
+  at a new `totalQuantity`/`sizeBreakdown`, recomputing a real `pricingSnapshot` via
+  `calculateCustomizePrice()` against the live catalogue (never trusting a stored price). Refuses
+  (409) if the design is already linked to a real submitted order (`MapleOrderLine.designProjectId`
+  match) — the load-bearing safety check that keeps this consistent with "never mutate a submitted
+  order." Refuses (422) a design that was never frozen, or a product whose pricing can't be
+  automatically recomputed; refuses (400) a quantity that doesn't match its size breakdown.
+- `CartView.tsx`: a single-size `CUSTOM` line with a real `designProjectId` now gets a +/- stepper
+  (styled like the blank-item stepper) that calls the new endpoint and navigates to
+  `/studio/[newId]?revisedFromCartItemId=[oldCartItemId]`. Multi-size CUSTOM lines still show the
+  old locked chip — multi-size revision is a known, explicitly deferred follow-up, not silently
+  dropped.
+- `StudioClient.tsx`: reads `revisedFromCartItemId` from the URL (plain `URLSearchParams` on
+  mount, not `useSearchParams()` — the Studio page has no `<Suspense>` boundary and doesn't need
+  one for a read-once value) and removes that old cart line only once the new design is
+  successfully added, so the original line/design is never lost if the revision is abandoned
+  partway through.
+- Full test coverage in `src/lib/studio/revise.test.ts` (happy path with a real recomputed price,
+  the 409/422/400/404 refusal cases, and a vanished-product case) — all passing. Two existing e2e
+  specs that had encoded the OLD locked-quantity behavior as "correct" (`JOURNEY 16` in
+  `e2e/restoredCustomerJourneys20.spec.ts`) were rewritten to exercise the new Revise flow instead
+  (mocks for the new endpoint added to `e2e/studioMocks.ts`).
+
+**Not yet done:** multi-size revision; reopening an approved design to edit the artwork itself
+(not just quantity) is not built; adjusting size/colour on an existing design is not built; the
+"reapprove revised artwork" and "distinct designs for identical products" parts of the Phase 5
+brief beyond the quantity case are still open.
 
 ## Phase 6 — Design-to-quote and artwork handoff — NOT YET STARTED
 
@@ -165,7 +209,22 @@ commercial decision, not something this fix should invent numbers for.
 ## Phase 14 — Final remote validation — NOT YET STARTED
 
 CI triggered manually against this branch (workflows are currently hardcoded to the old branch
-name only — `validation.yml` run `52205884857`, `e2e-playwright.yml` run `52205894661`) to confirm
-the Phase 2/3 fixes don't regress anything, while work on later phases continues.
+name only, worked around via `gh workflow run <file> --ref round5/functional-completion-and-pricing-integrity`)
+to confirm each commit doesn't regress anything, while work on later phases continues.
+
+- Run against `778d7cd`/`0c07d9a`: `validation.yml` run `52205884857` — **success**.
+  `e2e-playwright.yml` run `52205894661` — **failure**, one test:
+  `JOURNEY 5 -- customize one canvas tote bag ... genuinely quote-only, not a Studio flow`. Root
+  cause: this was a PRE-EXISTING e2e spec that encoded the OLD (buggy) behavior — "no Studio button
+  exists for this product" — as the correct, asserted outcome. The Phase 2 fix in `778d7cd` made
+  that assertion false (a real "Design This Product →" button now exists), so the test's own
+  premise, not the fix, was wrong. Rewrote the test (and `JOURNEY 16`, which had the same problem
+  for the Phase 5 revise-quantity fix landed afterward) to exercise the NEW, correct behavior
+  instead of asserting the old gap's absence-of-feature as a feature. Added matching mocks to
+  `e2e/studioMocks.ts` for the new `/api/studio/[id]/revise` flow. All 76 visible steps up to the
+  point of truncation in the one failing run were otherwise green.
+- Both runs above predate commit `a48d90f` (Phase 1/5 revise-quantity) and the e2e-spec-rewrite
+  commit that follows it — re-triggering both workflows against current `HEAD` is the immediate
+  next step.
 
 ## Phase 15 — Final handover — NOT YET STARTED

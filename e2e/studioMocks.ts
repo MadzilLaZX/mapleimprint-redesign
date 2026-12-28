@@ -11,6 +11,10 @@ import type { Page } from "@playwright/test";
  *  2026-11-18 -- see src/lib/studio/types.ts for the full DesignProjectRecord contract. */
 
 const PROJECT_ID = "e2e-test-project";
+// Round 5 Phase 1/5: the id POST /api/studio/[id]/revise "creates" when a test exercises
+// CartView's Revise control -- a distinct, fixed id (not a fresh UUID) so this mock stays
+// deterministic across test runs, same reasoning as PROJECT_ID itself above.
+const REVISED_PROJECT_ID = "e2e-test-project-revised";
 
 export interface MockProjectOptions {
   /** "mug-wrap" (drinkware -- requiresQuote, routes Approve straight to the Quote wizard), "front"
@@ -41,23 +45,28 @@ export interface MockProjectOptions {
   mockupImages?: Partial<Record<"front" | "back", string>>;
 }
 
-function emptyProjectRecord(opts: MockProjectOptions, objects: unknown[] = []) {
+function emptyProjectRecord(
+  opts: MockProjectOptions,
+  objects: unknown[] = [],
+  override: { id?: string; totalQuantity?: number; sizeBreakdown?: { size: string; qty: number }[] } = {},
+) {
   const dims =
     opts.sideType === "mug-wrap"
       ? { printAreaWidth: 8, printAreaHeight: 3.3 }
       : opts.sideType === "canvas-face"
         ? { printAreaWidth: 8, printAreaHeight: 8 }
         : { printAreaWidth: 12, printAreaHeight: 16 };
+  const totalQuantity = override.totalQuantity ?? 24;
   return {
-    id: PROJECT_ID,
+    id: override.id ?? PROJECT_ID,
     productSlug: opts.productSlug,
     categorySlug: opts.categorySlug,
     subcategorySlug: opts.subcategorySlug,
     productName: opts.productName,
     brandName: "Maple Imprint",
     colourName: opts.colourName ?? "Test Colour",
-    sizeBreakdown: [{ size: "One size", qty: 24 }],
-    totalQuantity: 24,
+    sizeBreakdown: override.sizeBreakdown ?? [{ size: "One size", qty: totalQuantity }],
+    totalQuantity,
     productTemplateVersion: "e2e-test",
     pricingSnapshot:
       opts.pricingSnapshot === null
@@ -67,8 +76,8 @@ function emptyProjectRecord(opts: MockProjectOptions, objects: unknown[] = []) {
             designFee: 0,
             chartFirstLocationCost: 4,
             chartAdditionalLocationCost: 2,
-            quantity: 24,
-            total: (12 + 4) * 24,
+            quantity: totalQuantity,
+            total: (12 + 4) * totalQuantity,
             printRuleVersion: "e2e-test",
           },
     mockupImages: opts.mockupImages ?? {},
@@ -87,6 +96,8 @@ function emptyProjectRecord(opts: MockProjectOptions, objects: unknown[] = []) {
  *  true. */
 export async function installStudioMocks(page: Page, opts: MockProjectOptions): Promise<string> {
   const savedObjectsBySide: Record<string, unknown[]> = {};
+  let revisedQuantity: number | undefined;
+  let revisedSizeBreakdown: { size: string; qty: number }[] | undefined;
 
   await page.route("**/api/studio", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -127,6 +138,51 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
 
   await page.route(`**/api/studio/${PROJECT_ID}/locations`, async (route) => {
     await route.fulfill({ json: { ok: true } });
+  });
+
+  // Round 5 Phase 1/5: CartView's "Revise" control (+/- on a single-size CUSTOM line) calls this
+  // with a new total quantity, then navigates to /studio/[newId] -- mocked the same way the rest
+  // of this file mocks the real Supabase-backed routes, carrying the artwork already saved under
+  // PROJECT_ID over to REVISED_PROJECT_ID so the "existing design, new quantity" claim is real,
+  // not just a fresh empty project reappearing.
+  await page.route(`**/api/studio/${PROJECT_ID}/revise`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const body = route.request().postDataJSON() as { totalQuantity: number; sizeBreakdown: { size: string; qty: number }[] };
+    savedObjectsBySide[`${opts.sideType}::revised`] = savedObjectsBySide[opts.sideType] ?? [];
+    revisedQuantity = body.totalQuantity;
+    revisedSizeBreakdown = body.sizeBreakdown;
+    await route.fulfill({ json: { id: REVISED_PROJECT_ID } });
+  });
+
+  await page.route(`**/api/studio/${REVISED_PROJECT_ID}`, async (route) => {
+    const method = route.request().method();
+    if (method === "GET") {
+      const record = emptyProjectRecord(opts, savedObjectsBySide[`${opts.sideType}::revised`] ?? [], {
+        id: REVISED_PROJECT_ID,
+        totalQuantity: revisedQuantity ?? 24,
+        sizeBreakdown: revisedSizeBreakdown,
+      });
+      await route.fulfill({ json: record });
+      return;
+    }
+    if (method === "PATCH") {
+      const body = route.request().postDataJSON() as { sides?: { sideType: string; objects: Record<string, unknown>[] }[] };
+      for (const side of body.sides ?? []) {
+        savedObjectsBySide[`${side.sideType}::revised`] = side.objects.map((o) => ({ ...o, id: crypto.randomUUID() }));
+      }
+      await route.fulfill({ json: { ok: true } });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.route(`**/api/studio/${REVISED_PROJECT_ID}/freeze`, async (route) => {
+    const record = emptyProjectRecord(opts, savedObjectsBySide[`${opts.sideType}::revised`] ?? [], {
+      id: REVISED_PROJECT_ID,
+      totalQuantity: revisedQuantity ?? 24,
+      sizeBreakdown: revisedSizeBreakdown,
+    });
+    await route.fulfill({ json: { frozenRevision: 1, designSnapshot: record } });
   });
 
   // Returns a real, tiny, local static asset as the "uploaded" image URL -- genuinely loadable by
