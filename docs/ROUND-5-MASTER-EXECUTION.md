@@ -551,7 +551,14 @@ to confirm each commit doesn't regress anything, while work on later phases cont
   rapid double-click not inflating quantity) all hold for real, not just in theory.
 - Several more commits followed on top (`97f3af9` refund-visibility fix, `508cb00` Mode B badge
   overlap fix, `f55f649` JOURNEY 7 extension, plus doc-only commits) — re-triggered one final
-  combined run against `98eb9c3`: `validation.yml` run `52399536861` and `e2e-playwright.yml` run
-  `52399543125`, both queued; not yet observed.
+  combined run against `98eb9c3`: `validation.yml` run `52399536861` came back **failure**, but on
+  a DIFFERENT file than before and none of this batch's own changes: a V8 native fatal error
+  (`Check failed: jit_page.has_value()`) killed `refundTracking.pglite.test.ts` after ~28s — same
+  category as the earlier `corrupted size vs. prev_size` failure (native allocator/JIT-level
+  crash, not a logic assertion), consistent with the already-documented pglite-resource-contention
+  pattern. Ran that file alone locally (lightweight, single-file, not the full suite): **12/12
+  pass cleanly** in ~14s, confirming it's not a real logic regression. Re-triggered
+  (`52400039304`) to confirm clean on retry, same methodology as the earlier instance.
+  `e2e-playwright.yml` run `52399543125`: not yet observed.
 
 ## Phase 15 — Final handover — NOT YET STARTED
