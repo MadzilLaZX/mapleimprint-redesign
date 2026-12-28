@@ -406,9 +406,58 @@ No new gap found. Not yet reviewed: the rest of this phase's scope beyond dispat
 auditing (any actual fulfillment-status-transition SIMULATION beyond what Phase 7's admin
 order-detail read-through already covered).
 
-## Phase 9 — Supplier and inventory readiness — NOT YET STARTED
+## Phase 9 — Supplier and inventory readiness — REVIEWED, no new gap found
 
-## Phase 10 — Shipping and pickup — NOT YET STARTED
+**Supplier cost/access separation — confirmed solid.** Grepped every file that imports or
+references the `*InternalOnly.ts` files (`jotoImportedInternalOnly.ts`,
+`jotoDrinkwareInternalOnly.ts`, `jotoGiftsInternalOnly.ts`, `jotoBlanksInternalOnly.ts`,
+`engravingInternalOnly.ts` — each the supplier's exact dealer cost/SKU data). Every reference
+outside the InternalOnly files themselves is a *comment*, documenting the separation, not an
+actual import — confirmed by reading `products.ts`'s `SupplierBundlePricing`/`bundlePricing`
+doc-comments and `catalogue.ts`'s draft-catalogue spread sites. The customer-facing catalogue
+build (`jotoImportedCatalog.ts` etc.) has supplier costs baked in at generation time by
+`scripts/joto-import/build.mjs`, never imported at runtime — so cost data cannot leak into the
+client bundle or any customer-facing response.
+
+**Inventory validity checking — confirmed wired into the real checkout path, not just available
+as an unused utility.** `CatalogueVariantInventoryProvider` (`inventoryProvider.ts`) is invoked
+via `checkInventoryOrReject` at all three real call sites inside `priceCartItem.ts` (both real
+checkout routes use this function) — a colour/size combination that doesn't exist, or whose
+size-breakdown sum is inconsistent, is rejected before checkout can proceed. Missing inventory
+information is treated as "not confirmed available," never as implicitly available (fail-closed).
+
+**No new gap found.** The already-disclosed limitations (no real-time stock count against the
+supplier's actual live inventory, no freshness guarantee, no reservation/hold capability) remain
+accurate and are already stated in `inventoryProvider.ts`'s own header — this is a known,
+disclosed scope boundary for a supplier-fulfilled catalogue with no live supplier API
+integration, not a silently-missing feature.
+
+## Phase 10 — Shipping and pickup — REVIEWED, no new gap found
+
+**Shipping subsystem is substantially mature from prior rounds** — a real Chit Chats
+quote/rate-cache/reconciler/order-association pipeline (`chitChatsQuoteCoordinator.ts`,
+`chitChatsRateCache.ts`, `chitChatsShipmentReconciler.ts`, `chitChatsOrderQuoteAssociation.ts`),
+each with its own test file, plus a Canada Post provider and a local-delivery estimator.
+
+**Real postage purchasing remains correctly double-gated.** `isChitChatsPostagePurchaseEnabled()`
+(`chitChatsPostagePurchaseGate.ts`) requires BOTH an explicit `CHIT_CHATS_POSTAGE_PURCHASE_ENABLED`
+env flag AND `canDispatchRealFulfillmentSideEffect()` (the same deployment-pairing guard audited
+in Phase 8) — the flag alone, even if set on Preview (which has real working Chit Chats
+credentials), can never trigger a real, money-spending postage purchase. This is exactly the
+Round 3B-flagged risk shape, already closed.
+
+**Pickup location is real, not invented** — `pickupLocation.ts`'s `PICKUP_LOCATION` reuses the
+same `BUSINESS` constant already shown site-wide (footer/contact page), not a separately-guessed
+address. Two caveats are already correctly flagged in that file's own header as **owner decisions,
+not code gaps**: (1) whether the business's general hours are also valid pickup-collection hours,
+and (2) a reported mismatch between `BUSINESS`'s address and the Chit Chats account's own
+configured ship-from address (owner-reported 2026-11-15, still unresolved) — both already
+documented in `docs/chit-chats-production-readiness.md`'s "Business information or credentials
+required" section. Not silently reconciled in either direction, since only the owner can say
+which address is actually correct for which purpose.
+
+**No new gap found this round.** The subsystem's open items are owner-decisions already on
+record, not implementation work this round can close.
 
 ## Phase 11 — Payment and database readiness — IN PROGRESS
 
@@ -472,7 +521,38 @@ check against `visualResponsiveSweep.spec.ts`'s `studio-editor-mug` screenshots 
 
 Rest of this phase's scope not yet reviewed.
 
-## Phase 13 — Performance, SEO and accessibility — NOT YET STARTED
+## Phase 13 — Performance, SEO and accessibility — REVIEWED, no new gap found
+
+**SEO infrastructure confirmed solid, no changes needed.** `robots.ts`'s `resolveRobotsRules()` is
+a plain, testable, env-gated function (same pattern as `resolveTaxProvider`/`resolveShippingProvider`)
+that disallows all crawling outside real Production — a Preview/branch deploy can never get
+indexed as duplicate content. `sitemap.ts` derives every product/category/subcategory URL
+straight from `PRODUCTS`, excluding `status: "draft"` rows the exact same way
+`products/[category]/[subcategory]/[product]/page.tsx`'s own `generateStaticParams` does — the
+sitemap can never advertise a URL that 404s. `productJsonLd.ts` reuses `catalogueDisplayPrice()`/
+`resolveProductPriceStatus()` (the CLAUDE.md pricing rule's own required functions), so structured
+data can never drift from what's actually shown; no `offers` block at all for a quote-required or
+price-pending product, and no fabricated sku/mpn.
+
+**Accessibility test coverage confirmed present and broad.** `e2e/accessibilityAxeAudit.spec.ts`,
+`e2e/keyboardNavigation.spec.ts`, and `e2e/reflowAndNewContrast.spec.ts` already exist and cover
+axe violations, keyboard-only navigation, and reflow/contrast — including the Studio editor in a
+real steady-state (Designs panel and onboarding hint both dismissed), `/account`, `/account/orders`,
+`/contact`, `/cart`, and `/checkout` individually.
+
+**Performance trade-offs already made and documented, not silently left broken.**
+`next.config.ts`'s `images.unoptimized: true` is a deliberate, dated (2026-11-06), evidence-based
+fix for a confirmed Vercel Hobby-plan image-optimization quota exhaustion (verified via a real
+402 `OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED` response) — the trade-off (no per-viewport
+resize/WebP conversion, more bandwidth, some LCP cost) is explicitly logged, with the real fix
+(a plan upgrade) correctly left as an owner-only decision this round cannot and should not make
+(no purchasing external services). `experimental.cpus: 2` is a documented, measured fix for a
+real local OOM during static generation on this machine's 16GB ceiling, not a guess.
+
+**No new gap found.** Nothing in this phase's scope needed a code change this round; the open
+items (Vercel plan tier, SanMar/S&S image-redistribution rights) are owner/business decisions
+already tracked elsewhere (`catalogue-engine/README.md`, `catalogue-engine/OUTREACH_DRAFTS.md`),
+not implementation gaps.
 
 ## Phase 14 — Final remote validation — DONE
 
