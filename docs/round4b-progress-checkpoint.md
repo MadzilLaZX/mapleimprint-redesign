@@ -85,11 +85,13 @@ owner before any tote bag can be customized through Studio.
 
 ## Remaining
 
-- **Phase 11 — validation suite**: lint/typecheck/build/unit tests all done and green (CI run
-  52193977231). Desktop+Mobile Chrome Playwright confirmation on the TopBar-fix-inclusive commit:
-  CI run 52193977035 was in progress (not stalled, well under its 45-min timeout) as of this
-  checkpoint — check its result next. Preview deploy + browser confirmation on the final commit:
-  not yet done, blocked only on that run finishing.
+- **Phase 11 — DONE.** Validation suite (lint/typecheck/build/unit tests): green, CI run
+  52193977231. Desktop+Mobile Chrome Playwright on the TopBar-fix-inclusive commit: green, CI run
+  52193977035. New Preview deployed and verified READY on the exact final commit `4a16792`
+  (`dpl_HiHayyAiREUEKmoLjsC3FcNccDkn`): https://mapleimprint-redesign-t8ojng7ja-zaberali855-2993s-projects.vercel.app —
+  direct HTTP checks against the real rendered HTML confirm zero wholesale terms on homepage/mug
+  page, the engraving design-to-quote entry point works, canvas-print honest quote-only wording
+  displays, zero runtime errors in the past hour. **Round 4B is fully complete.**
 - **Final consolidated report — done.** `docs/round4b-consolidated-report.md`. Note: the literal
   "22 items" enumeration has no surviving record anywhere in this repo (checked); the report is
   organized by the real Phase 0–11 structure instead, same honest-disclosure precedent Round 4

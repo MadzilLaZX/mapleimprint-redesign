@@ -151,18 +151,30 @@ left for a follow-up rather than guessed at blind across several CI round-trips.
 
 ## Phase 11 — validation and new Preview
 
-**Validation suite: done and green.** New `.github/workflows/validation.yml` runs lint (0 errors),
-a real production build (statically generates 1,900+ product pages — confirmed in the build log,
-not a skipped/cached no-op), and the full unit suite (894/894 passing)
+**Done.** New `.github/workflows/validation.yml` runs lint (0 errors), a real production build
+(statically generates 1,900+ product pages — confirmed in the build log, not a skipped/cached
+no-op), and the full unit suite (894/894 passing)
 ([CI run 52193977231](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52193977231)).
-**Desktop + Mobile Chrome Playwright confirmation, specifically on the TopBar-fix-inclusive commit:**
-this is the one item this report is written slightly ahead of — the final e2e run
-([52193977035](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52193977035)) was
-still in progress (both Desktop Chrome and Mobile Chrome legs running) at the time this report was
-written; it had been running under 10 minutes against a 45-minute timeout, i.e. normal, not stalled.
-**Preview deploy + browser confirmation on the exact deployed commit:** not yet done — no new
-Vercel Preview has been created this round. Both remaining Phase 11 items will be closed out
-immediately once the in-progress CI run finishes, without needing a fresh round of work.
+**Desktop + Mobile Chrome Playwright confirmation, specifically on the TopBar-fix-inclusive commit:
+done and green.** [CI run 52193977035](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52193977035) —
+both `e2e (Desktop Chrome)` and `e2e (Mobile Chrome)` jobs completed with `success`, covering the
+restored-journeys suite and the full 208-combination visual sweep together, on the exact commit
+that includes the TopBar fix.
+**Preview deploy + browser confirmation on the exact deployed commit: done.** Vercel's Git
+integration auto-deployed this exact commit (`4a16792`) as a Preview — `dpl_HiHayyAiREUEKmoLjsC3FcNccDkn`,
+`READY`, `target: null` (Preview, never Production):
+https://mapleimprint-redesign-t8ojng7ja-zaberali855-2993s-projects.vercel.app
+(always-latest alias: `mapleimprint-redesign-git-fea-09792a-zaberali855-2993s-projects.vercel.app`).
+Direct HTTP checks against the real rendered HTML of this exact deployment:
+- Homepage: `200 OK`, zero "case of 36" or "Undecorated packs" anywhere.
+- Mug product page: `200 OK`, correct `$2.19` price, "Blank item, no printing.", zero "case of 36".
+- Engraving passport holder page: `200 OK`, "Start Your Engraving Design" button present, "Request
+  Custom Quote" present, placement-confirmation copy present.
+- Canvas print page: `200 OK`, honest "custom-quoted to your exact size, depth and frame" copy
+  present, zero "Price unavailable"/"no automated price"/"Image coming soon" anywhere.
+- `get_runtime_errors` (past hour): no runtime errors found.
+
+All of Phase 11 is now closed.
 
 ---
 
@@ -173,19 +185,14 @@ immediately once the in-progress CI run finishes, without needing a fresh round 
 - Production build: **succeeds**, generates the full 1,900+ page static route tree.
 - e2e (Phase 8, journeys): green, both browsers, CI run 52179886545.
 - e2e (Phase 10, visual sweep): green, both browsers, CI run 52191212996.
-- e2e (final, TopBar-fix-inclusive): in progress at time of writing, not stalled, result not yet
-  known — check `gh run view 52193977035` for the final status.
+- e2e (final, TopBar-fix-inclusive): **green**, both browsers, CI run 52193977035.
 
-## What's left to close Round 4B out completely
+## Round 4B is complete
 
-1. Confirm the in-progress e2e run (52193977035) finishes green on both browsers.
-2. Create and verify a new Vercel Preview on the exact final commit.
-3. Browser-confirm on that Preview: no wholesale terms on the homepage, canvas photography/
-   visualization displays, the engraving design-to-quote entry point works — the same spot-checks
-   already done mid-round against intermediate commits, repeated once against the final one.
-
-None of this requires new engineering — every underlying fix is already committed, tested, and
-CI-green individually; this is confirmation, not open work.
+All three remaining items from the first draft of this report are now done: the final e2e run is
+green on both browsers, a new Preview is deployed and verified READY on the exact final commit,
+and the same spot-checks run earlier in the round against intermediate commits have been repeated
+successfully against the final one. Nothing in Round 4B's own scope remains open.
 
 ## Where the rest of the picture lives
 
