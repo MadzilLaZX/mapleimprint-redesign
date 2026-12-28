@@ -413,7 +413,23 @@ point; re-confirming checkout-recovery-round3's server-authoritative-pricing/ide
 integration claims fresh this round; guest checkout, shipping fallback, confirmation page,
 private-artwork-delivery re-verification.
 
-## Phase 12 — Responsive design and visual polish — NOT YET STARTED
+## Phase 12 — Responsive design and visual polish — IN PROGRESS
+
+**The Round 4B-disclosed, not-fixed defect is now fixed (commit `508cb00`).** The dismissible
+Studio onboarding hint ("Pick a template to start...", `StudioClient.tsx`) and CanvasStage's own
+Mode A/B/C badge are both independently `position: absolute` near the top of the canvas (the hint
+in its own full-width container, the badge centered inside CanvasStage's). The existing price-pill
+collision fix (`top-14 lg:top-3` when `priceBreakdown || requiresQuote`) already cleared the
+badge too (56px > its ~29px bottom edge), but the remaining branch stayed at `top-3` — nearly the
+same position as the badge's own `top-2` — so a Mode B product (the one that surfaced this,
+"Illustrative Template" being its longest label) with no price pill/not quote-required still
+collided at narrow widths. Changed that branch to `top-10` (40px), clearing the same bottom edge.
+No dedicated e2e test exercises this exact combination (the existing
+`accessibilityAxeAudit.spec.ts` Studio test deliberately dismisses the hint before auditing, so
+it never probed this overlap either way) — verified via `tsc`/`eslint` only; worth a visual spot
+check against `visualResponsiveSweep.spec.ts`'s `studio-editor-mug` screenshots once CI runs.
+
+Rest of this phase's scope not yet reviewed.
 
 ## Phase 13 — Performance, SEO and accessibility — NOT YET STARTED
 
