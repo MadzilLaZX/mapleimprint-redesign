@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUUpLeft, ArrowUUpRight, Eye, Lock, PencilSimple, SpinnerGap, WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowLeft, ArrowsOutSimple, ArrowUUpLeft, ArrowUUpRight, Eye, Lock, PencilSimple, SpinnerGap, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 
 /** Section 3. PREVIEW and REVIEW are deliberately two different buttons/destinations — Preview
  *  answers "what will this look like," Review is the order-approval step. Never combine them.
@@ -22,6 +22,7 @@ export function TopBar({
   onPreview,
   onReview,
   onEditOptions,
+  onEditSize,
 }: {
   onBack: () => void;
   backPending: boolean;
@@ -31,6 +32,10 @@ export function TopBar({
    *  real, purely cosmetic depth/frame options to change post-session-start) -- renders a small
    *  edit affordance next to colourName instead of leaving it as plain, unchangeable text. */
   onEditOptions?: () => void;
+  /** Round 5 Phase 4 (journeys 4/5): only passed for an unlocked canvas project -- opens
+   *  CanvasResizeEditor, which (unlike onEditOptions above) genuinely changes the print area's
+   *  physical dimensions and refits existing artwork to match. */
+  onEditSize?: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -78,6 +83,16 @@ export function TopBar({
                 className="shrink-0 rounded-full p-1 text-ink-900/50 transition-colors hover:bg-canvas hover:text-ink-900"
               >
                 <PencilSimple className="size-3" weight="bold" />
+              </button>
+            )}
+            {onEditSize && (
+              <button
+                type="button"
+                aria-label="Change canvas size"
+                onClick={onEditSize}
+                className="shrink-0 rounded-full p-1 text-ink-900/50 transition-colors hover:bg-canvas hover:text-ink-900"
+              >
+                <ArrowsOutSimple className="size-3" weight="bold" />
               </button>
             )}
           </div>

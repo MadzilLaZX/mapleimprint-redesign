@@ -50,8 +50,8 @@ just re-reading old acceptance docs). Status per item:
 | 1 | Two customized tumblers, qty survives Studio→review→quote | Not yet re-verified this round | |
 | 2 | Passport holder engraving, full workflow | Not yet re-verified this round | |
 | 3 | Bamboo cutting board engraving, beyond opening the editor | Not yet re-verified this round | |
-| 4 | Canvas resizing AFTER upload | Not yet re-verified this round | |
-| 5 | Canvas orientation AFTER placing artwork | Not yet re-verified this round | |
+| 4 | Canvas resizing AFTER upload | **Fixed real gap** — see Phase 4 | CanvasPrintConfigurator always created a brand-new project; there was no way to resize without losing the placed photo |
+| 5 | Canvas orientation AFTER placing artwork | **Fixed real gap** — see Phase 4 | same fix as #4 (CanvasResizeEditor), also found and fixed a real freeze-before-last-autosave race |
 | 6 | Cart quantity change without destroying design | **Fixed (commit `a48d90f`)** — see Phase 5 | single-size CUSTOM lines now have a real +/- Revise control |
 | 7 | Volume discounts, real numeric prices at thresholds | **Fixed real bug** — see Phase 3 | bundle (case/pack) tier cliff found and fixed |
 | 8 | Design-only quotes, persistent + staff-retrievable | Not yet re-verified this round | |
@@ -172,7 +172,47 @@ commercial decision, not something this fix should invent numbers for.
 
 ---
 
-## Phase 4 — Canvas Studio completion — NOT YET STARTED
+## Phase 4 — Canvas Studio completion — IN PROGRESS
+
+**Fixed (journeys 4/5 — "canvas resizing/orientation AFTER artwork is already placed"):**
+Confirmed via direct code reading, not assumption: `CanvasPrintConfigurator.tsx`'s "Position Your
+Photo →" button always `POST /api/studio`s a BRAND NEW `DesignProject`, with no way to resume one
+— and `CanvasOptionsEditor.tsx` (the existing in-Studio depth/frame editor) deliberately excludes
+size changes ("go back to the product page for a different size"). Put together: a customer who
+placed a photo, then wanted a different size, had no path that preserved that photo at all.
+
+Added a real in-Studio alternative, `CanvasResizeEditor.tsx` (triggered from a new "Change canvas
+size" icon in TopBar, next to the existing depth/frame edit icon): picks a new size/orientation
+from the product's real, disclosed size list (`canvasPrintSizesFor()`, extracted alongside the
+already-shared `parseSizeIn()` into `wallArtsCatalog.ts` so the product page and Studio can never
+drift apart), then non-destructively refits every existing object on the canvas-face side to the
+new box via a new pure function, `refitNormalizedBoundsForBoxResize()` (`printAreas.ts`) —
+preserves each object's real physical size and aspect ratio exactly whenever it still fits, only
+ever shrinks (uniformly, never distorting) when the new box is too small, and re-centers. Unit
+tested directly (4 passing tests: orientation-swap preserves exact physical size, re-centers,
+shrinks without distorting aspect ratio, never grows just because the new box is bigger).
+
+Extended `PATCH /api/studio/[id]`'s existing full-replace-per-side autosave to also accept an
+optional `printAreaWidth`/`printAreaHeight` per side, persisted to the real `DesignSide` row —
+previously this route could only ever replace a side's objects, never its physical dimensions.
+
+**Real latent bug found and fixed in the course of writing this round's e2e test (not something
+this change introduced):** `handleApproveAndAddToCart()` called `POST /api/studio/[id]/freeze`
+directly, with no flush of the 900ms-debounced autosave first — and `freezeDesignProject()` reads
+straight from the database, never from the client's live state. A customer who edits their design
+and clicks Approve within that 900ms window could have their LAST edit silently frozen out of the
+snapshot that becomes their actual cart line or quote. Caught because the new e2e test (which adds
+a heading then immediately clicks Review → Approve, with no artificial delay) deterministically
+hit this race every time. Fixed by awaiting the existing `flushPendingSave()` helper (already used
+by "Back to Product") before calling freeze — a one-line, already-reviewed building block, not a
+new mechanism. This is a real correctness fix relevant to Phase 5/6's "preserve the approved
+design" requirements, not limited to canvas prints.
+
+**Not yet done:** non-destructive cropping, zoom/repositioning beyond what Inspector's existing
+Fit/Fill controls already offer, independent per-photo adjustment in a multi-photo collage, a
+realistic angled preview / room visualization, bleed/safe-area guidance, mobile touch editing
+beyond what's already generically supported, WebGL failure recovery for the 3D viewport. These
+remain open Phase 4 items.
 
 ## Phase 5 — Cart and design editing — IN PROGRESS
 

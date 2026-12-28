@@ -292,6 +292,32 @@ export function printAreaPixelBox(
   return { width: g.widthFrac * CANVAS_NATURAL_WIDTH, height: g.heightFrac * CANVAS_NATURAL_HEIGHT };
 }
 
+/** Round 5 Phase 4 (canvas resizing AFTER artwork is already placed): recomputes an existing
+ *  object's normalized bounds when its side's PHYSICAL print-area box itself changes size (e.g. a
+ *  customer picks a different canvas size/orientation after already positioning a photo) — never
+ *  stretches. Converts the object's current normalized bounds to a real pixel size in the OLD box,
+ *  keeps that exact physical size in the NEW box (shrinking, preserving aspect ratio, only if the
+ *  new box is smaller along the constraining axis), then re-centers. Deliberately generic over
+ *  object type (image/text/shape all have the same normalized-bounds shape) rather than only
+ *  handling images, since a text block or shape could just as easily overflow a smaller box. */
+export function refitNormalizedBoundsForBoxResize(
+  bounds: { normalizedWidth: number; normalizedHeight: number; normalizedX: number; normalizedY: number },
+  oldBox: { width: number; height: number },
+  newBox: { width: number; height: number },
+): { normalizedWidth: number; normalizedHeight: number; normalizedX: number; normalizedY: number } {
+  const pxW = bounds.normalizedWidth * oldBox.width;
+  const pxH = bounds.normalizedHeight * oldBox.height;
+  const scale = Math.min(1, newBox.width / pxW, newBox.height / pxH);
+  const normalizedWidth = (pxW * scale) / newBox.width;
+  const normalizedHeight = (pxH * scale) / newBox.height;
+  return {
+    normalizedWidth,
+    normalizedHeight,
+    normalizedX: (1 - normalizedWidth) / 2,
+    normalizedY: (1 - normalizedHeight) / 2,
+  };
+}
+
 // DesignSideTypes whose real size varies per order (chosen by the customer before Studio opens)
 // rather than being a fixed PRINT_AREAS/PLACEMENT_GEOMETRY constant. Both share the same generic
 // "fit centered at the real aspect ratio" geometry (bannerPlacementGeometry, despite its name —

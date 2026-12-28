@@ -9,14 +9,7 @@ import { QUOTE_PREFILL_KEY, QUOTE_CART_LINES_KEY, type QuoteCartHandoff } from "
 import type { CatalogueProduct } from "@/lib/products";
 import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
 import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
-
-/** "8"x8"" / "16"x20"" -> {widthIn, heightIn} -- parses the real VistaPrint-researched size
- *  strings in wallArtsCatalog.ts's quoteOnlyInfo.sizes, never a separately hand-entered number. */
-function parseSizeIn(size: string): { widthIn: number; heightIn: number } {
-  const match = size.match(/(\d+(?:\.\d+)?)"?\s*x\s*(\d+(?:\.\d+)?)"?/i);
-  if (!match) return { widthIn: 16, heightIn: 20 };
-  return { widthIn: Number(match[1]), heightIn: Number(match[2]) };
-}
+import { parseSizeIn } from "@/lib/houseProducts/wallArtsCatalog";
 
 /** No automated price exists for any canvas-print configuration -- unlike DrinkwareConfigurator
  *  (which calls a real quoteDrinkware()), this never computes or shows a dollar figure anywhere.

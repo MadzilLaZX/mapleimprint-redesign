@@ -33,9 +33,10 @@ import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
 import { canvasPrintConfigFor } from "@/lib/studio/canvasPrintCustomization";
 import { parseCanvasFrameAndDepth, splitCanvasColourName, buildCanvasColourName } from "@/lib/studio/canvasFrameDepth";
-import { canvasPrintOptionsFor } from "@/lib/houseProducts/wallArtsCatalog";
+import { canvasPrintOptionsFor, canvasPrintSizesFor, parseSizeIn } from "@/lib/houseProducts/wallArtsCatalog";
 import { engravingAnswersSessionKey, type EngravingAnswer } from "@/lib/studio/engravingPersonalization";
-import { backgroundUrlFor, printAreaPixelBox, printAreaOverrideFor, printAreasOverlap, PRINT_AREAS } from "@/lib/studio/printAreas";
+import { backgroundUrlFor, printAreaPixelBox, printAreaOverrideFor, printAreasOverlap, refitNormalizedBoundsForBoxResize, PRINT_AREAS } from "@/lib/studio/printAreas";
+import { CanvasResizeEditor } from "@/components/studio/CanvasResizeEditor";
 import { studioModeFor, STUDIO_MODE_EXPLANATION } from "@/lib/studio/studioModes";
 import { viewGroupFor } from "@/lib/studio/garmentViews";
 import { resolveTemplateAssets, scaleTemplateObjects, type DesignTemplate } from "@/lib/studio/templates";
@@ -249,6 +250,9 @@ export function StudioClient({ projectId }: { projectId: string }) {
   const [showCanvasOptionsEditor, setShowCanvasOptionsEditor] = useState(false);
   const [savingCanvasOptions, setSavingCanvasOptions] = useState(false);
   const [canvasOptionsError, setCanvasOptionsError] = useState<string | null>(null);
+  const [showCanvasResizeEditor, setShowCanvasResizeEditor] = useState(false);
+  const [savingCanvasResize, setSavingCanvasResize] = useState(false);
+  const [canvasResizeError, setCanvasResizeError] = useState<string | null>(null);
   // Per-location, not a single shared value — Section 22 wants Inner Neck to auto-fit rather than
   // inherit whatever zoom level Front happened to be at, and Front to come back the way the
   // customer left it rather than staying zoomed in on a collar schematic's scale. Keying by
@@ -695,6 +699,79 @@ export function StudioClient({ projectId }: { projectId: string }) {
       setSavingCanvasOptions(false);
     }
   }
+
+  // Round 5 Phase 4 (journeys 4/5): size itself, unlike depth/frame above, genuinely changes the
+  // print area's real dimensions -- CanvasResizeEditor's own comment explains why this gets its
+  // own dedicated flow (refitting every existing object) rather than reusing CanvasOptionsEditor.
+  const canvasSide = project?.sides.find((s) => s.sideType === "canvas-face") ?? null;
+  const canvasSizes = project && family === "canvas" ? canvasPrintSizesFor(project.productSlug) : null;
+  const currentCanvasSizeLabel =
+    canvasSide && canvasSizes
+      ? (canvasSizes.find((s) => {
+          const parsed = parseSizeIn(s);
+          return (
+            Math.min(parsed.widthIn, parsed.heightIn) === Math.min(canvasSide.printAreaWidth, canvasSide.printAreaHeight) &&
+            Math.max(parsed.widthIn, parsed.heightIn) === Math.max(canvasSide.printAreaWidth, canvasSide.printAreaHeight)
+          );
+        }) ?? canvasSizes[0])
+      : null;
+  const currentCanvasOrientation: "portrait" | "landscape" =
+    canvasSide && canvasSide.printAreaWidth > canvasSide.printAreaHeight ? "landscape" : "portrait";
+
+  async function handleSaveCanvasResize(next: { sizeLabel: string; orientation: "portrait" | "landscape" }) {
+    if (!project || !canvasSide) return;
+    setSavingCanvasResize(true);
+    setCanvasResizeError(null);
+    try {
+      const parsed = parseSizeIn(next.sizeLabel);
+      const square = parsed.widthIn === parsed.heightIn;
+      const [widthIn, heightIn] =
+        square || next.orientation === "portrait"
+          ? [Math.min(parsed.widthIn, parsed.heightIn), Math.max(parsed.widthIn, parsed.heightIn)]
+          : [Math.max(parsed.widthIn, parsed.heightIn), Math.min(parsed.widthIn, parsed.heightIn)];
+
+      const oldBox = printAreaPixelBox("canvas-face", { widthIn: canvasSide.printAreaWidth, heightIn: canvasSide.printAreaHeight });
+      const newBox = printAreaPixelBox("canvas-face", { widthIn, heightIn });
+      // Never stretches -- see refitNormalizedBoundsForBoxResize's own comment (printAreas.ts):
+      // preserves each object's real physical size/aspect ratio exactly, only ever shrinking
+      // (uniformly) when the new box is too small, and re-centers.
+      const refittedObjects = (sides["canvas-face"] ?? []).map((o) => ({
+        ...o,
+        ...refitNormalizedBoundsForBoxResize(o, oldBox, newBox),
+      }));
+
+      const res = await fetch(`/api/studio/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sides: [
+            {
+              sideType: "canvas-face",
+              objects: refittedObjects.map((o) => {
+                const { id: _id, ...rest } = qrObjectToWire(o);
+                return rest;
+              }),
+              printAreaWidth: widthIn,
+              printAreaHeight: heightIn,
+            },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't save your changes.");
+      setProject((p) =>
+        p
+          ? { ...p, sides: p.sides.map((s) => (s.sideType === "canvas-face" ? { ...s, printAreaWidth: widthIn, printAreaHeight: heightIn } : s)) }
+          : p,
+      );
+      setSides((s) => ({ ...s, "canvas-face": refittedObjects }));
+      setShowCanvasResizeEditor(false);
+    } catch (err) {
+      setCanvasResizeError(err instanceof Error ? err.message : "Couldn't save your changes.");
+    } finally {
+      setSavingCanvasResize(false);
+    }
+  }
+
   // Banner's real dimensions vary per order (no fixed PRINT_AREAS entry to trust) — reuse the same
   // override lookup the 2D canvas already threads through for it, same reasoning as printAreaPixelBox.
   // "accessory" family (gifts-promo/packaging) reuses the generic "front"/"back" DesignSideType IDs
@@ -1621,6 +1698,12 @@ export function StudioClient({ projectId }: { projectId: string }) {
     if (approveState === "adding" || approveState === "success") return;
     setApproveState("adding");
     try {
+      // Round 5: freezeDesignProject() reads straight from the database, never from this
+      // client's live `sides` state -- without this, a customer who edits and immediately clicks
+      // Approve (well within the 900ms autosave debounce) could have their LAST edit silently
+      // frozen out of the snapshot that becomes their cart line / quote, since the autosave PATCH
+      // carrying it hadn't landed yet. flushPendingSave() is a no-op when nothing is pending.
+      await flushPendingSave();
       const res = await fetch(`/api/studio/${projectId}/freeze`, { method: "POST" });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? "Couldn't save your approval.");
@@ -1796,6 +1879,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
             onPreview={() => setMode("preview")}
             onReview={handleReviewClick}
             onEditOptions={canvasOptions ? () => setShowCanvasOptionsEditor(true) : undefined}
+            onEditSize={canvasSizes && project.status !== "ordered" ? () => setShowCanvasResizeEditor(true) : undefined}
           />
         </div>
 
@@ -1811,6 +1895,22 @@ export function StudioClient({ projectId }: { projectId: string }) {
             onClose={() => {
               setShowCanvasOptionsEditor(false);
               setCanvasOptionsError(null);
+            }}
+          />
+        )}
+
+        {showCanvasResizeEditor && canvasSizes && currentCanvasSizeLabel && (
+          <CanvasResizeEditor
+            sizes={canvasSizes}
+            currentSizeLabel={currentCanvasSizeLabel}
+            currentOrientation={currentCanvasOrientation}
+            objectCount={(sides["canvas-face"] ?? []).length}
+            saving={savingCanvasResize}
+            error={canvasResizeError}
+            onSave={handleSaveCanvasResize}
+            onClose={() => {
+              setShowCanvasResizeEditor(false);
+              setCanvasResizeError(null);
             }}
           />
         )}

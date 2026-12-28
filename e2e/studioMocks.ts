@@ -48,14 +48,20 @@ export interface MockProjectOptions {
 function emptyProjectRecord(
   opts: MockProjectOptions,
   objects: unknown[] = [],
-  override: { id?: string; totalQuantity?: number; sizeBreakdown?: { size: string; qty: number }[] } = {},
+  override: {
+    id?: string;
+    totalQuantity?: number;
+    sizeBreakdown?: { size: string; qty: number }[];
+    dims?: { printAreaWidth: number; printAreaHeight: number };
+  } = {},
 ) {
   const dims =
-    opts.sideType === "mug-wrap"
+    override.dims ??
+    (opts.sideType === "mug-wrap"
       ? { printAreaWidth: 8, printAreaHeight: 3.3 }
       : opts.sideType === "canvas-face"
         ? { printAreaWidth: 8, printAreaHeight: 8 }
-        : { printAreaWidth: 12, printAreaHeight: 16 };
+        : { printAreaWidth: 12, printAreaHeight: 16 });
   const totalQuantity = override.totalQuantity ?? 24;
   return {
     id: override.id ?? PROJECT_ID,
@@ -98,6 +104,10 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
   const savedObjectsBySide: Record<string, unknown[]> = {};
   let revisedQuantity: number | undefined;
   let revisedSizeBreakdown: { size: string; qty: number }[] | undefined;
+  // Round 5 Phase 4: CanvasResizeEditor's save PATCHes a new printAreaWidth/Height alongside the
+  // refit objects -- tracked here the same way savedObjectsBySide tracks object edits, so a reload
+  // (GET) after a resize reflects the real new box, not the original fixed-dims one.
+  let resizedDims: { printAreaWidth: number; printAreaHeight: number } | undefined;
 
   await page.route("**/api/studio", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -107,13 +117,15 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
   await page.route(`**/api/studio/${PROJECT_ID}`, async (route) => {
     const method = route.request().method();
     if (method === "GET") {
-      const record = emptyProjectRecord(opts);
+      const record = emptyProjectRecord(opts, [], { dims: resizedDims });
       record.sides[0].objects = savedObjectsBySide[opts.sideType] ?? [];
       await route.fulfill({ json: record });
       return;
     }
     if (method === "PATCH") {
-      const body = route.request().postDataJSON() as { sides?: { sideType: string; objects: Record<string, unknown>[] }[] };
+      const body = route.request().postDataJSON() as {
+        sides?: { sideType: string; objects: Record<string, unknown>[]; printAreaWidth?: number; printAreaHeight?: number }[];
+      };
       for (const side of body.sides ?? []) {
         // The real PATCH payload deliberately omits `id` (StudioClient.tsx strips it before
         // sending -- new DesignObject rows get a fresh DB-generated id on insert). The real
@@ -123,6 +135,9 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
         // child in a list should have a unique key prop" warnings from CanvasStage and
         // LayersPanel -- a mock-fidelity bug, not an app bug).
         savedObjectsBySide[side.sideType] = side.objects.map((o) => ({ ...o, id: crypto.randomUUID() }));
+        if (side.printAreaWidth && side.printAreaHeight) {
+          resizedDims = { printAreaWidth: side.printAreaWidth, printAreaHeight: side.printAreaHeight };
+        }
       }
       await route.fulfill({ json: { ok: true } });
       return;
@@ -131,7 +146,7 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
   });
 
   await page.route(`**/api/studio/${PROJECT_ID}/freeze`, async (route) => {
-    const record = emptyProjectRecord(opts);
+    const record = emptyProjectRecord(opts, [], { dims: resizedDims });
     record.sides[0].objects = savedObjectsBySide[opts.sideType] ?? [];
     await route.fulfill({ json: { frozenRevision: 1, designSnapshot: record } });
   });

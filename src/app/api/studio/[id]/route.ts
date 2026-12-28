@@ -50,7 +50,19 @@ interface PatchBody {
   // are real DesignObject columns. Typing this as the full DesignObjectRecord let a `qrLogoUrl:
   // ...` reappear in the insert payload below with no compile error, which is exactly how this
   // broke (see the long comment at the insert call for the confirmed Production failure).
-  sides?: { sideType: DesignSideType; objects: Omit<WireDesignObject, "id">[] }[];
+  sides?: {
+    sideType: DesignSideType;
+    objects: Omit<WireDesignObject, "id">[];
+    /** Round 5 Phase 4: CanvasResizeEditor's own save path -- lets an existing canvas-face side's
+     *  real physical print area change size/orientation after a photo's already been placed. The
+     *  client has already refit every object's normalized bounds to the NEW dimensions
+     *  (refitNormalizedBoundsForBoxResize) before sending this, so this route only needs to persist
+     *  the new box itself alongside the already-refit objects -- never the reverse order, or a
+     *  reload between the two steps would render old objects against a box that no longer matches
+     *  what they were positioned for. */
+    printAreaWidth?: number;
+    printAreaHeight?: number;
+  }[];
   pricingSnapshot?: PricingSnapshot;
   status?: DesignProjectRecord["status"];
   /** Round 4B Phase 4, priority 8 (non-destructive configuration changes): lets
@@ -109,6 +121,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     for (const sideUpdate of body.sides) {
       const side = existingSides.find((s) => s.sideType === sideUpdate.sideType);
       if (!side) continue; // this project's template doesn't have this side — ignore rather than error
+
+      if (sideUpdate.printAreaWidth && sideUpdate.printAreaHeight) {
+        const { error: resizeError } = await supabase
+          .from("DesignSide")
+          .update({ printAreaWidth: sideUpdate.printAreaWidth, printAreaHeight: sideUpdate.printAreaHeight })
+          .eq("id", side.id);
+        if (resizeError) {
+          console.error("[studio] side resize failed:", resizeError);
+          return NextResponse.json({ error: "Couldn't save your design." }, { status: 502 });
+        }
+      }
 
       const { error: deleteError } = await supabase.from("DesignObject").delete().eq("designSideId", side.id);
       if (deleteError) {

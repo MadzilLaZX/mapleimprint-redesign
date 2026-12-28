@@ -67,3 +67,20 @@ export const WALL_ARTS_CATALOGUE: CatalogueProduct[] = [
 export function canvasPrintOptionsFor(productSlug: string): { depths: string[]; frames: string[] } | null {
   return WALL_ARTS_CATALOGUE.find((p) => p.slug === productSlug)?.canvasPrintOptions ?? null;
 }
+
+/** Round 5 Phase 4: the same real, disclosed size list CanvasPrintConfigurator.tsx offers on the
+ *  product page, now also readable from Studio (CanvasResizeEditor) so an in-progress design can
+ *  change size without starting over -- never a second, independently-maintained list. */
+export function canvasPrintSizesFor(productSlug: string): string[] {
+  return WALL_ARTS_CATALOGUE.find((p) => p.slug === productSlug)?.quoteOnlyInfo?.sizes ?? [];
+}
+
+/** "8"x8"" / "16"x20"" -> {widthIn, heightIn} -- parses the real VistaPrint-researched size
+ *  strings in quoteOnlyInfo.sizes, never a separately hand-entered number. Shared by
+ *  CanvasPrintConfigurator.tsx (picking a size before Studio) and CanvasResizeEditor.tsx (changing
+ *  size from inside an existing Studio session) so the two can never silently drift apart. */
+export function parseSizeIn(size: string): { widthIn: number; heightIn: number } {
+  const match = size.match(/(\d+(?:\.\d+)?)"?\s*x\s*(\d+(?:\.\d+)?)"?/i);
+  if (!match) return { widthIn: 16, heightIn: 20 };
+  return { widthIn: Number(match[1]), heightIn: Number(match[2]) };
+}
