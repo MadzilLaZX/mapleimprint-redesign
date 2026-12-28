@@ -310,10 +310,37 @@ round — read as existing, not yet tested fresh. Multi-decoration-method quotes
 brief's exact phrase) weren't separately modeled, since `decorationMethod`/`placements` are
 `QuoteRequest`-level free-text fields, not per-line structured data in the real schema — the test
 above instead proves the more general "mixed customization types in one quote" case, which is the
-closer real analog this schema actually supports. Still open: Phase 7 (admin/order management
-review) and Phase 8 (fulfillment/automation simulation) remain unstarted.
+closer real analog this schema actually supports. Still open: Phase 8 (fulfillment/automation
+simulation) remains unstarted; Phase 7 (admin/order management review) is now in progress, see below.
 
-## Phase 7 — Admin and order management — NOT YET STARTED
+## Phase 7 — Admin and order management — IN PROGRESS
+
+**Quote retrieval (follows on from Phase 6's "verify staff can actually retrieve this through the
+real admin UI," left open there):** read `src/app/(admin)/admin/(dashboard)/quotes/[reference]/page.tsx`
+in full. It's a real, working implementation, not a stub: a live Supabase query for the
+`QuoteRequest` + its `QuoteRequestLine`s, a status control, a per-line file inventory
+(`buildFileInventory`), and a "Download all files (.zip)" action hitting a real API route. Checked
+`src/lib/admin/fileInventory.test.ts` (12 tests, already existing, not written this round): it's
+genuinely thorough — signed URLs for every asset (never a permanent public URL for customer
+artwork), explicit FAIL-SECURE tests (a signing failure returns `url: null`, never falls back to
+the raw stored URL), de-duplication of the same asset referenced twice, and an explicit
+authorization-scoping test (signing only ever requests paths derived from the lines actually
+passed in). This is strong, real coverage of the retrieval logic itself, not a gap.
+
+**What's genuinely NOT covered, and why it's being left that way:** every actual e2e test that
+touches `/admin/quotes` or `/admin/orders` (`e2e/adminFulfillmentAuth.spec.ts`,
+`visualResponsiveSweep.spec.ts`) only exercises the UNAUTHENTICATED view — confirming a visitor
+without a staff session is correctly redirected, never rendering real data. There is no e2e test
+anywhere that logs in as staff and verifies the authenticated page actually renders the right
+quote/order/files. Checked why: real admin auth (`src/lib/admin/session.ts`) requires
+`ADMIN_PASSWORD`/`ADMIN_SESSION_SECRET` to be set — CI does not have these configured, the same
+credential-less posture already established for `SUPABASE_SERVICE_ROLE_KEY`-dependent routes.
+Provisioning a real admin credential into CI is outside this round's standing authorization (no
+new secrets/credentials without being asked) — flagging this as an honest, structural testing gap
+rather than silently leaving it undocumented or attempting to work around it.
+
+Not yet reviewed this round: order list/detail page beyond the auth-gating already covered,
+fulfillment status transitions, refund UI, and the rest of this phase's scope.
 
 ## Phase 8 — Fulfillment and automation simulation — NOT YET STARTED
 
