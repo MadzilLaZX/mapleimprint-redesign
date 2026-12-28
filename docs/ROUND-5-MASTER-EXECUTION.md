@@ -272,10 +272,20 @@ redesign as the only way to change quantity. Added a real mechanism:
   `e2e/restoredCustomerJourneys20.spec.ts`) were rewritten to exercise the new Revise flow instead
   (mocks for the new endpoint added to `e2e/studioMocks.ts`).
 
-**Not yet done:** multi-size revision; reopening an approved design to edit the artwork itself
-(not just quantity) is not built; adjusting size/colour on an existing design is not built; the
-"reapprove revised artwork" and "distinct designs for identical products" parts of the Phase 5
-brief beyond the quantity case are still open.
+**Multi-size revision — fixed this round (commit `9f40d7e`).** `reviseDesignProject()` itself
+always accepted an arbitrary `sizeBreakdown` array; only `CartView.tsx`'s UI ever restricted
+revision to a single size, showing a permanently locked "Qty N" chip for any multi-size line.
+Generalized the UI into a shared `reviseToSizeBreakdown()` helper plus `reviseSingleSize()`/
+`reviseSizeAtIndex()` wrappers, and added a per-size +/- stepper for multi-size lines — adjusting
+one size carries every other size over unchanged, same clone-not-mutate mechanism as the existing
+single-size control. Added a genuine multi-size unit test to `revise.test.ts` (8/8 pass locally)
+and a new e2e test, JOURNEY 16E, proving one size changes while the other stays untouched through
+the real cart/Studio/freeze flow (CI pending at commit `9f40d7e` — see Phase 14 for the result).
+
+**Not yet done:** reopening an approved design to edit the artwork itself (not just quantity) is
+not built; adjusting size/colour on an existing design is not built; the "reapprove revised
+artwork" and "distinct designs for identical products" parts of the Phase 5 brief beyond the
+quantity case are still open.
 
 ## Phase 6 — Design-to-quote and artwork handoff — SUBSTANTIAL PROGRESS
 
