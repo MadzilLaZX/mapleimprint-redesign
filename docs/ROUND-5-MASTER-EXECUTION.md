@@ -248,7 +248,45 @@ redesign as the only way to change quantity. Added a real mechanism:
 "reapprove revised artwork" and "distinct designs for identical products" parts of the Phase 5
 brief beyond the quantity case are still open.
 
-## Phase 6 — Design-to-quote and artwork handoff — NOT YET STARTED
+## Phase 6 — Design-to-quote and artwork handoff — SUBSTANTIAL PROGRESS
+
+**Read the real `POST /api/quote` handler (`src/app/api/quote/route.ts`) in full before writing
+anything new.** Found it already does real, serious work from a prior round: inserts a real
+`QuoteRequest`/`QuoteRequestLine` pair (not just a Sheets row), is idempotent via a real unique
+`idempotencyKey` constraint (with a race-safe retry loop against reference collisions), freezes
+each CUSTOM line's `DesignProject` server-side before capturing its `designSnapshot` (so a quote
+always carries a real, already-committed artwork snapshot, never a live-editable reference), and
+explicitly tells the customer (`unattachedDesignLines`) if a CUSTOM line's design genuinely
+couldn't be attached rather than silently submitting an incomplete quote. External side effects
+(`appendInquiryRow`/`notifyInquiry`) already no-op cleanly without `GOOGLE_SHEET_ID`/
+`OWNER_NOTIFICATION_EMAIL` configured — confirmed by reading `sheets.ts`/`notify.ts` directly, not
+assumed.
+
+**Gap found and fixed:** despite that handler being solid, it had **zero tests of its own** —
+every e2e spec mocks `/api/quote` entirely at the browser layer (`quoteMocks.ts`), since the real
+route needs `SUPABASE_SERVICE_ROLE_KEY`, so the actual DB-persistence logic (the literal subject of
+this phase's brief) was never exercised by anything. Added
+`src/lib/checkout/quoteRequestPersistence.pglite.test.ts` — a real, disposable local Postgres (the
+same `createProductionBaselineDb()` harness Round 3-4 already built and proved for migration
+rehearsal, now reused for a new purpose), with no network access and no external side effects
+possible by construction, not merely env-gated. Proves, against the real schema: a mixed-cart quote
+(one CUSTOM design-backed line, one BLANK line) persists every field the Phase 6 brief names
+(contact details, decoration method, placements, quantity, and — the real test, not a placeholder
+— the exact uploaded `assetUrl` round-tripping through the `designSnapshot` jsonb column exactly as
+written); the real `idempotencyKey` unique index actually rejects a genuine double-submission;
+deleting a `QuoteRequest` cascades to its lines without ever touching the underlying
+`DesignProject` (a quote being withdrawn must never delete someone's design); and both tables are
+genuinely RLS-enabled with zero policies (deny-all), confirmed by querying `pg_tables`/
+`pg_policies` directly rather than trusting the migration file's own comment.
+
+**Not yet done:** the admin-side "staff can retrieve correct assets per quote" UI itself
+(`src/app/(admin)/admin/(dashboard)/quotes`) has not yet been independently re-verified this
+round — read as existing, not yet tested fresh. Multi-decoration-method quotes specifically (the
+brief's exact phrase) weren't separately modeled, since `decorationMethod`/`placements` are
+`QuoteRequest`-level free-text fields, not per-line structured data in the real schema — the test
+above instead proves the more general "mixed customization types in one quote" case, which is the
+closer real analog this schema actually supports. Still open: Phase 7 (admin/order management
+review) and Phase 8 (fulfillment/automation simulation) remain unstarted.
 
 ## Phase 7 — Admin and order management — NOT YET STARTED
 
