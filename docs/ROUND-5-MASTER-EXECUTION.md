@@ -504,7 +504,17 @@ to confirm each commit doesn't regress anything, while work on later phases cont
   the new quantity (not stale from the old one), a reload persisting the revised line, a failed
   revision (16B) leaving the original untouched, an unrelated cart item (16C) surviving a revise
   completely untouched, and a rapid double-click on Approve (16D) not inflating quantity.
-- Re-triggered against `e03e9ad`: `validation.yml` run `52398006526` and `e2e-playwright.yml` run
-  `52398013047` both queued; not yet observed.
+- Re-triggered against `e03e9ad`: `validation.yml` run `52398006526` — success.
+  `e2e-playwright.yml` run `52398013047` — **success, 120/120 passed**, including JOURNEY 16,
+  16B, 16C, and 16D all green for real. This is the actual CI confirmation that the real fix
+  (the `useEffect`-based `revisedFromCartItemId` read) resolves JOURNEY 16 end-to-end, and that
+  the additional verifications requested this window (original-line removal, exactly-one-survivor,
+  artwork survival off the real freeze response, server-recalculated pricing, reload persistence,
+  a failed revision preserving the original, an unrelated cart item surviving untouched, and a
+  rapid double-click not inflating quantity) all hold for real, not just in theory.
+- Several more commits followed on top (`97f3af9` refund-visibility fix, `508cb00` Mode B badge
+  overlap fix, `f55f649` JOURNEY 7 extension, plus doc-only commits) — re-triggered one final
+  combined run against `98eb9c3`: `validation.yml` run `52399536861` and `e2e-playwright.yml` run
+  `52399543125`, both queued; not yet observed.
 
 ## Phase 15 — Final handover — NOT YET STARTED
