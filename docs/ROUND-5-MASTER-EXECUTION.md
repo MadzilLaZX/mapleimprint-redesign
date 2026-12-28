@@ -91,9 +91,34 @@ catalogue (1,769 total):
 | Finding | Count | Disposition |
 |---|---|---|
 | Products with `startingPrice`/`priceTiers` both null, resolved to `apparel` capability (real colour/size/variant data exists) | **546** of 1,769 — spans `custom-apparel/t-shirts` (81), `/polos` (62), `/hoodies-sweatshirts` (69), `/jackets-outerwear` (114), `/button-ups-wovens` (17), `/sweaters-layering` (14), `/joggers-bottoms` (15), `/youth-performance` (4), `hats-accessories/caps` (33), `/beanies-toques` (5), `/bags` (92), `/aprons` (12), `/accessories` (10), `workwear-uniforms/safety-apparel` (14), `/healthcare` (3), `/hospitality` (1) | **All 546 fixed by the same `ApparelCustomizer`/`StudioClient` change in commit `778d7cd`** — the fix is keyed off `blankUnitPrice(product) === null`, not off subcategory, so it was never scoped to just the 92 bag products ChatGPT's own sample happened to name. This is a materially bigger fix than originally scoped and is the real, verified extent of Phase 2's "investigate all 92 affected bag products... then perform a catalogue-wide eligibility review." |
-| Products resolving to `"quote-only"` capability (either literal `houseProductKind: "quote-only"`, or the safety-net path for a product with zero colours/sizes/variants) | **0** | `QuoteOnlyConfigurator`'s "no Studio at all" gap, flagged as deferred in the prior pass, turns out to affect **zero currently-published products** — confirmed by direct count, not assumption. |
-| Products with `houseProductKind` starting `sign-`/`packaging-` (the VistaPrint sign/box/tape families `QuoteOnlyConfigurator`'s own code comment describes) | **0** | These house-product kinds exist in the type system and component tree, but no live catalogue data has ever been published under them. Not a current customer-facing gap — re-check if/when that catalogue data is ever added. |
+| Products resolving to `"quote-only"` capability (either literal `houseProductKind: "quote-only"`, or the safety-net path for a product with zero colours/sizes/variants) | **CORRECTED this round, see below** | The **0** originally recorded here was wrong — it only scanned `src/lib/generated/products.json` (`SUPPLIER_PRODUCTS`) directly, never the real merged `PRODUCTS = [...SUPPLIER_PRODUCTS, ...HOUSE_PRODUCTS]` export (`src/lib/products.ts`) that every actual route uses, so it silently never saw any house-catalog product at all. |
+| Products with `houseProductKind` starting `sign-`/`packaging-` | **CORRECTED this round, see below** | Same root cause as above — the original "0" claim was a methodology miss (wrong catalogue source), not a verified fact. |
 | Draft-gated personalized-engraving products (`src/lib/houseProducts/engravingCatalogDraft.ts`, `status: "draft"`) | **28** | Unchanged and correctly excluded — pending owner physical-sample approval, per the standing instruction to preserve this gate. Not reachable by any customer-facing route regardless of pricing. |
+
+**Re-audit this round, against the real merged `PRODUCTS` export, filtered to `status !== "draft"`
+exactly as `src/app/(site)/products/[category]/[subcategory]/[product]/page.tsx` and
+`src/lib/products.ts`'s own listing filters do (1,909 published of 1,947 total; the other 38 are
+draft-gated — the 28 engraving drafts plus 10 draft sublimation-blank products in
+`jotoBlanksCatalogDraft.ts`, all correctly unreachable):**
+- **`quote-only` capability: 2 published products**, not 0 — `product-labels-sheets` and
+  `photo-panels`, both with a literal, deliberate `houseProductKind: "quote-only"`. Checked the
+  actual customer experience (`QuoteOnlyConfigurator.tsx`, 69 lines): it is a complete, working
+  component — routes to `/contact?type=quote`, the same real pattern used elsewhere in this app
+  (e.g. the canvas tote bag journey fixed earlier this round). **Not a gap** — these two products
+  are deliberately, functionally quote-only, same as canvas prints' own exit flow.
+- **`sign` capability: 2 published** (`rigid-signs`, `window-clings-decals`) and **`packaging`
+  capability: 4 published** (`custom-product-boxes`, `mailer-shipping-boxes`,
+  `custom-tissue-paper`, `packaging-tape`) — real, live, customer-reachable today, not zero. Per
+  `productCapability.ts`'s own `capabilityFor()`, both kinds have `canCustomizeOnline: true` — so
+  these DO get a real Studio configurator path already. **Not a gap** either.
+- **Zero published products hit the actual safety-net branch** (`productCapability.ts` lines
+  92-93) — every quote-only result among published products comes from the explicit, deliberate
+  `houseProductKind: "quote-only"` branch, never the "no recognized kind, no variant data"
+  fallback. The function's own code comment claiming this is accurate.
+- **Net correction:** no real customer-facing gap exists in any of this — the ORIGINAL "0 and 0"
+  counts were simply measured against the wrong data source. Flagging this because a wrong
+  verified-sounding "0" is worse than an honest "didn't check," and because this phase's whole
+  point is replacing assumption with direct count.
 
 **Exception list — every eligible product that still cannot be customized today, and why:**
 - **None found.** Every product that resolves to a capability with `canCustomizeOnline: true`
