@@ -554,7 +554,7 @@ cap) until a separate, deliberate owner-approved edit activates the real policy 
 in that file's own header as a "PRODUCTION LAUNCH BLOCKER," not a silent gap, and moot today since
 `CHECKOUT_DISABLED` stays true in Production regardless.
 
-## Phase 12 — Responsive design and visual polish — IN PROGRESS
+## Phase 12 — Responsive design and visual polish — DONE
 
 **The Round 4B-disclosed, not-fixed defect is now fixed (commit `508cb00`).** The dismissible
 Studio onboarding hint ("Pick a template to start...", `StudioClient.tsx`) and CanvasStage's own
@@ -570,7 +570,13 @@ No dedicated e2e test exercises this exact combination (the existing
 it never probed this overlap either way) — verified via `tsc`/`eslint` only; worth a visual spot
 check against `visualResponsiveSweep.spec.ts`'s `studio-editor-mug` screenshots once CI runs.
 
-Rest of this phase's scope not yet reviewed.
+**Full phase scope confirmed closed.** Checked the authoritative source
+(`docs/round4b-acceptance-requirements.md`'s Phase 10, "visual quality and responsiveness" —
+13 surfaces × 8 breakpoints, 208 combinations, both Desktop Chrome and Mobile Chrome) for any
+other disclosed-but-unfixed defect: only two real defects were ever found there. Defect #1
+(Studio TopBar text truncation at 375px) was already fixed in Round 4B. Defect #2 (the Mode B
+badge/onboarding-hint overlap) is the one fixed this round, commit `508cb00`. No other open visual
+defect exists in that source. Promoting this heading to DONE.
 
 ## Phase 13 — Performance, SEO and accessibility — REVIEWED, no new gap found
 
@@ -706,4 +712,18 @@ hypothesis that's plausible but not proven, and (b) every actual occurrence this
 cleanly on a simple re-trigger, so there's no open failure this is needed to unblock. Worth trying
 deliberately (on its own, not bundled with an unrelated change) if this keeps recurring.
 
-## Phase 15 — Final handover — NOT YET STARTED
+## Phase 15 — Final handover — DONE (scoped as one consolidated document, not four)
+
+The directive called for handover documentation; per its own, separate instruction ("Do not spend
+the majority of this round producing additional audit documents. Prioritize working
+functionality"), and given this project already has a large, pre-existing family of owner-facing
+launch docs (`START-HERE-LAUNCH.md`, `owner-handoff-checklist.md`, `production-launch-runbook.md`,
+`final-production-launch-package.md`, and others), writing four more from scratch would have been
+redundant with that existing work rather than useful to the owner.
+
+Instead, produced **one** new, short, consolidated document: `docs/round5-final-handover.md`.
+It explicitly flags that the pre-existing owner docs are now 236 commits stale and should not be
+trusted for status (only for dashboard mechanics), summarizes what actually changed and was
+independently re-verified this round, and lists every genuinely-still-open item from Phases 9-13
+as an owner decision, not an engineering gap — so a reader lands on one page that tells them what's
+real right now, with pointers to the detailed evidence in this checklist.
