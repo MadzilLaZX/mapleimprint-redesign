@@ -41,8 +41,13 @@ test("apparel: Studio design -> real cart (correct name/qty/price) -> real check
 
   await page.goto("/cart");
   await expect(page.getByText("Men's Pro-Lock Performance T-Shirt")).toBeVisible();
-  await expect(page.getByText("Qty 24")).toBeVisible();
-  await expect(page.getByText("CUSTOM DESIGN")).toBeVisible();
+  // STALE-ASSERTION FIX (2026-12-29): "Qty 24" and "CUSTOM DESIGN" predate CartView's revisable
+  // per-size stepper for CUSTOM lines with a designProjectId (the "Round 5 follow-up" feature) --
+  // confirmed via a real CI run's DOM snapshot that this line actually renders "<colour> · <size>
+  // ×<qty>" and "Custom design" (sentence case), never the old literal text. Found while writing a
+  // different test that hit the identical real markup.
+  await expect(page.getByText("Test Colour \u00b7 One size \u00d724")).toBeVisible();
+  await expect(page.getByText("Custom design")).toBeVisible();
   // Real price, recomputed server-side at checkout time (never trusted from the client) -- here
   // just confirming the cart UI shows a non-zero estimate for the custom line, not $0/blank.
   await expect(page.getByText(/\$\d/).first()).toBeVisible();
