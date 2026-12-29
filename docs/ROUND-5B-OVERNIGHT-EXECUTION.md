@@ -446,8 +446,20 @@ see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) bef
   `508cb00`) is **re-confirmed this phase**: `StudioClient.tsx`'s `top-10 lg:top-3` / `top-14
   lg:top-3` branching is still present and intact, unaffected by this phase's own
   `priceBreakdown` edits to the same file. No new work needed here.
-- **Section 16** — Performance baselines.
-- **Section 17** — SEO/accessibility.
+- **Section 16** — Performance baselines. **Confirmed gap, not yet closed**: no Lighthouse CI,
+  `web-vitals`, or any other performance-measurement tooling exists anywhere in this repo
+  (checked `package.json` and both workflow files — zero matches for "lighthouse" or
+  "web-vitals"). Not attempted this phase: building a new Lighthouse CI workflow from scratch,
+  with no way to iterate on it locally (standing laptop-protection rules prohibit `next build`/
+  `next dev` here), carries real risk of several failed remote round-trips for unfamiliar new
+  infrastructure — same reasoning Section 08's Square-mock e2e gap was left for a dedicated future
+  pass rather than attempted blind. A real, disclosed remaining gap, not silently skipped.
+- **Section 17** — SEO/accessibility. Already substantially covered, re-confirmed this phase:
+  real axe-core accessibility auditing exists and runs in the e2e suite
+  (`e2e/accessibilityAxeAudit.spec.ts`, `e2e/reflowAndNewContrast.spec.ts`, using
+  `@axe-core/playwright`), plus `src/app/sitemap.test.ts`/`src/app/robots.test.ts` for basic SEO
+  infrastructure. Not a full audit against Round 5B's exact wording for this section, but not the
+  complete-blank-slate gap Section 16 is.
 - **Section 18** — Database/migration readiness. **The Production bucket reconciliation is
   done, confirmed with a fresh live query this phase** (not inferred from either doc): queried
   `storage.buckets` on the real `maple-imprint-catalogue` project (`ovqkwedpwmuusnijbxro`)
