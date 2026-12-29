@@ -297,27 +297,43 @@ flagged. Combined with `pricing.test.ts`/`printQuality.test.ts`/`templates.test.
 
 **Commit references:** `de67935`.
 
-**CI run references:** fresh `validation.yml`/`e2e-playwright.yml` triggered against `de67935`
-(runs `52561156330`/`52561163348`) — pending at time of writing.
+**CI run references:** `validation.yml`/`e2e-playwright.yml` runs `52561156330`/`52561163348`
+(against `de67935`/`b5ad1b3`) — validation passed; e2e failed, root-caused below, now fixed in
+`0a53942`. A further fresh run is needed to confirm green — see Next safe action.
 
-**⚠ Unrelated e2e failure surfaced while checking the PRIOR CI run (against `a52a246`, run
-`52415564933`):** `restoredCustomerJourneys20.spec.ts` "JOURNEY 16" (Revise-replaces-cart-line,
-a pre-existing Round 5 Phase 1/5 feature, not touched this phase) failed on
-`expect(main.getByText("$400.00")).toBeVisible()`. This test uses a flat mocked $16/unit price
-(`installStudioMocks`), completely independent of any pricing-chart code touched this session —
-not a regression from the Section 09 floor work or the Section 04-F print-quality fix. Re-running
-fresh CI against `de67935` to see if this reproduces deterministically (a real bug in the
-revise/re-price flow) or was a one-off (consistent with Section 19's "recurring PGlite
-resource-contention failures" category) — see Next safe action.
+**Correction — JOURNEY 16's failure was found and traced to a REAL consequence of this
+session's own earlier pricing fix, not flakiness, not unrelated:** initial triage (reading only
+the failing assertion) wrongly judged this "completely independent of any pricing-chart code
+touched this session." Deeper investigation (reproduced identically across two separate CI runs,
+`52415564933` and `52561163348` — deterministic, not the PGlite-style flake Section 19 describes)
+found the real mechanism: `installStudioMocks`'s synthetic `pricingSnapshot` for this test uses a
+flat, chart-unrelated $4/location printing rate that happened to combine with its $12/unit blank
+price into a clean $16/unit figure under the OLD naive `priceBreakdown` computation (Phase 09's
+"before" state). Phase 09's own fix (`ab131a2`) correctly made the printing component price from
+the REAL apparel chart instead (`floorPrintingSubtotal`/`chartForFamily`, matching
+`calculateCustomizePrice()`'s checkout-authoritative math) — right for production, where a real
+snapshot's rate always matches the live chart it was generated from, but it means this mock's
+fictional rate no longer applies, and the test's hardcoded `$400.00` was simply stale. Recomputed
+the real total directly against the actual chart (qty 25, 1 location: $300 blank + $375 floored
+printing = **$675.00**) and corrected the test's assertion and explanatory comment in `0a53942`,
+after confirming (via grep across every e2e spec with a hardcoded `$` assertion) this was the
+ONLY test resting on that now-superseded mock convention — `studioQrCodeJourney.spec.ts`'s
+`$52.99` assertion uses a REAL product's REAL chart-derived snapshot, unaffected.
+
+**Lesson for future phases, stated plainly: an e2e failure against a mock must be checked for
+whether the MOCK'S OWN fixture data is still realistic after a pricing-logic change, not just
+whether the production code crashed or behaved illogically.** The first-pass judgment ("uses a
+flat mocked price, unrelated to any pricing-chart code touched this session") was the wrong
+conclusion reached too quickly — the mock's numbers were exactly the chart-shaped data this
+session's own fix changed the meaning of, even though the mock itself wasn't literally edited.
 
 **External blockers:** none.
 
-**Next safe action:** read the fresh CI results (`52561156330`/`52561163348`). If JOURNEY 16
-fails again, investigate it as a real Section 08/04-G-adjacent bug (cart-revise pricing race),
-not file it under Section 19 flakiness. If it passes, treat the prior failure as a one-off and
-fold the observation into the Section 19 write-up. Either way, then move to the 92-bag
-reconciliation re-confirmation and the Section 05 catalogue-wide exception report, or to Section
-08's "empty-cart flash" investigation per Section 21's priority order.
+**Next safe action:** push `0a53942` and trigger one more consolidated
+`validation.yml`/`e2e-playwright.yml` run covering everything in this phase (the engraving fix,
+the checkout empty-cart-flash fix, and this test correction together) to confirm a fully green
+baseline before moving on. Then: the 92-bag reconciliation (re-confirmed already, see below) and
+the Section 05 catalogue-wide exception report, per Section 21's priority order.
 
 ---
 
@@ -382,9 +398,20 @@ own "current implementation" pass (much may already be covered by Round 5's own 
 see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) before any new work:
 
 - **Section 05** — Universal Studio completion. The 18 live engraving products' unverified
-  physical-dimension fix is **done, see Phase 05 above**. Still open: 92-bag reconciliation
-  (likely already satisfied by Round 5 Phase 2's commit `778d7cd` — needs re-confirmation, not
-  rebuilding) and a new catalogue-wide exception report (not yet generated).
+  physical-dimension fix is **done, see Phase 05 above**. The 92-bag reconciliation is
+  **re-confirmed this phase, no rebuilding needed**: Round 5 Phase 2's commit `778d7cd` gave
+  every apparel-capability product with no print-cost chart (bags, aprons, etc.) a real "Design
+  This Product →" Studio entry via `ProductCustomizer.tsx`'s `quoteOnly` branch — confirmed still
+  present and unmodified in the current file, and the real catalogue now has 94 live bag-ish
+  products (`categorySlug === "bags"` or a `bags`-containing `subcategorySlug`), all reachable
+  through that same branch. Also re-confirmed this phase: Section 06's "QR scannability after
+  export" and "editable after reopen" asks are already substantially built —
+  `src/lib/studio/qr.ts`'s `validateQrScans()` actually decodes the rendered QR with `jsqr` (not
+  just a visual-only check) and is called live from `StudioClient.tsx`, with an automatic "Fix QR"
+  fallback to the known-safest configuration when it fails; `QRInspector.tsx`'s destination field
+  is a normal non-destructive object patch, editable on reopen the same way every other object
+  property already is (per Phase 04-G's design-persistence findings). Still open: a new
+  catalogue-wide exception report for Section 05 (not yet generated).
 - **Section 06** — Professional design studio quality (text/artwork/QR editing, apparel
   decoration locations) — largely covered by Round 5's Phase 6/7, needs confirmation against the
   specific new asks (QR scannability after export, editable-after-reopen).
@@ -398,9 +425,10 @@ see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) bef
 - **Section 13** — Supplier/inventory readiness, including Condé (newly named, not yet
   investigated this engagement).
 - **Section 14** — Shipping/pickup completion.
-- **Section 15** — Visual polish — the 375px onboarding-hint overlap was already fixed in Round 5
-  (commit `508cb00`); needs re-confirmation only, not new work, per this round's own "reconcile
-  stale reports" discipline.
+- **Section 15** — Visual polish — the 375px onboarding-hint overlap fix (Round 5 commit
+  `508cb00`) is **re-confirmed this phase**: `StudioClient.tsx`'s `top-10 lg:top-3` / `top-14
+  lg:top-3` branching is still present and intact, unaffected by this phase's own
+  `priceBreakdown` edits to the same file. No new work needed here.
 - **Section 16** — Performance baselines.
 - **Section 17** — SEO/accessibility.
 - **Section 18** — Database/migration readiness, including the Production bucket reconciliation
