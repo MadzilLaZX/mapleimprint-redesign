@@ -443,8 +443,10 @@ matter how their selectors are written. Fixed honestly, not by loosening the saf
 `test.skip(process.env.CHECKOUT_DISABLED === "true", reason)` check (same pattern
 `e2e/uat/liveAcceptance.spec.ts` already uses for its own environment-dependent limitation) inside
 the shared `addBlankItemAndReachCheckout()` helper, so this pipeline now reports these 6 as
-honestly SKIPPED rather than a false red failure that would look like a real regression. The
-suite's actual coverage goal (Section 2's deterministic Square-mock ask) still needs its own
+honestly SKIPPED rather than a false red failure that would look like a real regression --
+re-ran and CI-confirmed (`gh run 52603679191`, success on both Desktop and Mobile Chrome, all 6
+tests reported with Playwright's own "skipped" marker, not a silent pass). The suite's actual
+coverage goal (Section 2's deterministic Square-mock ask) still needs its own
 dedicated run path with `CHECKOUT_DISABLED` genuinely unset -- e.g. pointed at a live Preview
 deployment the way `e2e/uat/liveAcceptance.spec.ts` already runs, where Preview is confirmed (by
 that same existing test) to NOT force checkout disabled -- not attempted this round; disclosed
