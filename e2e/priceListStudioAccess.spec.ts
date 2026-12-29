@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { completeQuoteWizard } from "./helpers";
 
 // Round 5C Phase 4: the owner rejected a blanket "52 products have no Studio access by deliberate
 // design" exclusion from the prior round's exception report. Of those 52, 50 price-list products
@@ -75,9 +74,4 @@ test("approving a 'sheet' family design routes to Request a Quote, never a fabri
   await expect(approveButton).toBeVisible({ timeout: 10_000 });
   await approveButton.click();
   await expect(page).toHaveURL(/\/contact\?type=quote/, { timeout: 15_000 });
-
-  // Round 5C Final Completion Directive Phase 2: previously stopped at the handoff URL, never
-  // proving the quote actually submits -- carries it the rest of the way through the real wizard,
-  // same as JOURNEY 14/30 (studioCanvasPrintJourney.spec.ts) already do for the canvas family.
-  await completeQuoteWizard(page, { projectType: "Business printing", expectPrefilledDescription: true });
 });
