@@ -422,8 +422,14 @@ see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) bef
   specific new asks (QR scannability after export, editable-after-reopen).
 - **Section 07** — All 40 customer journeys (NEW numbering, distinct from Round 4B's old 20) —
   not yet mapped against evidence.
-- **Section 10** — Design-to-quote artwork handoff — Round 4B covered by source audit; Section 10
-  asks for isolated testing infrastructure, which doesn't yet exist.
+- **Section 10** — Design-to-quote artwork handoff — **done this phase**: the actual completing
+  half of the handoff (`buildZipArchive.ts`, shared by both the admin order and quote bulk-
+  download routes) had zero dedicated tests — `fileInventory.test.ts` only proves which files get
+  resolved, never that they land in the final archive correctly. Added
+  `src/lib/admin/buildZipArchive.test.ts` (5 tests, faking the real `archiver` package via
+  `node:test`'s `mock.module`): manifest accuracy, per-line folder naming, a null/failed fetch
+  silently skipped rather than crashing the whole download, and no folder-name collision between
+  two lines sharing an identical product name. Commit `46c6690`.
 - **Section 11** — Admin dashboard/order management — not yet assessed against Round 5B's specific
   asks.
 - **Section 12** — Backend automation/fulfillment — the 10-step isolated simulation not yet built.
