@@ -129,20 +129,21 @@ test("an interrupted/network-failed payment request shows the client's own conne
 test("double-click prevention -- clicking Pay repeatedly while a request is in flight never tokenizes/submits twice", async ({ page }) => {
   const square = await mockSquareSdk(page);
   let payCalls = 0;
-  await page.route("**/api/checkout/pay", async (route) => {
+  await page.route("**/api/checkout/pay", async () => {
     payCalls++;
-    // A deliberately slow response -- gives a rapid double-click a real window to misfire in if
-    // the button's own disabled-while-submitting guard didn't work. Kept as a SUCCESS (not a
-    // decline): a decline releases the guard once it resolves, which let an earlier version of
-    // this test's forced clicks land as legitimate sequential retries AFTER release (payCalls hit
-    // 3, a real false negative for this test, not a real regression -- re-clicking Pay after a
-    // decline is supposed to work). Asserting payCalls/tokenizeCallCount BEFORE this 500ms delay
-    // elapses (see expect.poll below) proves the actual double-click race without ever letting
-    // the success response resolve and trigger a real navigation to the order confirmation page --
-    // a Server Component needing SUPABASE_SERVICE_ROLE_KEY, which this isolated environment never
-    // sets (same disclosed, credentials-gated limitation as fulfillOrder.integration.test.ts).
-    await new Promise((r) => setTimeout(r, 500));
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, orderReference: "MO-TESTFAKE2" }) }).catch(() => {});
+    // Deliberately never fulfilled. This test only needs to prove the client never tokenizes or
+    // POSTs twice for one logical submission -- it has no need for the request to ever resolve,
+    // success or decline. An earlier version resolved it (after a delay, to give a double-click a
+    // window to misfire in) and raced that delay against the test's own assertions: on a slow CI
+    // runner the mocked response could resolve before the test read payCalls/tokenizeCallCount,
+    // triggering onSuccess's real router.push() to the order confirmation page -- a Server
+    // Component needing SUPABASE_SERVICE_ROLE_KEY, which this isolated environment never sets (same
+    // disclosed, credentials-gated limitation as fulfillOrder.integration.test.ts) -- and that
+    // navigation tore down the execution context mid-evaluate, timing the test out at 30s instead
+    // of failing fast. Leaving the route pending removes that race entirely: nothing here can ever
+    // navigate the page away, at any CI speed. Playwright cleans up the unresolved route on its own
+    // when the test ends.
+    await new Promise(() => {});
   });
   await addBlankItemAndReachCheckout(page);
 
@@ -152,10 +153,7 @@ test("double-click prevention -- clicking Pay repeatedly while a request is in f
   await payButton.click({ force: true }).catch(() => {});
   await payButton.click({ force: true }).catch(() => {});
 
-  // Polled, not a flat wait -- resolves as soon as the guard's effect is observable, well inside
-  // the mocked endpoint's still-pending 500ms delay, so the test ends (and the page/context tears
-  // down) before that delayed success response can ever resolve and attempt a real navigation.
-  await expect.poll(() => payCalls, { timeout: 400 }).toBe(1);
+  await expect.poll(() => payCalls, { timeout: 5_000 }).toBe(1);
   expect(await square.tokenizeCallCount()).toBe(1);
 });
 
