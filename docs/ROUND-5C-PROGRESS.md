@@ -7,6 +7,68 @@ prefer it over any narrative report if they ever disagree.
 Format per item: **Original requirement** · **Current status** · **Implementation location** ·
 **Remaining work** · **Verification evidence** · **Commit** · **CI run** · **External blocker**.
 
+## Owner's Final Completion Directive -- status (current governing directive)
+
+Read `docs/ROUND-5C-FINAL-DIRECTIVE.md` for the full verbatim 10-phase text (payment testing gap,
+finalize all 40 journeys, fulfillment simulation, product customization audit, Canvas Studio,
+pricing integrity, performance, customer experience sweep, production readiness prep, final
+integrated validation, 22-item final deliverable). Its phase numbering is SEPARATE from the
+"Phase 0-14" numbering below (that numbering is from the earlier `ROUND-5C-REQUIREMENTS.md`
+directive) -- every reference below to "Directive Phase N" means this new directive; a bare
+"Phase N" means the original one.
+
+### Directive Phase 1 -- resolve the payment testing gap
+
+Status: **Substantially done.** Builds directly on the original directive's Phase 9 (Square SDK
+mock) work already in this document below -- see that section for the original 6 client-side
+tests and the CHECKOUT_DISABLED-in-CI discovery that led here.
+
+- **New isolated workflow**: `.github/workflows/checkout-isolated.yml` -- runs ONLY
+  `e2e/squarePaymentMock.spec.ts` (hardcoded, not an input), leaves `CHECKOUT_DISABLED` unset (so
+  `SquarePaymentSection` genuinely renders), and uses literal placeholder (not real/secret) values
+  for `NEXT_PUBLIC_SQUARE_APPLICATION_ID`/`LOCATION_ID` -- `mockSquareSdk` fakes
+  `window.Square.payments()` entirely regardless of what's passed to it, so these never need to be
+  real. `e2e-playwright.yml`'s own permanent `CHECKOUT_DISABLED=true` is completely untouched. Full
+  reasoning for every one of the directive's explicit isolation requirements (no Production
+  credentials, no real payment, no real customer data, no external fulfillment/email/shipping-label
+  automation, disposable storage, unexpected requests fail safely) is written out in the workflow's
+  own header comment, each tied to a specific mechanism already in this codebase, not asserted.
+- **New test**: "refresh during checkout" (`squarePaymentMock.spec.ts`) -- confirms a real
+  `page.reload()` mid-checkout never loses the cart (localStorage-backed) or crashes, and the
+  customer can still complete payment afterward.
+- **New route-level tests** (`src/app/api/checkout/pay/route.idempotencyAndQuoteOnly.test.ts`,
+  Node-level, no browser, no real network -- same fake-Square/fake-Supabase-module pattern as the
+  pre-existing `route.test.ts`): duplicate payment prevention (same idempotencyKey resubmitted
+  never calls Square's `orders.create`/`payments.create` a second time, resolves to the same
+  order); quote-only products rejected with 422 BEFORE Square is ever touched at all (zero calls,
+  not just a wrong response); a declined payment returns 402 and never reports `ok: true`.
+- **Real gap found and fixed while starting this phase**: `npm test`'s script is a hand-maintained
+  file list, not a glob. `src/lib/search/searchCatalogue.test.ts` (this round's 19 search-engine
+  unit tests, relied on throughout this session as "local confirmation") had never been added to
+  it -- meaning CI's `unit-tests`/validation job had never actually run them. Added it, plus the
+  new route-level test file above, to `package.json`'s `test` script. **Confirmed via a real CI
+  run** (`gh run 52606122152`, `validation.yml` manually triggered against this branch's HEAD --
+  full lint + typecheck + unit tests + production build): success.
+- **Server-authoritative pricing, tax calculation, pickup handling, artwork association**: already
+  covered by extensive PRE-EXISTING unit coverage one layer down (`priceCartItem.test.ts`, 727
+  lines; `taxProvider.test.ts`; `checkoutAttemptState.test.ts`) and the original `route.test.ts`'s
+  own end-to-end Ontario-HST-pickup proof -- confirmed by direct code reading, not re-tested
+  redundantly at the route level where the pass-through is a single trivial line.
+- **Journey 35 ("Recover from a failed Sandbox payment")**: this environment is now the
+  directive's own answer to it -- deterministic, mocked, CI-isolated recovery-after-decline and
+  interrupted-network-recovery coverage. Per the directive's own instruction, this is explicitly
+  NOT the same as genuine Sandbox failure recovery (that would need a real declined Sandbox test
+  card against `e2e/uat/liveAcceptance.spec.ts`'s real-Preview setup, not attempted this round) --
+  stated plainly here rather than conflated.
+- **Shipping handling**: the currently-ACTIVE `shippingProvider` singleton is `FreeShippingProvider`
+  (always `$0`, confirmed by direct code reading) -- real carrier-rate providers (Chit Chats/Canada
+  Post) exist and are extensively tested separately but aren't live yet, so "correct shipping
+  handling" for checkout today genuinely means "always exactly $0, never negative, never crashes,"
+  which the existing pickup-path tests already exercise; a dedicated delivery-path route test would
+  mostly prove the same trivial constant and wasn't added, to avoid auditing already-settled ground.
+- **Not yet done**: a confirmed-green CI run of `checkout-isolated.yml` itself (triggered, result
+  pending as of this writing -- see the next update to this section).
+
 ## Phase 0 — prevent further context loss
 
 Status: **DONE.** `docs/ROUND-5C-REQUIREMENTS.md` created with the full verbatim 40-journey list
