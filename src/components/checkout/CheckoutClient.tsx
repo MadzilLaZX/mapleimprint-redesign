@@ -110,6 +110,13 @@ export function CheckoutClient({ checkoutDisabled = false }: { checkoutDisabled?
   const [unresolvedItems, setUnresolvedItems] = useState<{ cartItemId: string; reason: string }[]>([]);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const formTopRef = useRef<HTMLDivElement>(null);
+  // Round 5B Section 08: payment success clears the cart, then navigates to the confirmation
+  // page -- but router.push() doesn't unmount this component synchronously, so a render lands
+  // in between with items=[] and nothing else distinguishing it from a genuinely empty cart,
+  // flashing "Your cart is empty" for a frame before the confirmation page takes over. Setting
+  // this alongside clearCart() in the same handler relies on React's batching to land both
+  // updates in one render, so there's never a render with items=[] and this still false.
+  const [justCompletedCheckout, setJustCompletedCheckout] = useState(false);
 
   const contactErrors = {
     fullName: validateFullName(contact.fullName),
@@ -298,7 +305,7 @@ export function CheckoutClient({ checkoutDisabled = false }: { checkoutDisabled?
     // on every keystroke elsewhere (e.g. phone) would spam the endpoint for no reason.
   }, [quoteItems, fulfillmentMethod, contact.fullName, delivery.addressLine1, delivery.city, delivery.province, delivery.country, delivery.postalCode]);
 
-  if (items.length === 0) {
+  if (items.length === 0 && !justCompletedCheckout) {
     return (
       <div className="mx-auto flex min-h-[70vh] max-w-lg flex-col items-center justify-center px-6 text-center">
         <h1 className="font-display text-2xl font-semibold text-ink-900">Your cart is empty</h1>
@@ -609,6 +616,7 @@ export function CheckoutClient({ checkoutDisabled = false }: { checkoutDisabled?
                       ...(fulfillmentMethod === "delivery" ? { shippingAddress: delivery } : {}),
                     }}
                     onSuccess={(orderReference) => {
+                      setJustCompletedCheckout(true);
                       clearCart();
                       router.push(`/order/${orderReference}/confirmation`);
                     }}
