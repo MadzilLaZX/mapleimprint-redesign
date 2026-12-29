@@ -36,6 +36,11 @@ export function LineFileCard({ line }: { line: LineFileInventory }) {
           </span>
         )}
       </div>
+      {/* Round 5C Phase 10: the category is the one reliable "which supplier/sourcing path" signal
+          already stored for every catalogue-sourced line -- not a dedicated supplier field (none
+          exists yet without a migration), but enough for staff to know where to source/produce
+          this line from without cross-referencing the live catalogue separately. */}
+      {line.categorySlug && <p className="mt-1 text-xs text-muted">Category: {line.categorySlug}</p>}
 
       {!hasDesign && !hasBrief && !hasAssets && <p className="mt-3 text-sm text-muted">No design yet — blank item.</p>}
 

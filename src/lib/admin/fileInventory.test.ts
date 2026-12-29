@@ -288,6 +288,16 @@ test("SECURITY/AUTHORIZATION -- signing only ever requests paths that were deriv
   assert.ok(!log.some((c) => c.path === "owner-b/b.png"), "asset-b's path must never be signed -- no line referenced it");
 });
 
+test("categorySlug passes through unchanged when present, and resolves to null when absent -- staff's one reliable 'which supplier/sourcing path' signal without a dedicated supplier field", async () => {
+  const admin = fakeAdmin({});
+  const inventory = await buildFileInventory(admin, [
+    { productName: "Tee", quantity: 1, categorySlug: "custom-apparel" },
+    { productName: "Custom quote item", quantity: 1 }, // no categorySlug at all -- e.g. a raw quote-wizard line
+  ]);
+  assert.equal(inventory[0].categorySlug, "custom-apparel");
+  assert.equal(inventory[1].categorySlug, null);
+});
+
 test("a line with no files at all produces empty assets/production/preview arrays, no signing calls made", async () => {
   const log: { bucket: string; path: string }[] = [];
   const admin = fakeAdmin({ signCallLog: log });

@@ -29,6 +29,13 @@ export interface FileInventoryPreviewFile {
 export interface LineFileInventory {
   lineIndex: number;
   productName: string;
+  /** Null for a quote line that never resolved to a catalogue product (e.g. the raw quote
+   *  wizard's free-text description) -- real whenever the line came from a catalogue product
+   *  (Studio/add-to-cart), never guessed. Round 5C Phase 10: the one reliable, already-stored
+   *  signal staff have for "which supplier" without a dedicated supplier field (see
+   *  ROUND-5C-PROGRESS.md's Phase 10 section for why a real per-line supplier field doesn't exist
+   *  yet and would need a migration, not fabricated here). */
+  categorySlug: string | null;
   colourName: string | null;
   quantity: number;
   sizeBreakdown: { size: string; qty: number }[] | null;
@@ -45,6 +52,7 @@ export interface LineFileInventory {
 
 interface LineLike {
   productName: string;
+  categorySlug?: string | null;
   colourName?: string | null;
   quantity: number;
   sizeBreakdown?: { size: string; qty: number }[] | null;
@@ -201,6 +209,7 @@ export async function buildFileInventory(
       return {
         lineIndex,
         productName: line.productName,
+        categorySlug: line.categorySlug ?? null,
         colourName: line.colourName ?? null,
         quantity: line.quantity,
         sizeBreakdown: line.sizeBreakdown ?? null,

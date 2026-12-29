@@ -227,10 +227,35 @@ Still remaining: confirmed-green CI run for the new spec.
 
 ## Phase 10 — administrative workflow
 
-Status: **NOT STARTED this round.** Round 5B's light survey found: order detail has
-fulfillment-status/tracking/refund controls; order list has search/filter/pagination; quote
-detail has `QuoteStatusControl` + zip download + per-line file cards. This phase's ask is a
-deeper, named-information-need audit.
+Status: **Named-information-need audit done against the real admin order detail page.** Read
+`src/app/(admin)/admin/(dashboard)/orders/[reference]/page.tsx` end to end against the directive's
+own named list ("who ordered, what, which supplier/product, size/colour, approved artwork, method,
+decoration locations, payment status, pickup/shipping, customer request, next action") -- already
+covers all of it except one: contactName/contactEmail/contactPhone (who), `LineFileCard` (what,
+size/colour, approved artwork, method via customizationType, decoration locations via each
+production/preview file's own sideType key), order.status + refundedCents (payment status),
+pickup location or shipping address + stored carrier quote + `PostagePurchaseControl` (pickup/
+shipping), order.orderNotes (customer request), `OrderFulfillmentControl` (next action).
+
+**One real, verified gap found: "which supplier" had no signal at all** -- `categorySlug` was
+already stored on every `MapleOrderLine`/`QuoteRequestLine` row (set at checkout/quote-submission
+time) but never selected or displayed on either admin detail page, so staff had to cross-reference
+the live catalogue by product name alone to know a line's sourcing path. Fixed with no migration
+needed (the column already existed): both admin pages now select `categorySlug`, threaded through
+`fileInventory.ts`'s `LineFileInventory`/`LineLike` types, and displayed on `LineFileCard.tsx`.
+Added a passing regression test (`fileInventory.test.ts`) confirming it passes through when present
+and resolves to `null` (never a fabricated guess) when absent, e.g. a raw quote-wizard line with no
+catalogue product behind it.
+
+**Confirmed, not fabricated: a true per-line "supplier name" field (S&S vs. SanMar vs. Joto vs.
+Craft Enablers, etc.) does not exist anywhere in this codebase** -- `brandName` (e.g. "Next Level",
+"adidas") is the garment/product's own brand, a different concept, and isn't even stored on
+`MapleOrderLine` today (would need both a schema migration and a checkout-insert change). Real
+supplier identity is only tracked internally for engraving products
+(`engravingInternalOnly.ts`'s `supplierId`/`supplierName`, explicitly marked internal-only, never
+customer-facing) -- not surfaced to staff on the order page either. Recommending this as a genuine,
+disclosed Phase 10 follow-up (a migration + checkout-insert change + admin display), not attempted
+this round to avoid a rushed schema change late in the session.
 
 ## Phase 11 — inventory and supplier foundations
 
