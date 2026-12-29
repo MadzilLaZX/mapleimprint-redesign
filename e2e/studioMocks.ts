@@ -95,7 +95,10 @@ function emptyProjectRecord(
     mockupImages: opts.mockupImages ?? {},
     status: "draft",
     revision: 0,
-    sides: [{ id: "side-1", sideType: opts.sideType, ...dims, objects }],
+    // Widened to DesignSideType (not just MockProjectOptions's own narrower 3-value union) so this
+    // array's inferred element type matches sidesForProject()'s own return type below, which must
+    // be able to hold any real sideType a test PATCHes (e.g. "left-sleeve" for Journey 23).
+    sides: [{ id: "side-1", sideType: opts.sideType as DesignSideType, ...dims, objects }],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
