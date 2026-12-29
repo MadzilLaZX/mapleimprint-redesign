@@ -569,3 +569,72 @@ test("JOURNEY 11 -- change canvas orientation (picked before Studio, alongside s
   // real project config (no need to reach Review, which is gated on a placed photo).
   await expect(page.getByText('20"x16" Landscape', { exact: false }).first()).toBeVisible({ timeout: 10_000 });
 });
+
+test("JOURNEY 23 -- customize multiple decoration locations on one apparel product: distinct artwork on Front AND Left Sleeve, both carried through to cart", async ({ page }) => {
+  // Round 5C audit finding: the only prior candidate for this journey (studioModeClassification.
+  // spec.ts) only switches location tabs and reads Mode A/B/C badges -- it never actually adds a
+  // design to more than one location. This drives the real thing: two genuinely different text
+  // layers on two genuinely different real sideTypes ("front", "left-sleeve" -- see
+  // printAreas.ts), both autosaved via the real PATCH /api/studio/[id] (StudioClient.saveNow
+  // sends every non-empty side in one payload, not just the active one), both still present in
+  // the real freeze response's designSnapshot, and the resulting cart line's price reflecting a
+  // second, additional decoration location, not just the first one's flat rate.
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "Men's Pro-Lock Performance T-Shirt",
+  });
+
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Customize This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  // Location 1 -- Front (the side already active on entry).
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").fill("FRONT DESIGN");
+  await page.getByLabel("Edit text").press("Enter");
+  await page.getByRole("button", { name: "Layers" }).click();
+  await expect(page.getByRole("button", { name: "FRONT DESIGN" })).toBeVisible();
+
+  // Location 2 -- Left Sleeve, a genuinely different real sideType (not a second object on the
+  // same side). LocationSelector's own pill switches `activeSide`; the newly-added text below
+  // lands on the sleeve's own objects array, not Front's.
+  await page.getByRole("button", { name: "Left Sleeve" }).click();
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").fill("SLEEVE DESIGN");
+  await page.getByLabel("Edit text").press("Enter");
+  await page.getByRole("button", { name: "Layers" }).click();
+  await expect(page.getByRole("button", { name: "SLEEVE DESIGN" })).toBeVisible();
+  // Front's own layer must NOT appear here -- confirms the two sides' objects are genuinely
+  // separate, not one shared list that just happens to render under whichever tab is active.
+  await expect(page.getByRole("button", { name: "FRONT DESIGN" })).toHaveCount(0);
+
+  const freezeResponse = page.waitForResponse((res) => res.url().includes(`/api/studio/e2e-test-project/freeze`));
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  const freezeJson = await (await freezeResponse).json();
+
+  const sideTypes: string[] = freezeJson.designSnapshot.sides.map((s: { sideType: string }) => s.sideType);
+  expect(sideTypes.sort(), "both decoration locations must survive into the frozen design snapshot").toEqual(["front", "left-sleeve"]);
+  const bySide = Object.fromEntries(
+    freezeJson.designSnapshot.sides.map((s: { sideType: string; objects: unknown[] }) => [s.sideType, s.objects.length]),
+  );
+  expect(bySide.front, "Front must keep its own design object").toBeGreaterThan(0);
+  expect(bySide["left-sleeve"], "Left Sleeve must keep its own, separate design object").toBeGreaterThan(0);
+
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+  await page.goto("/cart");
+  // This mock's pricingSnapshot (studioMocks.ts) is a flat $4/location rate unrelated to the real
+  // apparel chart -- StudioClient derives the real line price from the REAL chart via
+  // chartForFamily (same server-authoritative math checkout itself uses), so two open locations
+  // here price higher per unit than the single-location $16 figure JOURNEY 16 shows for the same
+  // product -- proving the second location is genuinely priced, not silently dropped or free.
+  const main = page.getByRole("main");
+  await expect(main.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible();
+  await expect(main.getByText("$16.00", { exact: false })).toHaveCount(0);
+});

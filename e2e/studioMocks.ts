@@ -100,6 +100,24 @@ function emptyProjectRecord(
   };
 }
 
+/** Builds the `sides` array a GET/freeze response should return for PROJECT_ID, from whatever
+ *  sideTypes have actually been PATCHed so far (Journey 23 -- "customize multiple decoration
+ *  locations" -- saves objects under more than one real sideType, e.g. "front" and
+ *  "left-sleeve", in the same project). Before any PATCH (or for every pre-existing single-
+ *  location test, which only ever PATCHes `opts.sideType`), this returns exactly the same single-
+ *  entry shape the old hardcoded `[{ sideType: opts.sideType, objects: savedObjectsBySide[opts.
+ *  sideType] ?? [] }]` always did -- this is purely additive. "::revised" keys (the Revise-flow's
+ *  own separate namespace) are excluded -- that flow has its own dedicated handlers below. */
+function sidesForProject(
+  opts: MockProjectOptions,
+  savedObjectsBySide: Record<string, unknown[]>,
+  dims: { printAreaWidth: number; printAreaHeight: number },
+) {
+  const sideTypes = Object.keys(savedObjectsBySide).filter((k) => !k.includes("::revised"));
+  if (sideTypes.length === 0) return [{ id: "side-1", sideType: opts.sideType, ...dims, objects: [] }];
+  return sideTypes.map((sideType, i) => ({ id: `side-${i + 1}`, sideType, ...dims, objects: savedObjectsBySide[sideType] }));
+}
+
 /** Installs all the route mocks and returns the project id the test should navigate to
  *  (`/studio/${id}`). Objects saved via PATCH are kept in memory for the lifetime of the test so a
  *  reload (GET) reflects whatever was last autosaved -- this is what makes the "persists into
@@ -136,7 +154,7 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
     const method = route.request().method();
     if (method === "GET") {
       const record = emptyProjectRecord(opts, [], { dims: resizedDims, ...initialOverride });
-      record.sides[0].objects = savedObjectsBySide[opts.sideType] ?? [];
+      record.sides = sidesForProject(opts, savedObjectsBySide, record.sides[0]);
       await route.fulfill({ json: record });
       return;
     }
@@ -167,7 +185,7 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
 
   await page.route(`**/api/studio/${PROJECT_ID}/freeze`, async (route) => {
     const record = emptyProjectRecord(opts, [], { dims: resizedDims, ...initialOverride });
-    record.sides[0].objects = savedObjectsBySide[opts.sideType] ?? [];
+    record.sides = sidesForProject(opts, savedObjectsBySide, record.sides[0]);
     await route.fulfill({ json: { frozenRevision: 1, designSnapshot: record } });
   });
 
