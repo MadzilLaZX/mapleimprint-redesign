@@ -27,3 +27,10 @@ their actual minimum purchasable price.
 Use `catalogueDisplayPrice()` (src/lib/studio/pricing.ts) wherever a listing shows a catalogue
 product's price — never `product.startingPrice` raw. See `src/lib/shopOrdering.test.ts`'s "FULL
 CATALOGUE AUDIT" test for the regression this protects against.
+
+## Round 5C requirements (persistent — read this before claiming any requirement is lost)
+
+The exact 40 customer journeys and the 10-step fulfillment simulation requirements are saved
+permanently in `docs/ROUND-5C-REQUIREMENTS.md`. If context compaction ever makes these seem
+unavailable, read that file — do not re-ask the owner and do not say the requirements were lost.
+Live status of every Round 5C item is tracked in `docs/ROUND-5C-PROGRESS.md`.
