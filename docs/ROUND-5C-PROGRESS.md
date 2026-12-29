@@ -424,7 +424,12 @@ to trigger those live integrations.
 
 ## Phase 4 — the 52 products without Studio
 
-Status: **IN PROGRESS — substantial real implementation landed, not yet fully closed.**
+Status: **Substantially closed this round.** All 52 products now have a real Studio entry point,
+CI-confirmed green on both platforms, and the governing exception report
+(`docs/ROUND-5B-SECTION-05-CATALOGUE-EXCEPTION-REPORT.md`) is updated to match. Two narrow,
+disclosed exceptions remain (5 products with no parseable real size, falling back to their
+family's existing default -- not a regression, just not individually re-verified) and no visual
+Preview check of the new generic schematic has been done.
 
 **What was actually found (not what was assumed):** auditing all 52 products directly against the
 catalogue showed 49 of 52 have a real photo AND a real price already (`hasImage: true`,
@@ -479,7 +484,9 @@ pure missing-feature gap, not a data gap.
 already-mapped or newly-mapped family; 2 via `QuoteOnlyConfigurator`).
 
 **Remaining open items:**
-- The new e2e spec needs a real CI confirmation run — not yet triggered.
+- ~~The new e2e spec needs a real CI confirmation run~~ -- stale; confirmed green on both Desktop
+  and Mobile Chrome multiple times this round (most recently run `52622109820`, after journey 23's
+  addition to the same file).
 - No visual/manual check of what the new "sheet" family's generic schematic actually looks like on
   a real Preview deployment for any of the 8 newly-mapped subcategories.
 - `retractable-banners`/`yard-signs`/`foam-board-signs` (signs-banners, real "banner" family) and
@@ -487,9 +494,11 @@ already-mapped or newly-mapped family; 2 via `QuoteOnlyConfigurator`).
   parsed-size override (no parseable printSpecs.size exists for them) — they rely on their
   family's existing fixed/customer-chosen-size default, same as before this phase. Not re-verified
   end-to-end this pass beyond confirming the Studio entry button itself appears.
-- Phase 4's own "exact before-and-after counts, explain every remaining exception" report deliverable
-  (a dedicated Phase-4 report document) has not yet been written as a standalone file — this
-  progress-doc section is that record for now.
+- ~~Phase 4's own "exact before-and-after counts, explain every remaining exception" report
+  deliverable has not yet been written~~ -- done this round: `docs/ROUND-5B-SECTION-05-CATALOGUE-
+  EXCEPTION-REPORT.md` (the original exception report this phase's work was answering) updated
+  with a full 2026-12-30 section covering every field the Final Completion Directive's Phase 4
+  asks for, per product kind.
 
 ## Phase 5 — final professional Canvas Studio
 

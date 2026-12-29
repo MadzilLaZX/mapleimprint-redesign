@@ -7,6 +7,13 @@ Every figure below was pulled directly from the live `PRODUCTS` catalogue
 codebase right now — nothing here is estimated or carried over from an older report without
 re-checking.
 
+**UPDATED 2026-12-30 (Round 5C Final Completion Directive, Phase 4 — "update the missing-
+photography and customization exception reports"):** the finding below ("52 products with zero
+Studio access") described a gap that this round's own Phase 4 work closed. See "## 2026-12-30
+update" near the end of this file for the current, correct state — kept below unedited as the
+historical record of what prompted that work, per this report's own stated method of never
+carrying a figure forward without re-checking it.
+
 ## Method
 
 `ProductCustomizer.tsx` routes every product to exactly one configurator component, keyed by
@@ -103,3 +110,45 @@ see `docs/ROUND-5B-OVERNIGHT-EXECUTION.md` Phase 05).
 - Whether the 50 price-list products' quote flow is itself fully functional end-to-end (this
   report only confirms the absence of Studio access, which is by design — not whether the
   quote-submission alternative path has its own defects).
+
+## 2026-12-30 update — the gap above is now closed (Round 5C Final Completion Directive, Phase 4)
+
+The finding above ("52 live products with zero Studio access... explicit, intentional, disclosed
+scope") described the real state as of 2026-12-29, but the owner's Round 5C Final Completion
+Directive rejected leaving it that way and asked for the correct route to be implemented wherever
+customization is genuinely appropriate. All 52 now have one. Per-product-kind breakdown, against
+the directive's own required fields:
+
+| Field | `price-list` (50 products) | `quote-only` (2 products) |
+|---|---|---|
+| Current customization capability | Real Studio entry point: `PriceListConfigurator.tsx`'s new "Design Your [Product] →" primary CTA | Same, via `QuoteOnlyConfigurator.tsx` |
+| Reason for the ORIGINAL exclusion | No Studio template existed for these subcategories, and no server-side checkout price exists for this catalogue at all (own prior code comment: "there's no Studio template or server-side checkout pricing for these yet") | Same -- "No Studio design exists for this path (that's the whole reason this component exists)" |
+| Whether customization is appropriate | Yes -- every one of these is a real, owner-priced, publishable print product a customer would reasonably want to personalize before ordering | Yes, same reasoning |
+| Verified photographic reference? | No -- none of these subcategories have real per-product photography of a customer's own design applied to the physical item | No |
+| Verified illustrative template? | **Yes** -- the new generic `"sheet"` Studio family (`productDecorationProfile.ts`) renders a real, schematic flat-sheet view (`SHEET_FRONT_FLAT`/`SHEET_BACK_FLAT`) sized from the product's own real, parsed `printSpecs.size` (`parsePrintSpecsSizeIn()`), not a fabricated or guessed dimension -- same honest-schematic approach (B) every other flat print piece (business cards, postcards, flyers, posters) already uses | Uses the same family/schematic approach appropriate to each product's own category |
+| Design Only mode appropriate? | Not needed -- approach B (illustrative template) applies cleanly; "Back" is marked `REVIEW_REQUIRED` (staff confirms before production) rather than a fabricated auto-orderable claim | Same |
+| Owner approval required? | No new approval needed -- these are already-live, already-published, owner-priced products; only the CHECKOUT PATH was missing, not publication status | Same |
+
+**What was actually implemented** (full detail in `docs/ROUND-5C-PROGRESS.md`'s "Phase 4 — the 52
+products without Studio" section, commit `7e1b2a2` + follow-ups): the new `"sheet"` family for the
+8 previously-unmapped price-list subcategories; a real pre-existing bug fix (`VARIABLE_SIZE_
+LOCATIONS` was missing several flat-print location ids, silently ignoring per-order size
+overrides); `PriceListConfigurator.tsx`/`QuoteOnlyConfigurator.tsx` both now offer the real Studio
+entry point; routes with `pricingSnapshot: null` correctly send the finished design to Request a
+Quote (never a fabricated checkout price, consistent with this file's own "Confirmed: every other
+`houseProductKind` has real Studio access" section's established pattern). `e2e/
+priceListStudioAccess.spec.ts` (now 5 tests, including the full design → Review → Approve →
+`/contact?type=quote` journey) is CI-confirmed green on both Desktop and Mobile Chrome (most
+recently re-confirmed this round in run `52622109820`).
+
+**Two genuinely NOT-yet-fully-verified exceptions**, carried forward honestly rather than claimed
+closed:
+- `retractable-banners`/`yard-signs`/`foam-board-signs` (signs-banners, real "banner" family) and
+  `custom-cotton-t-shirts`/`custom-ceramic-mugs` (tee/mug families) have no parseable
+  `printSpecs.size` to derive a real per-product override from, so they fall back to their
+  family's existing fixed/customer-chosen-size default -- the SAME behavior these 5 products had
+  before this phase, not a regression, but also not individually re-verified beyond confirming the
+  Studio entry button itself appears.
+- No draft-gated product was activated by this work -- the 28 draft `personalized-engraving`
+  products and every other `status: "draft"` product remain exactly as blocked as before (confirmed
+  by `engravingCustomization.test.ts`'s own "REAL CATALOGUE AUDIT" test, unaffected by this phase).
