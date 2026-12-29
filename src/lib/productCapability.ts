@@ -40,13 +40,14 @@ export interface ProductCapability {
   /** True only for "bundle" -- the sole kind priced/purchased by case quantity rather than a
    *  single unit price. */
   requiresCaseQuantity: boolean;
-  /** True for "quote-only" and "canvas-print" -- no automated online price exists at all for
-   *  either (canvas-print still gets a real Studio editor, unlike plain quote-only, but the exit
-   *  flow is identical: Request a Quote, never checkout -- see canvasPrintCustomization.ts).
+  /** True for "quote-only", "canvas-print", and "engraving" -- no automated checkout exists for
+   *  any of the three (canvas-print and engraving still get a real Studio editor, unlike plain
+   *  quote-only, but the exit flow is identical: Request a Quote, never checkout -- see
+   *  canvasPrintCustomization.ts / engravingCustomization.ts).
    *  NOTE: unread by any runtime gating code today -- StudioClient derives its own quote-routing
-   *  per product type (drinkwareConfigFor/canvasPrintConfigFor), not from this field; kept
-   *  accurate here anyway since this object is the documented single source of truth for what each
-   *  kind means. */
+   *  per product type (drinkwareConfigFor/canvasPrintConfigFor/engravingConfigFor), not from this
+   *  field; kept accurate here anyway since this object is the documented single source of truth
+   *  for what each kind means. */
   requiresQuote: boolean;
 }
 
@@ -56,11 +57,15 @@ function capabilityFor(kind: ProductCapabilityKind): ProductCapability {
     canPurchaseBlank: kind === "apparel",
     canCustomizeOnline: kind !== "bundle" && kind !== "price-list" && kind !== "quote-only",
     requiresCaseQuantity: kind === "bundle",
-    // "engraving" deliberately excluded: every entry's startingPrice is a real, owner-set flat
-    // "Suggested sell CAD" price already covering the finished personalized item (see
-    // engravingCatalogDraft.ts's header) -- unlike canvas-print, no quote is needed once a
-    // product is approved off draft.
-    requiresQuote: kind === "quote-only" || kind === "canvas-print",
+    // Round 5C Final Completion Directive: flipped to require a quote, per the owner's explicit
+    // confirmation that engraving should follow docs/ROUND-5C-REQUIREMENTS.md's original
+    // "personalized engraving quotation" requirement, not an instant-checkout flat price --
+    // despite every entry's startingPrice being a real, owner-set flat "Suggested sell CAD" price
+    // (see engravingCatalogDraft.ts's header). That pricing logic is preserved unchanged
+    // (calculateEngravingTotalCents, engravingCustomization.ts) for a straightforward future
+    // flip back to instant checkout -- see engravingConfigFor()'s own comment, the single
+    // centralized place that change would be made.
+    requiresQuote: kind === "quote-only" || kind === "canvas-print" || kind === "engraving",
   };
 }
 

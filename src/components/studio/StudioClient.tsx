@@ -33,6 +33,7 @@ import { chartForFamily, floorPrintingSubtotal } from "@/lib/studio/pricing";
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
 import { canvasPrintConfigFor } from "@/lib/studio/canvasPrintCustomization";
+import { engravingConfigFor } from "@/lib/studio/engravingCustomization";
 import { parseCanvasFrameAndDepth, splitCanvasColourName, buildCanvasColourName } from "@/lib/studio/canvasFrameDepth";
 import { canvasPrintOptionsFor, canvasPrintSizesFor, parseSizeIn } from "@/lib/houseProducts/wallArtsCatalog";
 import { engravingAnswersSessionKey, type EngravingAnswer } from "@/lib/studio/engravingPersonalization";
@@ -677,13 +678,20 @@ export function StudioClient({ projectId }: { projectId: string }) {
   // Canvas prints (Round 4) share the same "no automated price, route to Request a Quote" pattern
   // as drinkware, but have no vessel to resolve — see canvasPrintCustomization.ts.
   const canvasPrintConfig = project ? canvasPrintConfigFor(project) : null;
+  // Round 5C Final Completion Directive: personalized engraving has a real, flat automated price
+  // (calculateEngravingTotalCents), so the generic "null pricingSnapshot" fallback below would
+  // never catch it -- but the owner's own original requirements explicitly call for "personalized
+  // engraving quotation," same family as drinkware/canvas, not an instant cart add. Must be listed
+  // explicitly here, same as those two, rather than relying on that fallback.
+  const engravingConfig = project ? engravingConfigFor({ categorySlug: project.categorySlug }) : null;
   // Round 5 Phase 2: generalizes the existing drinkware/canvas-print "no automated price, route to
   // Request a Quote" pattern to EVERY product family, not just those two. Any DesignProject genuinely
   // created with a null pricingSnapshot (e.g. apparel-capability products with no print-cost chart,
   // like hats-accessories/bags -- see ApparelCustomizer's quoteOnly branch) must route to quote here
   // too, or `handleApproveAndAddToCart`'s `if (!requiresQuote && !priceBreakdown) return;` guard
   // silently no-ops the Approve button with no feedback. Never fabricates a price either way.
-  const requiresQuote = drinkwareConfig?.requiresQuote ?? canvasPrintConfig?.requiresQuote ?? (project ? !project.pricingSnapshot : false);
+  const requiresQuote =
+    drinkwareConfig?.requiresQuote ?? canvasPrintConfig?.requiresQuote ?? engravingConfig?.requiresQuote ?? (project ? !project.pricingSnapshot : false);
   // Priority 8 (non-destructive configuration changes): only the canvas family has real,
   // disclosed depth/frame options with zero effect on print-area geometry -- see
   // CanvasOptionsEditor's own comment for why size itself stays out of scope here.

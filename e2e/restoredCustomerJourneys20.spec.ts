@@ -138,7 +138,14 @@ test("JOURNEY 6 -- engrave one passport holder: product page -> Studio -> Approv
   await page.getByLabel("Edit text").press("Enter");
 
   await page.getByRole("button", { name: "Review", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Approve|Request a Quote/i })).toBeVisible({ timeout: 10_000 });
+  // Round 5C Final Completion Directive: engraving now genuinely routes through Request a Quote
+  // (engravingConfigFor()'s requiresQuote, per the owner's explicit confirmation matching
+  // docs/ROUND-5C-REQUIREMENTS.md's "personalized engraving quotation") -- carried the rest of the
+  // way, same proven pattern as JOURNEY 3/4/5 and priceListStudioAccess.spec.ts's own Approve click.
+  const approveButton6 = page.getByRole("button", { name: "Approve & Request a Quote" });
+  await expect(approveButton6).toBeVisible({ timeout: 10_000 });
+  await approveButton6.click();
+  await expect(page).toHaveURL(/\/contact\?type=quote/, { timeout: 15_000 });
 });
 
 test("JOURNEY 7 -- engrave one bamboo cutting board (a different live engraving product, same mechanism)", async ({ page }) => {
@@ -157,7 +164,12 @@ test("JOURNEY 7 -- engrave one bamboo cutting board (a different live engraving 
   await page.getByLabel("Edit text").press("Enter");
 
   await page.getByRole("button", { name: "Review", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Approve|Request a Quote/i })).toBeVisible({ timeout: 10_000 });
+  // Carried the rest of the way, same as JOURNEY 6 above -- "same mechanism" now actually
+  // demonstrated end to end, not just asserted at the button-visible stage.
+  const approveButton7 = page.getByRole("button", { name: "Approve & Request a Quote" });
+  await expect(approveButton7).toBeVisible({ timeout: 10_000 });
+  await approveButton7.click();
+  await expect(page).toHaveURL(/\/contact\?type=quote/, { timeout: 15_000 });
 });
 
 test("JOURNEY 8 -- customize an irregular product using Blank Studio (a generic gifts-promo item, Mode C)", async ({ page }) => {

@@ -173,6 +173,42 @@ test("CUSTOM / SECURITY: canvas prints are rejected to Request a Quote even with
   if (!result.ok) assert.match(result.reason, /priced by quote/i);
 });
 
+// SECURITY (Round 5C): engraving routing flipped to quote-only this round (docs/
+// ROUND-5C-REQUIREMENTS.md's "personalized engraving quotation"). This also surfaced a REAL,
+// pre-existing bug: this branch used to key on `houseProductKind === "engraving"`, but none of the
+// 18 currently-LIVE engraving-slug products (jotoGiftsCatalog.ts) set that field -- only the 28
+// still-draft ones do -- so for the live catalogue this branch was unreachable dead code, and a
+// CUSTOM engraving checkout fell through to the final browser-supplied-pricingSnapshot fallback,
+// letting a tampered low price (RLS lets a session PATCH its own DesignProject) through uncaught.
+// Uses the REAL live "engraving-leather-passport-holder-pack-5" product (not status: "draft",
+// unlike the test below) specifically so this proves the live catalogue path, not a synthetic one.
+test("CUSTOM / SECURITY: a real LIVE engraving product is rejected to Request a Quote even with a fabricated, suspiciously-low pricingSnapshot (not charged via the client-controlled fallback)", async () => {
+  const frozen = {
+    frozenAt: new Date().toISOString(),
+    frozenRevision: 1,
+    designSnapshot: frozenApparelSnapshot({
+      categorySlug: "personalized-engraving",
+      subcategorySlug: "business-gifts",
+      productSlug: "engraving-leather-passport-holder-pack-5",
+      colourName: "Blue",
+      sizeBreakdown: [{ size: "Personalized", qty: 5 }],
+      totalQuantity: 5,
+      pricingSnapshot: {
+        unitBasePrice: 0.01,
+        designFee: 0,
+        chartFirstLocationCost: 0,
+        chartAdditionalLocationCost: 0,
+        quantity: 5,
+        total: 0.05,
+        printRuleVersion: "fabricated",
+      },
+    }),
+  };
+  const result = await priceCartItem(customItem({ designFrozenRevision: 1 }), fakeSupabase({ "design-1": frozen }));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.reason, /priced by quote/i);
+});
+
 // SECURITY (Round 5 Phase 3): price-list house products (printCatalogue.ts -- loyalty cards,
 // letterhead, rack cards, ...) are ordered entirely by quote (PriceListConfigurator.tsx's own
 // "Request this order" button never adds a cart item at all) -- the real UI never offers a

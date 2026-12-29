@@ -12,7 +12,7 @@ import { quoteBusinessCard, type CardQuoteInput } from "@/lib/houseProducts/pric
 import { quotePostcard, type PostcardQuoteInput } from "@/lib/houseProducts/pricing/postcards";
 import { quoteFlyer, type FlyerQuoteInput } from "@/lib/houseProducts/pricing/flyers";
 import { isQuoteError } from "@/lib/houseProducts/pricing/types";
-import { calculateEngravingTotalCents } from "@/lib/studio/engravingCustomization";
+import { calculateEngravingTotalCents, engravingConfigFor, isEngravingProduct } from "@/lib/studio/engravingCustomization";
 import type { DesignProjectRecord } from "@/lib/studio/types";
 import { buildProductId } from "./packagingProfiles";
 import { inventoryProvider as defaultInventoryProvider, type InventoryProvider } from "./inventoryProvider";
@@ -299,14 +299,37 @@ export async function priceCartItem(
       };
     }
 
-    // Engraving (Round 4 Phase 12): a flat, owner-set per-item price (startingPrice) that no
-    // configurator field (name/font/colour/shape/...) changes -- unlike every other kind below,
-    // there's no quoteX()/chart formula to recompute, just the catalogue's own number times
-    // quantity. Checked first, before the generic dispatch, and deliberately ignores
-    // snapshot.pricingSnapshot entirely (RLS lets a session PATCH its own DesignProject row,
-    // including pricingSnapshot, so trusting any client-posted figure here -- even as a fallback
-    // -- would let a customer set their own price for a real, instant-checkout product).
-    if (underlyingProduct.houseProductKind === "engraving") {
+    // Engraving (Round 4 Phase 12; routing flipped to quote-only in Round 5C per the owner's
+    // explicit confirmation -- docs/ROUND-5C-REQUIREMENTS.md's "personalized engraving quotation"):
+    // a CUSTOM (personalized) engraving design is now priced-by-quote, same guardrail shape as
+    // drinkware/canvas-prints above -- Studio's own finish flow (StudioClient.tsx's requiresQuote,
+    // sourced from this same engravingConfigFor()) never offers a cart path for one anymore, but
+    // POST /api/studio itself never enforced that, so a CUSTOM line created by calling the checkout
+    // route directly would otherwise still reach the instant-checkout pricing below. The flat,
+    // owner-set per-item pricing logic (calculateEngravingTotalCents) is deliberately PRESERVED,
+    // not deleted -- flipping engravingConfigFor()'s requiresQuote back to false is the single,
+    // centralized change needed to re-enable instant checkout here and in StudioClient together.
+    //
+    // SECURITY (found this round verifying the quote-routing change): this branch previously
+    // matched on `underlyingProduct.houseProductKind === "engraving"` -- but NONE of the 18
+    // currently-LIVE engraving-slug products (jotoGiftsCatalog.ts) actually set that field; only
+    // the 28 still-draft entries (engravingCatalogDraft.ts) do. So for the entire live catalogue,
+    // this branch was unreachable dead code, and a CUSTOM engraving checkout fell through all the
+    // way to the final "browser-supplied pricingSnapshot" fallback below -- a real, pre-existing
+    // price-tampering gap (RLS lets a session PATCH its own DesignProject's pricingSnapshot),
+    // despite an old comment on the price-list guard above claiming this was "already closed...for
+    // engraving." Switched to isEngravingProduct()'s categorySlug check, the same
+    // detection this module's own header comment establishes as authoritative specifically
+    // because houseProductKind isn't reliably present on the records this needs to match.
+    if (isEngravingProduct({ categorySlug: underlyingProduct.categorySlug })) {
+      const engravingConfig = engravingConfigFor({ categorySlug: underlyingProduct.categorySlug });
+      if (engravingConfig?.requiresQuote) {
+        return {
+          ok: false,
+          cartItemId: item.id,
+          reason: "Custom engraving is priced by quote — please submit it through Request a Quote so we can confirm your order.",
+        };
+      }
       if (typeof underlyingProduct.startingPrice !== "number") {
         return { ok: false, cartItemId: item.id, reason: "This design has no valid pricing." };
       }

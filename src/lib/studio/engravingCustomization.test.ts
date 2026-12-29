@@ -14,10 +14,10 @@ test("isEngravingProduct: false for every other category, including the catalogu
   assert.equal(isEngravingProduct({ categorySlug: "drinkware" }), false);
 });
 
-test("engravingConfigFor: returns a single 'engraving-face' location, requiresQuote false, for a real engraving category", () => {
+test("engravingConfigFor: returns a single 'engraving-face' location, requiresQuote true (routes through Request a Quote, per docs/ROUND-5C-REQUIREMENTS.md's 'personalized engraving quotation'), for a real engraving category", () => {
   assert.deepEqual(engravingConfigFor({ categorySlug: "personalized-engraving" }), {
     locations: ["engraving-face"],
-    requiresQuote: false,
+    requiresQuote: true,
   });
 });
 

@@ -19,7 +19,7 @@ export interface EngravingProductLike {
 
 export interface EngravingCustomizationConfig {
   locations: ["engraving-face"];
-  requiresQuote: false;
+  requiresQuote: true;
 }
 
 export function isEngravingProduct(product: EngravingProductLike): boolean {
@@ -44,7 +44,13 @@ export function isUnverifiedEngravingDimensionProduct(productSlug: string): bool
 
 export function engravingConfigFor(product: EngravingProductLike): EngravingCustomizationConfig | null {
   if (!isEngravingProduct(product)) return null;
-  return { locations: ["engraving-face"], requiresQuote: false };
+  // Round 5C Final Completion Directive: the owner's own original requirements (docs/
+  // ROUND-5C-REQUIREMENTS.md, "personalized engraving quotation") explicitly expect engraving to
+  // route through Request a Quote, same family as drinkware/canvas -- not straight to cart. This
+  // was flipped from false, where it had never actually been wired into StudioClient's own
+  // requiresQuote resolution at all (confirmed via a real CI trace: clicking Approve on a real
+  // engraving product just added it to the cart and never navigated anywhere).
+  return { locations: ["engraving-face"], requiresQuote: true };
 }
 
 /** The ONLY safe source of an engraving line's price: the catalogue's own, owner-set
