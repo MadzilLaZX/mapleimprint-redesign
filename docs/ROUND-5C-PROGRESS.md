@@ -78,11 +78,34 @@ building real coverage for the unlocated journeys, is the real remaining work fo
 
 ## Phase 3 — 10-step fulfillment simulation
 
-Status: **NOT STARTED this round.**
+Status: **First-pass inventory done this round against real, already-existing internal-handler
+tests** (not a disconnected demo -- every row below exercises the actual production code path:
+`fulfillOrder.ts`, `orderFulfillment.ts`, `checkoutAttemptState.ts`, `fulfillOrderN8nPayload.ts`,
+the refund-tracking migration's real trigger logic). Checked precisely which of these `npm test`
+(CI's `unit-tests` job) actually runs today, not assumed -- `package.json`'s `test` script's full
+command was read directly.
 
 | Step | Requirement | Status | Evidence |
 |---|---|---|---|
-| 1–10 | (see requirements doc) | Not yet assessed | — |
+| 1 | Customer completes an order | Candidate | `checkoutAttemptState.test.ts` (12 tests, runs in CI) covers the real order-creation/attempt-reuse decision logic `/api/checkout/pay` itself uses |
+| 2 | Order becomes legitimately paid | Candidate | `fulfillOrder.integration.test.ts` -- "decline followed by a successful retry: both tables end up consistent" -- **gated `{ skip: !hasCredentials }`, requires real remote Supabase credentials this CI does NOT provide, and is NOT in `npm test`'s file list at all** -- exists but unverified in CI today |
+| 3 | Fulfillment information is assembled | Candidate | `fulfillOrderN8nPayload.test.ts` (7 tests, runs in CI) -- "includes explicit order/payment status, the amount breakdown, fulfillment method, and each line's own price" |
+| 4 | Correct artwork references are included | Candidate | `fulfillOrderN8nPayload.test.ts` -- "every line's own design data is kept separate, never merged"; also Phase 7's `fileInventory.test.ts`/`buildZipArchive.test.ts` (both run in CI) |
+| 5 | Unique order folder information is prepared | Candidate | `buildZipArchive.test.ts` (runs in CI) -- "each line's files land under a slugified `<lineIndex>-<product-name>/` folder" |
+| 6 | Staff receives correct production instructions in the simulated handoff | Candidate | `fulfillOrderN8nPayload.test.ts` (runs in CI) -- the real n8n payload shape, field names matching exactly what the real fetch body sends |
+| 7 | Duplicate events do not duplicate fulfillment | Candidate | `fulfillOrder.integration.test.ts` -- "duplicate webhook delivery for an already-PAID order is a safe no-op" -- **same credentials gap as step 2, not confirmed running in CI**; `refundTracking.pglite.test.ts` (runs in CI, real embedded Postgres, no external credentials needed) separately covers the identical double-count/out-of-order-event shape for refund webhooks specifically |
+| 8 | Retry behavior is safe | Candidate | `fulfillOrder.integration.test.ts` -- "two concurrent callbacks for the same order never both win the transition" -- **same credentials gap**; `fulfillmentMultiInstance.test.ts`/`fulfillmentNotificationRetrySweep.test.ts` (both run in CI) cover retry safety for the notification side specifically |
+| 9 | Cancelled orders are handled correctly | Candidate (runs in CI) | `checkoutAttemptState.test.ts:42` -- "a CANCELLED order is never silently resurrected by a stale retry -- rejected, customer must start a new checkout" |
+| 10 | Refunded orders are handled correctly | Strong candidate (runs in CI, real embedded Postgres) | `refundTracking.pglite.test.ts` (12 tests) -- partial/full refunds, the exact double-count bug class, out-of-order webhook events, refundedCents can never go negative (DB check constraint), cross-order isolation |
+
+**Honest summary**: every one of the 10 steps has a real candidate test exercising the actual
+production code, a materially stronger starting position than Phase 2's 40 journeys. The one
+real, disclosed gap: steps 2/7/8's strongest evidence (`fulfillOrder.integration.test.ts`) requires
+real Supabase credentials this CI does not provide and is not wired into `npm test` at all --
+today it can only run in a session with those credentials manually configured, so its coverage is
+currently unverified in CI, not failing. None of the "Candidate" rows have been re-read in full to
+confirm the directive's own anti-patterns are avoided (a mocked payment success isn't genuine
+Sandbox verification, etc.) -- that confirmation pass is the remaining work for this phase.
 
 ## Phase 4 — the 52 products without Studio
 
