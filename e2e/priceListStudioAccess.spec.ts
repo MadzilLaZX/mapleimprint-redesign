@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { installQuoteMocks } from "./quoteMocks";
+import { completeQuoteWizard } from "./helpers";
 
 // Round 5C Phase 4: the owner rejected a blanket "52 products have no Studio access by deliberate
 // design" exclusion from the prior round's exception report. Of those 52, 50 price-list products
@@ -56,6 +58,12 @@ test("a quote-only product (product-labels-sheets) also offers a real Studio ent
 });
 
 test("approving a 'sheet' family design routes to Request a Quote, never a fabricated checkout price (no priced checkout path exists for this catalogue)", async ({ page }) => {
+  // Round 5C Final Completion Directive Phase 2: a prior attempt (commit 97f315d, reverted as
+  // 0126f8e) added the completeQuoteWizard() call below without this mock -- the wizard's real
+  // submit then hit the real, unmocked /api/quote (which needs Supabase credentials this
+  // environment doesn't have), so "Request submitted" never appeared. installQuoteMocks() is the
+  // same fix studioCanvasPrintJourney.spec.ts's JOURNEY 14/30 already use for this exact wizard.
+  await installQuoteMocks(page);
   await page.goto("/products/business-printing/stationery/loyalty-cards");
   await page.getByRole("button", { name: /Design Your Loyalty Cards/ }).click();
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
@@ -74,4 +82,9 @@ test("approving a 'sheet' family design routes to Request a Quote, never a fabri
   await expect(approveButton).toBeVisible({ timeout: 10_000 });
   await approveButton.click();
   await expect(page).toHaveURL(/\/contact\?type=quote/, { timeout: 15_000 });
+
+  // Round 5C Final Completion Directive Phase 2: previously stopped at the handoff URL, never
+  // proving the quote actually submits -- carries it the rest of the way through the real wizard,
+  // same as JOURNEY 14/30 (studioCanvasPrintJourney.spec.ts) already do for the canvas family.
+  await completeQuoteWizard(page, { projectType: "Business printing", expectPrefilledDescription: true });
 });
