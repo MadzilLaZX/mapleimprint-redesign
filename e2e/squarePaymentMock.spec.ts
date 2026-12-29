@@ -19,12 +19,18 @@ import { mockCheckoutQuote, mockSquareSdk, mockSquareSdkUnavailable } from "./he
  *  nothing on the page for them to find. Confirmed via this exact CI run's logs (`gh run
  *  52601878021`): all 6 tests failed identically, every one immediately after
  *  addBlankItemAndReachCheckout() with "element(s) not found" for whichever real-payment-UI
- *  element that specific test looked for next. Skipping cleanly here (rather than leaving these
- *  as red failures that look like real regressions) until this suite has its own dedicated run
- *  path with CHECKOUT_DISABLED genuinely unset -- NOT attempted by loosening e2e-playwright.yml's
- *  own CHECKOUT_DISABLED force-set, which is correct and must not be weakened. Same
+ *  element that specific test looked for next. Skipping cleanly in THAT pipeline (rather than
+ *  leaving these as red failures that look like real regressions), via the
  *  test.skip(condition, reason) pattern e2e/uat/liveAcceptance.spec.ts already uses for its own
- *  environment-dependent limitation. */
+ *  environment-dependent limitation.
+ *
+ *  RESOLVED (Round 5C Phase 1, Final Completion Directive): this file now has its own dedicated,
+ *  isolated CI workflow -- .github/workflows/checkout-isolated.yml -- which leaves
+ *  CHECKOUT_DISABLED unset (so SquarePaymentSection genuinely renders) and runs ONLY this file.
+ *  Every test below runs for real there; the skip guard above only ever fires in
+ *  e2e-playwright.yml, which must keep CHECKOUT_DISABLED=true permanently. See that workflow
+ *  file's own header comment for the full list of isolation guarantees (no real Square
+ *  credentials, no real Supabase writes, no real payment possible). */
 
 async function addBlankItemAndReachCheckout(page: import("@playwright/test").Page) {
   test.skip(
@@ -136,4 +142,36 @@ test("double-click prevention -- clicking Pay repeatedly while a request is in f
   await page.waitForURL(/\/order\/MO-TESTFAKE2\/confirmation/, { timeout: 15_000 });
   expect(await square.tokenizeCallCount()).toBe(1);
   expect(payCalls).toBe(1);
+});
+
+test("refresh during checkout -- a real page reload never loses the cart, never crashes, and the customer can still complete payment afterward", async ({ page }) => {
+  const square = await mockSquareSdk(page);
+  await page.route("**/api/checkout/pay", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, orderReference: "MO-TESTFAKE-REFRESH" }) }),
+  );
+  await addBlankItemAndReachCheckout(page);
+
+  // A real reload (not navigation) -- re-runs mockCheckoutQuote's route registration too, since
+  // Playwright's page.route() handlers are per-page, not per-navigation, so they survive this.
+  await page.reload();
+
+  // The cart itself (localStorage-backed, CartProvider) must survive the reload -- confirmed by
+  // the order summary re-rendering the same real product, not an empty-cart redirect/crash.
+  await expect(page.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible({ timeout: 10_000 });
+
+  // The contact form and fulfillment selection are plain React state, not persisted across a
+  // reload -- that's ordinary checkout UX, not a bug -- so the customer re-enters them exactly
+  // like a first-time visit, then completes the SAME payment flow already proven in the other
+  // tests in this file.
+  await page.getByLabel("Full name").fill("Test Customer");
+  await page.getByRole("textbox", { name: "Email" }).fill("test-customer@example.com");
+  await page.getByLabel("Phone").fill("6135550123");
+  await page.getByRole("button", { name: "Free Local Pickup — Ottawa" }).click();
+
+  const payButton = page.getByRole("button", { name: /^Pay \$/ });
+  await expect(payButton).toBeEnabled({ timeout: 15_000 });
+  await payButton.click();
+
+  await page.waitForURL(/\/order\/MO-TESTFAKE-REFRESH\/confirmation/, { timeout: 15_000 });
+  expect(await square.tokenizeCallCount()).toBe(1);
 });

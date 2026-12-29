@@ -1,0 +1,129 @@
+name: Isolated checkout payment tests
+
+# Round 5C Phase 1 (owner's Final Completion Directive) -- "The Square payment mock being skipped
+# is an honest classification, but it remains an outstanding testing gap. Build a dedicated,
+# isolated checkout testing workflow... Keep the existing e2e workflow's CHECKOUT_DISABLED=true
+# protection unchanged."
+#
+# e2e-playwright.yml force-sets CHECKOUT_DISABLED=true for every job it runs, by deliberate,
+# permanent design (that file's own header comment: "this job must never be able to exercise a
+# real checkout path, in CI or anywhere else") -- confirmed this round, via a real failed CI run,
+# that this means SquarePaymentSection.tsx never renders there, so e2e/squarePaymentMock.spec.ts
+# can never exercise anything in that pipeline. That workflow is deliberately NOT touched by this
+# one: this file is a SEPARATE, narrowly-scoped workflow, not a modification of it.
+#
+# This workflow runs ONLY e2e/squarePaymentMock.spec.ts (hardcoded below, not an input -- there is
+# deliberately no way to point this workflow at any other spec file, so it can never become a
+# general-purpose "run anything with checkout enabled" runner by accident) against a real `next
+# dev` server with CHECKOUT_DISABLED left unset (its documented default is false --
+# checkoutKillSwitch.ts), so the real SquarePaymentSection genuinely renders. Every safety
+# guarantee the directive asked for:
+#
+#   - "Square SDK behavior is mocked" / "No real payment can occur": the spec file's own
+#     mockSquareSdk()/mockSquareSdkUnavailable() helpers (e2e/helpers.ts) replace window.Square
+#     entirely and stub out **/square.js at the browser network layer -- Square's real CDN script
+#     is never fetched, and /api/checkout/pay itself is intercepted by page.route() for every test
+#     that reaches payment, so the real Next.js route handler is never even invoked. No Square
+#     account, Sandbox or Production, is ever contacted.
+#   - "No Production credentials are available": NEXT_PUBLIC_SQUARE_APPLICATION_ID and
+#     NEXT_PUBLIC_SQUARE_LOCATION_ID below are literal, obviously-fake placeholder strings, not
+#     secrets -- SquarePaymentSection only needs them to be non-empty (it never validates them
+#     against a real Square project; see the component's own `!appId || !locationId` guard), and
+#     window.Square.payments(appId, locationId) is itself entirely faked by mockSquareSdk, so
+#     these values are never actually used for anything beyond passing that truthiness check.
+#     SQUARE_ACCESS_TOKEN / server-side Square credentials are never set here at all.
+#   - "No real customer data is accessed" / disposable storage: same NEXT_PUBLIC_SUPABASE_URL/
+#     ANON_KEY staging secrets e2e-playwright.yml already reuses (never Production -- enforced by
+#     playwright.config.ts's refuseIfProductionSupabaseUrl check, which fails this run closed if
+#     that secret is ever pointed at the known Production project). SUPABASE_SERVICE_ROLE_KEY
+#     stays unset, same as every other workflow in this repo. The one real server-side route this
+#     spec's helper (addBlankItemAndReachCheckout) touches before reaching payment --
+#     /api/checkout/quote -- is itself mocked by mockCheckoutQuote() at the browser network layer,
+#     same as e2e-playwright.yml's own convention; nothing here writes to Supabase.
+#   - "No external fulfillment automation... no real emails... no real shipping labels": nothing
+#     in this spec ever reaches a real /api/checkout/pay execution (see above), so none of the
+#     server-side logic that would trigger those (markOrderPaidAndNotify, Chit Chats, Resend) ever
+#     runs either.
+#   - "Ensure unexpected external requests fail safely": playwright.config.ts's own network
+#     posture (e2e/README.md) applies unchanged here -- every Supabase-backed route this suite
+#     touches is intercepted before it reaches the dev server, and the Square CDN script URL is
+#     explicitly stubbed, not merely left unmocked and hoped-for.
+#   - "Do not weaken any Production guard or introduce a publicly accessible checkout bypass":
+#     this workflow has no effect on any deployed environment -- it only starts a throwaway `next
+#     dev` server inside this one ephemeral GitHub-hosted runner, destroyed when the job ends.
+#     CHECKOUT_DISABLED's Production value (and Preview's) is controlled entirely by Vercel's own
+#     project environment variables, never by anything in this repo's CI config.
+#
+# workflow_dispatch only -- deliberately no push trigger, so this never runs automatically on
+# every commit (the directive's own "avoid unnecessary CI usage" instruction). Trigger with:
+#   gh workflow run checkout-isolated.yml --ref round5/functional-completion-and-pricing-integrity
+on:
+  workflow_dispatch:
+
+jobs:
+  checkout-isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ["Desktop Chrome", "Mobile Chrome"]
+    steps:
+      - name: Check required secrets are set
+        run: |
+          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "::error::NEXT_PUBLIC_SUPABASE_URL and/or NEXT_PUBLIC_SUPABASE_ANON_KEY repo secrets are not set. Refusing to start the dev server without them."
+            exit 1
+          fi
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - uses: actions/checkout@v4
+
+      - name: Write .env.local for the next dev server (gitignored, destroyed with the runner)
+        run: |
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          } > .env.local
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright's Chromium (only browser this repo uses)
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the isolated checkout spec (CHECKOUT_DISABLED deliberately left unset)
+        env:
+          # Deliberately absent: CHECKOUT_DISABLED (left unset -> defaults to false, see
+          # checkoutKillSwitch.ts), NEXT_PUBLIC_SUPABASE_URL/ANON_KEY (see the header comment),
+          # SUPABASE_SERVICE_ROLE_KEY, and any real Square credential.
+          NEXT_PUBLIC_SQUARE_ENVIRONMENT: "sandbox"
+          NEXT_PUBLIC_SQUARE_APPLICATION_ID: "sandbox-isolated-ci-fake-app-id"
+          NEXT_PUBLIC_SQUARE_LOCATION_ID: "ISOLATED-CI-FAKE-LOCATION-ID"
+        run: npx playwright test e2e/squarePaymentMock.spec.ts --project "${{ matrix.project }}"
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-isolated-report-${{ strategy.job-index }}
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Upload failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-isolated-results-${{ strategy.job-index }}
+          path: test-results/
+          retention-days: 14
