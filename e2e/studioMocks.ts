@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { DesignSideType } from "@/lib/studio/types";
 
 /** Mocks every Supabase-backed Studio API route at the browser network layer, so a real-browser
  *  Studio test exercises the ACTUAL client-side React/Konva/Three.js code for real, while never
@@ -119,9 +120,12 @@ function sidesForProject(
   // record's "front"/"side-1", which is exactly what happened before this fix (confirmed via
   // a real frozen design snapshot showing BOTH sides as `{id:"side-1",sideType:"front"}`).
   const { printAreaWidth, printAreaHeight } = dims;
-  const sideTypes = Object.keys(savedObjectsBySide).filter((k) => !k.includes("::revised"));
+  // Object.keys() always widens to string[] regardless of the Record's key type -- cast back to
+  // DesignSideType since every real key this map ever holds comes from a PATCH's own
+  // side.sideType (a real DesignSideType the app itself sent), e.g. "left-sleeve" for Journey 23.
+  const sideTypes = Object.keys(savedObjectsBySide).filter((k) => !k.includes("::revised")) as DesignSideType[];
   if (sideTypes.length === 0) {
-    return [{ id: "side-1", sideType: opts.sideType, printAreaWidth, printAreaHeight, objects: [] }];
+    return [{ id: "side-1", sideType: opts.sideType as DesignSideType, printAreaWidth, printAreaHeight, objects: [] }];
   }
   return sideTypes.map((sideType, i) => ({
     id: `side-${i + 1}`,
