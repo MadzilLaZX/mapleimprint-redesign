@@ -58,16 +58,16 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 27 | Reopen and edit a cart design | Possibly `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F -- Edit design reopens the SAME design" | — |
 | 28 | Remove one design without affecting another | Possibly `restoredCustomerJourneys20.spec.ts:294` "JOURNEY 16C" (revising one design leaves another untouched -- same mechanism, not yet confirmed it covers *removal* specifically) | — |
 | 29 | Restore an abandoned cart | Candidate | `customerJourneysA_I.spec.ts:79` "JOURNEY G -- cart survives reload and navigating away and back" |
-| 30 | Submit a guest design quotation | Not yet located | — |
+| 30 | Submit a guest design quotation | Candidate (confirmed this round, was previously unlocated) | `studioCanvasPrintJourney.spec.ts:15` -- product page -> Studio -> Approve -> Request a Quote -> `completeQuoteWizard()` fills contact details and submits. Confirmed by code search (`QuoteWizard.tsx` has zero login/account/auth concept anywhere) that this site's quote flow has no non-guest mode at all -- every quote submission IS a guest submission, so this is a real, complete match, not an approximation |
 | 31 | Submit a Mystery Design request | Candidate | `customerJourneysA_I.spec.ts:60` "JOURNEY E" |
 | 32 | Submit a quote-only business printing request | Candidate (exact match, this session's own new test) | `priceListStudioAccess.spec.ts:44` "approving a 'sheet' family design routes to Request a Quote, never a fabricated checkout price" -- sheet family IS business-printing |
-| 33 | Complete a mobile homepage-to-checkout journey | Not yet located as one continuous journey (`visualResponsiveSweep.spec.ts` covers viewport sweeps, not a full mobile checkout flow) | — |
+| 33 | Complete a mobile homepage-to-checkout journey | Candidate (confirmed this round, was previously unlocated) | No SINGLE dedicated "mobile checkout" test exists, but `playwright.config.ts` runs the ENTIRE e2e/ suite against a real Pixel 5 device profile under the "Mobile Chrome" project (no per-project test filtering) -- so `customerJourneysA_I.spec.ts`'s "JOURNEY A/G/I" (homepage -> category -> product -> customize/blank -> cart -> checkout) and `studioToCartToQuote.spec.ts` already run as genuine mobile journeys, confirmed via a real CI run with `project=all` (run `52587345946`, both Desktop and Mobile Chrome jobs: success) |
 | 34 | Recover from an interrupted artwork upload | Not yet located (server-side `saveUpload.ts` now has real regression coverage per Phase 7, but no e2e test drives an interrupted upload through the real UI) | — |
 | 35 | Recover from a failed Sandbox payment | Candidate (mocked, not genuine Sandbox) | `squarePaymentMock.spec.ts` (this round's new Phase 9 work) -- genuine Sandbox failure recovery not yet separately proven |
 | 36 | Complete an isolated Sandbox order | Candidate (genuine Sandbox) | `e2e/uat/liveAcceptance.spec.ts` -- real Preview + real Sandbox, already exists |
-| 37 | Recover from unavailable shipping rates | Not yet located as a dedicated e2e test (server-side `ShippingRateUnavailableError` handling exists in `route.ts`, not yet confirmed exercised end-to-end) | — |
+| 37 | Recover from unavailable shipping rates | Candidate (found this round, was previously unlocated -- missed on the first pass because its filename doesn't mention shipping) | `checkoutOrderSummaryQuoteFailed.spec.ts:30` -- mocks a genuine `shippingUnavailable:true` quote response, confirms the honest "We never guess a shipping price" copy and a real "Request a Shipping Quote" recovery link/CTA, never a stuck total or a silently-wrong $0 |
 | 38 | Complete an Ottawa pickup journey | Candidate | `squarePaymentMock.spec.ts`'s `addBlankItemAndReachCheckout` helper already drives the real pickup path (this round's new work, not built FOR this journey specifically) |
-| 39 | Search for a product and customize it | Not yet located | — |
+| 39 | Search for a product and customize it | **Real product gap, not a test gap** (confirmed this round) | `Header.tsx:103-109` -- the header's "Search" button has NO `onClick` at all, purely decorative (`<MagnifyingGlass>` icon only). No search feature exists anywhere on the live site to test. Building real product search (indexing, results UI, a results page) is a substantial product feature, not a test -- flagged as real follow-up work, not attempted this round |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
 **Honest summary**: ~29 of 40 have at least a real candidate test (40 overlaps 19/27, each already
@@ -97,6 +97,19 @@ prior two hours: found nothing. No confirmed real database side effect, though w
 Supabase project CI's secret actually names can't be read from here to rule it out with full
 certainty. Fixed in the very next commit (`route.fallback()`); every run since has stayed fully
 mocked.
+
+**Disclosed CI-methodology gap, found and closed this round:** `e2e-playwright.yml`'s
+`workflow_dispatch` `project` input defaults to `"Desktop Chrome"` only (not `"all"`) -- every
+`gh workflow run e2e-playwright.yml` call this session (and, per the prior segment's summary,
+before it) that didn't explicitly pass `-f project=all` therefore only ever exercised Desktop
+Chrome, never Mobile Chrome, despite the suite genuinely being designed to run both (the matrix
+only expands to both for a `push` event, which never applies to this branch). Every earlier "CI
+confirmed"/"CI green" claim in this document from before this was caught should be read as
+Desktop-Chrome-confirmed only. Closed the gap by running the full suite with `-f project=all`
+(run `52587345946`): both Desktop Chrome and Mobile Chrome jobs succeeded, so there is no known
+real Mobile Chrome regression from any of this round's work -- but this is now disclosed rather
+than silently assumed, and future verification in this branch should pass `project=all` explicitly
+rather than relying on the default.
 
 ## Phase 3 — 10-step fulfillment simulation
 
