@@ -329,11 +329,17 @@ session's own fix changed the meaning of, even though the mock itself wasn't lit
 
 **External blockers:** none.
 
-**Next safe action:** push `0a53942` and trigger one more consolidated
-`validation.yml`/`e2e-playwright.yml` run covering everything in this phase (the engraving fix,
-the checkout empty-cart-flash fix, and this test correction together) to confirm a fully green
-baseline before moving on. Then: the 92-bag reconciliation (re-confirmed already, see below) and
-the Section 05 catalogue-wide exception report, per Section 21's priority order.
+**Confirmed green:** fresh consolidated `validation.yml`/`e2e-playwright.yml` run (`52563718988`/
+`52563727497`, against `5dc8a46`) — both **success**. Covers the engraving-dimension fix, the
+checkout empty-cart-flash fix, and this JOURNEY 16 test correction together. The catalogue-wide
+exception report (`docs/ROUND-5B-SECTION-05-CATALOGUE-EXCEPTION-REPORT.md`) and Section 10's new
+artwork-handoff test coverage (`src/lib/admin/buildZipArchive.test.ts`, commit `46c6690`) landed
+after this CI run (docs/test-only, no app code touched by either) — covered by the targeted local
+`node --test`/`eslint` runs recorded in their own sections above, not re-run through a fresh full
+CI cycle given neither changes application behavior.
+
+**Next safe action:** move to the next unstarted items per Section 21's priority order — Section
+07 (40 customer journeys) or Section 11 (admin dashboard), both not yet mapped against evidence.
 
 ---
 
