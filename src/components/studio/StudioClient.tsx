@@ -29,6 +29,7 @@ import { GraphicsPanel } from "@/components/studio/panels/GraphicsPanel";
 import { DesignsPanel } from "@/components/studio/panels/DesignsPanel";
 import { MyStuffPanel } from "@/components/studio/panels/MyStuffPanel";
 import { decorationProfileFor } from "@/lib/studio/productDecorationProfile";
+import { chartForFamily, floorPrintingSubtotal } from "@/lib/studio/pricing";
 import { FAMILIES_WITHOUT_3D, accessoryKindFor } from "@/lib/studio/preview3d";
 import { drinkwareConfigFor } from "@/lib/studio/drinkwareCustomization";
 import { canvasPrintConfigFor } from "@/lib/studio/canvasPrintCustomization";
@@ -1674,18 +1675,22 @@ export function StudioClient({ projectId }: { projectId: string }) {
 
   const priceBreakdown = (() => {
     const snapshot = project?.pricingSnapshot;
-    if (!snapshot) return null;
+    if (!snapshot || !project) return null;
     const locations = Math.max(1, locationsWithArt);
-    // Known, disclosed display-only gap (Round 5 Phase 3 follow-up, same posture as Phase 3's own
-    // bundle-pricing cart-display gap): this reconstructs from the tier's nominal per-unit rates,
-    // not calculateCustomizePrice()'s own monotonic-floored total -- at certain quantity-tier
-    // boundaries this live estimate can read a few dollars LOWER than what checkout will actually
-    // charge (checkout always recomputes fresh via calculateCustomizePrice() directly, never
-    // trusts this estimate). Never the reverse (never overcharges), and never the money-safety
-    // boundary -- see pricing.ts's own comment on that floor for the full reasoning.
+    // Round 5B Section 09: this used to reconstruct from the tier's nominal per-unit rates with no
+    // floor at all, which could show a live estimate tens to hundreds of dollars LOWER than what
+    // checkout would actually charge at a quantity-tier boundary (e.g. the apparel chart's 71-unit
+    // boundary: naive $639 vs the real floored $840) -- a real "price changed at checkout"-style
+    // surprise, not a money-safety bug (checkout's own recompute was always correct and always
+    // the one actually charged). Now calls the exact same floorPrintingSubtotal() checkout itself
+    // uses, via the chart derived from this project's own category/subcategory -- the live
+    // estimate and the checkout total can no longer diverge. Falls back to the unfloored value
+    // only if this family has no known chart (shouldn't happen for any pricingSnapshot-bearing
+    // apparel/headwear project, but fails safe rather than throwing on an unexpected family).
+    const chart = chartForFamily(project.categorySlug, project.subcategorySlug);
     const perUnitPrinting = snapshot.chartFirstLocationCost + snapshot.chartAdditionalLocationCost * (locations - 1);
     const blankSubtotal = snapshot.unitBasePrice * snapshot.quantity;
-    const printingSubtotal = perUnitPrinting * snapshot.quantity;
+    const printingSubtotal = chart ? floorPrintingSubtotal(chart, snapshot.quantity, locations) : Math.round(perUnitPrinting * snapshot.quantity * 100) / 100;
     const total = blankSubtotal + snapshot.designFee + printingSubtotal;
     return {
       blankSubtotal: Math.round(blankSubtotal * 100) / 100,

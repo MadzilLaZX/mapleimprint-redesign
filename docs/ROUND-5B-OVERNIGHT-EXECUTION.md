@@ -111,23 +111,76 @@ its own commercial side effects — plateaus, unit-price display mismatches, mis
 rounding, margins, tier labels — specifically at the 11oz mug's 2,159/2,160 boundary, the
 Pro-Lock T-shirt's 10/11 boundary, and the 29 previously-affected price-list products.
 
-**Current implementation:** the floor itself is merged and unit-tested (monotonicity only).
-**Not yet done:** the side-effect analysis Section 09 explicitly asks for.
+**Findings (apparel/headwear chart — `calculateCustomizePrice`'s printing-cost floor):**
+- The floor is mathematically necessary, not a bug: given the chart's nominal per-unit rate
+  legitimately DROPS at each tier boundary, any floor that guarantees the total never decreases
+  must make the first quantity (or few) inside a new tier pay more per unit than that tier's own
+  displayed rate implies. This is a real, quantified tradeoff, not a defect to "fix" — the
+  alternative (no floor) is the original, worse bug (total decreasing as quantity rises).
+- **Concrete magnitude, computed and test-locked (`pricing.test.ts`):** at the apparel chart's
+  10→11 boundary (the Pro-Lock T-shirt case), the gap between the tier's displayed $15/unit rate
+  and the real floored charge is **$15** (qty 11: $165 naive vs $180 floored; plateau is exactly
+  2 units wide — qty 11 and 12 both floor to $180, qty 13 is the first quantity to naturally
+  exceed it). At the 71-unit boundary, the gap is **$201** (naive $639 vs floored $840 at 1 print
+  location — scales further with more locations) — genuinely "far more than a few dollars," which
+  is what an earlier disclosure comment in `StudioClient.tsx` understated before this phase.
+- **Real display bug found and fixed, not just disclosed:** `StudioClient.tsx`'s live Studio-page
+  price estimate (shown to the customer WHILE designing, before Add to Cart) was reconstructing
+  the printing subtotal from the tier's raw nominal rate with **no floor applied at all** — so a
+  customer at, say, 71 units would see a live estimate of $639 for printing, then see cart/
+  checkout jump to the real $840 once `calculateCustomizePrice()` (which always had the floor)
+  recomputed it server-side. That's a genuine "price changed at checkout" trust problem, not a
+  money-safety bug (checkout's number was always correct and always what's charged) — but still a
+  real, disclosed-as-"a few dollars" gap that was actually up to $201+ per order. **Fixed** by
+  extracting the floor loop into a new exported `floorPrintingSubtotal()` (and a new exported
+  `chartForFamily()` so a client component holding only `categorySlug`/`subcategorySlug` — not a
+  full `CatalogueProduct` — can pick the right chart) and having `StudioClient.tsx`'s live
+  estimate call the exact same function `calculateCustomizePrice()` uses. The two numbers can no
+  longer diverge at any boundary (locked in by a new cross-check test iterating every real
+  boundary quantity).
+- Tier labels (`quantityTierLabel`, e.g. "11-35") still describe the tier whose RATE applies, not
+  the floored total — this is accurate (the customer IS in that tier), it's only the per-unit
+  arithmetic implied by the rate that doesn't reconstruct the total during a plateau. No change
+  made here; flagging as the one remaining cosmetic nit for the owner's awareness, not a defect.
+- **Margins:** the floor only ever increases what's charged relative to the naive (lower, buggy)
+  value — it can only improve margin at any given quantity, never create a negative one from a
+  previously-positive one.
 
-**Remaining work:** write/run numerical scenarios at each named boundary, checking specifically
-for (a) how wide the resulting price plateau is in real units, (b) whether the displayed
-per-unit-equivalent at the boundary reads as a mismatch a customer could notice/dispute, (c)
-whether margin at the floor price stays non-negative, (d) whether tier labels shown to the
-customer still describe the price actually charged.
+**Findings (11oz mug bundle/pallet boundary, 2,159/2,160 units):** already fixed in a **prior**
+round (Round 5 Phase 3, commit referenced in `bundles.ts`'s own header comment), with the exact
+dollar figures already documented there ($4,728.21 pre-fix cliff, a $645.81 swing) and already
+covered by `retailBundlePricingMonotonicity.test.ts`'s exhaustive, catalogue-wide scan — re-ran
+this phase, still 14/14 passing, no new gap found. `BundleConfigurator.tsx` already keeps its
+headline per-unit price (`bundleUnitPrice`, explicitly "display-only, never multiply back out")
+and its Total (`bundleTotalPrice`, the real floored figure) as two independently-sourced numbers,
+never reconstructing one from the other — the same class of display bug already avoided here that
+had to be fixed fresh in Canvas/apparel Studio above. One disclosed, non-blocking cosmetic
+observation for the owner: during a floored plateau, the prominent "$X.XX / case" headline and the
+real Total can imply different effective per-case rates if a customer does the mental division —
+both numbers are independently correct, this is a possible future UX polish item (e.g. a small
+note during a plateau), not a pricing defect, and no live mug product currently sells through this
+exact path (per this engagement's standing "no live mug product yet" note) so there's no live
+customer exposure today.
 
-**Files/commits/CI/Preview:** none yet this phase.
+**Files changed this phase:** `src/lib/studio/pricing.ts` (new exports `chartForFamily`,
+`floorPrintingSubtotal`; `calculateCustomizePrice` now calls the shared helper),
+`src/components/studio/StudioClient.tsx` (live estimate now floored, matches checkout exactly),
+`src/lib/studio/pricing.test.ts` (3 new tests: the $201/$15 magnitude findings, the plateau-width
+check, and a live-estimate-vs-checkout cross-check over every real boundary quantity).
 
-**External blockers:** none — this is pure numerical analysis of already-shipped code, doable
-without any external access.
+**Verification:** targeted `node --test` — `pricing.test.ts` 38/38 pass,
+`priceCartItem.test.ts` combined run also clean; `retailBundlePricingMonotonicity.test.ts` +
+`bundles.test.ts` re-run 14/14 pass (mug boundary, unchanged). `eslint` clean on every touched
+file. Full CI (`validation.yml`/`e2e-playwright.yml`) pending — see commit/CI references below.
 
-**Next safe action:** this is priority #2 in Section 21's list (right after data-loss
-prevention) — take it up immediately after Phase 04's next action above, before continuing
-further into Canvas Studio's larger unscoped items.
+**Commit references:** committed together with the Canvas Studio work above (see Phase 04).
+
+**External blockers:** none.
+
+**Next safe action:** Section 09 is now substantively addressed (apparel/headwear floor's side
+effects quantified and the real display-divergence bug fixed; mug boundary reviewed, no new gap).
+Resume at Phase 04's "Next safe action" (3D/angled-visualization reconciliation) per Section 21's
+priority order.
 
 ---
 

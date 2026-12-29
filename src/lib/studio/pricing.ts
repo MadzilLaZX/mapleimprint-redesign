@@ -90,12 +90,20 @@ function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
-function chartFor(product: CatalogueProduct): ChartTier[] | null {
-  const family: ProductFamily = familyFor(product.categorySlug, product.subcategorySlug);
+/** Split out from chartFor() (Round 5B Section 09) so a client component holding only a design
+ *  project's categorySlug/subcategorySlug — not a full CatalogueProduct — can pick the same chart
+ *  calculateCustomizePrice() uses, for a live display that must floor its printing estimate with
+ *  floorPrintingSubtotal() below instead of silently diverging from checkout's real total. */
+export function chartForFamily(categorySlug: string, subcategorySlug: string): ChartTier[] | null {
+  const family: ProductFamily = familyFor(categorySlug, subcategorySlug);
   if (family === "headwear") return HEADWEAR_CHART;
   if (family === "mug") return null; // mugs use MUG_CHART's mode-based shape, not this additive-location shape
   if (family === "tee" || family === "hoodie" || family === "jacket" || family === "joggers" || family === "accessory") return APPAREL_CHART;
   return null; // business-card/flyer/poster — no approved apparel-style print rule; see Phase 11's "unmapped" handling
+}
+
+function chartFor(product: CatalogueProduct): ChartTier[] | null {
+  return chartForFamily(product.categorySlug, product.subcategorySlug);
 }
 
 function tierFor<T extends { minQty: number; maxQty: number | null }>(chart: T[], quantity: number): T {
@@ -256,6 +264,44 @@ export interface CustomizePriceBreakdown {
   quantityTierLabel: string;
 }
 
+/** Round 5 Phase 3 follow-up, now shared (Round 5B Section 09): a catalogue-wide exhaustive test
+ *  (this file's own test suite, same treatment Phase 3 already gave bundleTotalPrice() after the
+ *  real 11oz-mug cliff) proved by EXHAUSTIVE SCAN, not hand reasoning, that the naive
+ *  `perUnitPrinting * quantity` has the identical class of bug as the bundle case: at a tier
+ *  boundary where the per-unit printing rate drops, a real low-blank-price product (e.g. $13.99)
+ *  can see its TOTAL decrease when quantity rises by exactly 1 (confirmed: qty 10 -> 11 for the
+ *  live "Men's Pro-Lock Performance T-Shirt" dropped $319.90 -> $318.89). The blank-garment
+ *  portion alone is always monotonic (a flat per-unit rate x quantity can never decrease), so the
+ *  floor only needs to apply to the printing component -- checked against every EARLIER tier's own
+ *  rate at the largest quantity that tier could apply to (one unit below the next tier's own
+ *  threshold), same floor construction as bundleTotalPrice(), not just the immediately preceding
+ *  tier, since a future chart edit could in principle make an even-earlier tier the binding
+ *  constraint.
+ *
+ *  Exported (Round 5B Section 09) so StudioClient's live price-estimate display can floor its own
+ *  printing-cost reconstruction identically, instead of recomputing the UNFLOORED naive value and
+ *  silently showing a lower number than checkout will actually charge -- confirmed by numerical
+ *  analysis this phase to be a real, sometimes large gap (e.g. the apparel chart's 71-unit
+ *  boundary: naive 1-location estimate $639 vs the correct floored $840, a $201 difference, far
+ *  more than "a few dollars"), not a cosmetic rounding nit. */
+export function floorPrintingSubtotal(chart: ChartTier[], quantity: number, locations: number): number {
+  const tierIndex = chart.findIndex((t) => quantity >= t.minQty && (t.maxQty === null || quantity <= t.maxQty));
+  const effectiveTierIndex = tierIndex === -1 ? chart.length - 1 : tierIndex;
+  const tier = chart[effectiveTierIndex];
+  const perUnitPrinting = tier.firstLocationCost + tier.additionalLocationCost * (locations - 1);
+  let printingSubtotal = round2(perUnitPrinting * quantity);
+  for (let j = 0; j < effectiveTierIndex; j++) {
+    const priorTier = chart[j];
+    const nextThreshold = chart[j + 1]?.minQty;
+    if (nextThreshold === undefined) continue;
+    const boundaryQty = nextThreshold - 1;
+    const priorPerUnitPrinting = priorTier.firstLocationCost + priorTier.additionalLocationCost * (locations - 1);
+    const floor = round2(priorPerUnitPrinting * boundaryQty);
+    if (floor > printingSubtotal) printingSubtotal = floor;
+  }
+  return printingSubtotal;
+}
+
 /** Full customize-flow price: blank garment x qty, plus the chart's per-location printing cost x
  *  qty for however many sides actually have artwork on them. NO automatic design/customization
  *  fee (see this file's 2026-09-24 header note — that was a real double-charge bug, not a client
@@ -273,31 +319,9 @@ export function calculateCustomizePrice(
   const effectiveTierIndex = tierIndex === -1 ? chart.length - 1 : tierIndex;
   const tier = chart[effectiveTierIndex];
   const locations = Math.max(1, printLocationsCount);
-  const perUnitPrinting = tier.firstLocationCost + tier.additionalLocationCost * (locations - 1);
 
   const blankSubtotal = round2(blank * quantity);
-  // Round 5 Phase 3 follow-up: a catalogue-wide exhaustive test (this file's own test suite, same
-  // treatment Phase 3 already gave bundleTotalPrice() after the real 11oz-mug cliff) proved by
-  // EXHAUSTIVE SCAN, not hand reasoning, that the naive `perUnitPrinting * quantity` here has the
-  // identical class of bug: at a tier boundary where the per-unit printing rate drops, a real low-
-  // blank-price product (e.g. $13.99) can see its TOTAL decrease when quantity rises by exactly 1
-  // (confirmed: qty 10 -> 11 for the live "Men's Pro-Lock Performance T-Shirt" dropped $319.90 ->
-  // $318.89). The blank-garment portion alone is always monotonic (a flat per-unit rate x quantity
-  // can never decrease), so the floor only needs to apply to the printing component -- checked
-  // against every EARLIER tier's own rate at the largest quantity that tier could apply to (one
-  // unit below the next tier's own threshold), same floor construction as bundleTotalPrice(), not
-  // just the immediately preceding tier, since a future chart edit could in principle make an
-  // even-earlier tier the binding constraint.
-  let printingSubtotal = round2(perUnitPrinting * quantity);
-  for (let j = 0; j < effectiveTierIndex; j++) {
-    const priorTier = chart[j];
-    const nextThreshold = chart[j + 1]?.minQty;
-    if (nextThreshold === undefined) continue;
-    const boundaryQty = nextThreshold - 1;
-    const priorPerUnitPrinting = priorTier.firstLocationCost + priorTier.additionalLocationCost * (locations - 1);
-    const floor = round2(priorPerUnitPrinting * boundaryQty);
-    if (floor > printingSubtotal) printingSubtotal = floor;
-  }
+  const printingSubtotal = floorPrintingSubtotal(chart, quantity, locations);
   const designFee = 0;
 
   return {

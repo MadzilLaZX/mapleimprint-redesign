@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blankUnitPrice, calculateCustomizePrice, calculateMugDecorationPrice, catalogueDisplayPrice, resolveProductPriceStatus } from "./pricing.ts";
+import { blankUnitPrice, calculateCustomizePrice, calculateMugDecorationPrice, catalogueDisplayPrice, resolveProductPriceStatus, chartForFamily, floorPrintingSubtotal } from "./pricing.ts";
 import { PRODUCTS, type CatalogueProduct } from "@/lib/products.ts";
 import { SHOP_PRODUCTS } from "@/lib/shopProducts.ts";
 
@@ -145,6 +145,47 @@ test("calculateCustomizePrice: REGRESSION -- ordering 11 units must never cost l
     at11!.total >= at10!.total,
     `11 units ($${at11!.total}) must cost at least as much in total as 10 units ($${at10!.total}) -- before this fix it was $318.89 vs $319.90`,
   );
+});
+
+// Round 5B Section 09: the owner's own directive asked to re-examine the monotonic floor's
+// commercial side effects, not just its monotonicity -- the floor is CORRECT (it must never let
+// the total decrease), but it necessarily means the first few quantities inside a new tier pay an
+// effective per-unit printing rate well above that tier's own nominal, displayed rate. Pinning
+// down the real magnitude with concrete numbers (not hand-waving "a few dollars") so this is a
+// documented, disclosed tradeoff rather than a silent one.
+test("floorPrintingSubtotal: DISCLOSED COMMERCIAL SIDE EFFECT -- the first unit of the apparel chart's 71-99 tier pays $201 more printing cost than its own nominal $9/unit rate implies ($840 floored vs $639 naive)", () => {
+  const chart = chartForFamily("custom-apparel", "t-shirts")!;
+  assert.ok(chart);
+  const naive71 = 9.0 * 71; // this tier's own nominal first-location rate x quantity
+  assert.equal(naive71, 639);
+  const floored71 = floorPrintingSubtotal(chart, 71, 1);
+  assert.equal(floored71, 840, "floor must come from the 36-70 tier's own rate ($12) at its own max quantity (70): 12 * 70 = 840");
+  assert.equal(floored71 - naive71, 201, "a $201 gap between the tier's displayed nominal rate and what this quantity actually pays -- far more than \"a few dollars\"");
+  // Effective per-unit rate a customer ordering exactly 71 units actually pays for printing,
+  // despite the tier label reading "$9.00" per unit:
+  assert.equal(Math.round((floored71 / 71) * 100) / 100, 11.83);
+});
+
+test("floorPrintingSubtotal: the 11oz-mug-equivalent apparel boundary (qty 11, tier drops $18 -> $15) has a smaller but still real $15 gap, and the plateau is exactly 2 units wide (11 and 12 both floor to $180)", () => {
+  const chart = chartForFamily("custom-apparel", "t-shirts")!;
+  const at11 = floorPrintingSubtotal(chart, 11, 1);
+  const at12 = floorPrintingSubtotal(chart, 12, 1);
+  const at13 = floorPrintingSubtotal(chart, 13, 1);
+  assert.equal(at11, 180, "floored by the 3-10 tier's own rate ($18) at its own max quantity (10): 18 * 10 = 180");
+  assert.equal(at11 - 15 * 11, 15, "the displayed $15/unit rate implies $165, but the real floored charge is $180 -- a $15 gap");
+  assert.equal(at12, 180, "qty 12's naive value (15*12=180) already equals the floor -- the plateau ends here, not at 11");
+  assert.ok(at13 > at12, "qty 13 must genuinely exceed the plateau, confirming it's a transient boundary effect, not a permanent flat rate");
+});
+
+test("floorPrintingSubtotal: StudioClient's live display and calculateCustomizePrice()'s checkout total now use the identical function, so they can never diverge at any boundary (closes the previously disclosed display gap)", () => {
+  const product = tee({ startingPrice: 33.99, priceTiers: [{ minQty: 1, maxQty: null, pricePerUnit: 33.99 }] });
+  const chart = chartForFamily(product.categorySlug, product.subcategorySlug)!;
+  for (const qty of [2, 3, 10, 11, 12, 35, 36, 70, 71, 99, 100, 250]) {
+    const checkout = calculateCustomizePrice(product, qty, 1);
+    const liveEstimate = floorPrintingSubtotal(chart, qty, 1);
+    assert.ok(checkout);
+    assert.equal(liveEstimate, checkout!.printingSubtotal, `qty ${qty}: live estimate and checkout's real printingSubtotal must be identical`);
+  }
 });
 
 // --- calculateMugDecorationPrice: existing behavior, locked in unchanged ---
