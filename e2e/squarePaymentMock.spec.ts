@@ -7,9 +7,30 @@ import { mockCheckoutQuote, mockSquareSdk, mockSquareSdkUnavailable } from "./he
  *  is a real payment, and nothing here should ever be described as one. /api/checkout/pay itself
  *  is mocked per test (never a real Supabase/Square call), isolating these assertions to the
  *  CLIENT's own handling of each outcome: UI feedback, cart preservation/clearing, and
- *  double-submission prevention. */
+ *  double-submission prevention.
+ *
+ *  REAL CI FAILURE, root-caused (not a flake, not a selector bug): e2e-playwright.yml's own
+ *  "Run Playwright" step force-sets CHECKOUT_DISABLED=true for every job, unconditionally, by
+ *  deliberate design ("this job must never be able to exercise a real checkout path, in CI or
+ *  anywhere else" -- that workflow's own header comment). CheckoutClient.tsx honours that flag by
+ *  never rendering SquarePaymentSection at all -- CheckoutDisabledPanel takes its place
+ *  unconditionally -- so every test below that expects "#square-card-container" or the real Pay
+ *  button can NEVER pass in this pipeline, no matter how the selectors are written: there is
+ *  nothing on the page for them to find. Confirmed via this exact CI run's logs (`gh run
+ *  52601878021`): all 6 tests failed identically, every one immediately after
+ *  addBlankItemAndReachCheckout() with "element(s) not found" for whichever real-payment-UI
+ *  element that specific test looked for next. Skipping cleanly here (rather than leaving these
+ *  as red failures that look like real regressions) until this suite has its own dedicated run
+ *  path with CHECKOUT_DISABLED genuinely unset -- NOT attempted by loosening e2e-playwright.yml's
+ *  own CHECKOUT_DISABLED force-set, which is correct and must not be weakened. Same
+ *  test.skip(condition, reason) pattern e2e/uat/liveAcceptance.spec.ts already uses for its own
+ *  environment-dependent limitation. */
 
 async function addBlankItemAndReachCheckout(page: import("@playwright/test").Page) {
+  test.skip(
+    process.env.CHECKOUT_DISABLED?.trim().toLowerCase() === "true",
+    "CHECKOUT_DISABLED is true in this run -- SquarePaymentSection never renders, so there is nothing for these tests to assert against. See the file-level comment above.",
+  );
   await mockCheckoutQuote(page);
   await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
   await page.getByRole("button", { name: "Increase M quantity" }).click();

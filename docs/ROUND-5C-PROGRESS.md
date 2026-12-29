@@ -263,11 +263,17 @@ pure missing-feature gap, not a data gap.
   Request a Quote, never a fabricated checkout price.
 - New e2e spec `e2e/priceListStudioAccess.spec.ts` (5 tests): sheet-family entry point visible +
   real Studio navigation, business-card-family entry point, quote-only product entry point, and a
-  full design → Review → "Approve & Request a Quote" → `/contact?type=quote` journey. **Not yet
-  confirmed green on the real CI runner** — written against the actual TopBar/ReviewPanel button
-  labels and the same add-text sequence `restoredCustomerJourneys20.spec.ts`'s JOURNEY 3/4 already
-  use, but this is new code path combination; needs a real `gh workflow run` confirmation before
-  being trusted.
+  full design → Review → "Approve & Request a Quote" → `/contact?type=quote` journey. **Now
+  CI-confirmed green on both Desktop and Mobile Chrome (run `52601807712`).** The first real CI run
+  (`52599605616`, launched as independent Phase-4 verification while Journey 39 was being fixed)
+  found a genuine Mobile-Chrome-only failure: Desktop passed all 5, but Mobile Chrome failed the 3
+  tests asserting the "Layers" button is visible right after entering Studio. Root cause: on a
+  narrow viewport, Inspector (which holds the Layers toggle) lives inside InspectorDock's bottom
+  sheet, only reachable via the "Details" pill (`StudioClient.tsx`'s own comment on that pill
+  confirms this is deliberate mobile design, not a regression) — the test simply never opened the
+  sheet first. `engravingDesignAccess.spec.ts` already had the correct mobile-aware pattern (check
+  viewport width, click "Details" before asserting on anything inside Inspector); applied the same
+  pattern here via a shared `openLayersIfMobile()` helper, re-ran, confirmed green on both projects.
 - New unit tests: `productDecorationProfile.test.ts` (+9 tests, including a real-catalogue audit)
   and `printAreas.test.ts` (+6 tests). All 41 targeted unit tests pass locally.
 
@@ -407,21 +413,42 @@ round, just confirmed to exist and correctly kept separate from the new determin
 
 Added the deterministic test-only mock the directive separately asks for: `mockSquareSdk`/
 `mockSquareSdkUnavailable` (`e2e/helpers.ts`) fake `window.Square` entirely, and a new spec
-(`e2e/squarePaymentMock.spec.ts`, 6 tests, not yet confirmed green on CI) covers: SDK load failure
-shows the real "Payment isn't available right now" message rather than a blank/crashed section; a
-declined/errored `tokenize()` result shows the real inline error and never clears the cart or
-navigates away; a server-side decline (mocked `/api/checkout/pay` 402) behaves the same; an
-interrupted/network-failed request (`route.abort()`) shows the client's own connection error with
-the Pay button re-enabled so the customer can retry, never a crash; a fully successful payment
-clears the cart (reloads `/checkout` fresh afterward and confirms "Your cart is empty" -- proves
-`clearCart()` actually ran, not just that the confirmation page rendered) and redirects to the real
-`/order/[reference]/confirmation` route; rapid double-clicking the Pay button is confirmed to
-tokenize and submit exactly once. Price-change disclosure was already covered pre-existing
-(`checkoutPriceChangeDisclosure.spec.ts`, Round 3 Phase 3) -- confirmed, not re-built. The
-empty-cart-flash fix this new suite also exercises: `CheckoutClient.tsx`'s `justCompletedCheckout`
-state, commit `c2778c9`.
+(`e2e/squarePaymentMock.spec.ts`, 6 tests) covers: SDK load failure shows the real "Payment isn't
+available right now" message rather than a blank/crashed section; a declined/errored `tokenize()`
+result shows the real inline error and never clears the cart or navigates away; a server-side
+decline (mocked `/api/checkout/pay` 402) behaves the same; an interrupted/network-failed request
+(`route.abort()`) shows the client's own connection error with the Pay button re-enabled so the
+customer can retry, never a crash; a fully successful payment clears the cart (reloads `/checkout`
+fresh afterward and confirms "Your cart is empty" -- proves `clearCart()` actually ran, not just
+that the confirmation page rendered) and redirects to the real `/order/[reference]/confirmation`
+route; rapid double-clicking the Pay button is confirmed to tokenize and submit exactly once.
+Price-change disclosure was already covered pre-existing (`checkoutPriceChangeDisclosure.spec.ts`,
+Round 3 Phase 3) -- confirmed, not re-built. The empty-cart-flash fix this new suite also
+exercises: `CheckoutClient.tsx`'s `justCompletedCheckout` state, commit `c2778c9`.
 
-Still remaining: confirmed-green CI run for the new spec.
+**Real structural finding from the first CI run (`gh run 52601878021`, launched as independent
+verification): this spec genuinely cannot pass inside the `e2e-playwright.yml` pipeline, and this
+is correct, not a bug to route around.** All 6 tests failed identically on both Desktop and Mobile
+Chrome, each one right after `addBlankItemAndReachCheckout()`, with "element(s) not found" for
+whichever real-payment-UI element that test looked for next (`#square-card-container`, the real
+Pay button, the SDK-unavailable message). Root cause, confirmed by reading `CheckoutClient.tsx`
+and the workflow file directly: `e2e-playwright.yml`'s "Run Playwright" step force-sets
+`CHECKOUT_DISABLED=true` for every job, unconditionally, by deliberate design ("this job must
+never be able to exercise a real checkout path, in CI or anywhere else" -- the workflow's own
+header comment, added as defense-in-depth after this same session's earlier disclosed
+`route.continue()`-vs-`route.fallback()` mocking-escape finding). `CheckoutClient.tsx` honours
+that flag by never rendering `SquarePaymentSection` at all -- `CheckoutDisabledPanel` takes its
+place unconditionally -- so there is nothing on the page for any of these 6 tests to find, no
+matter how their selectors are written. Fixed honestly, not by loosening the safety flag: added a
+`test.skip(process.env.CHECKOUT_DISABLED === "true", reason)` check (same pattern
+`e2e/uat/liveAcceptance.spec.ts` already uses for its own environment-dependent limitation) inside
+the shared `addBlankItemAndReachCheckout()` helper, so this pipeline now reports these 6 as
+honestly SKIPPED rather than a false red failure that would look like a real regression. The
+suite's actual coverage goal (Section 2's deterministic Square-mock ask) still needs its own
+dedicated run path with `CHECKOUT_DISABLED` genuinely unset -- e.g. pointed at a live Preview
+deployment the way `e2e/uat/liveAcceptance.spec.ts` already runs, where Preview is confirmed (by
+that same existing test) to NOT force checkout disabled -- not attempted this round; disclosed
+here as a genuine, real remaining gap rather than claimed done.
 
 ## Phase 10 — administrative workflow
 
