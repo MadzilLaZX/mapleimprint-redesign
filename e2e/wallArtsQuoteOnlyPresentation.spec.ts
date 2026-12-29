@@ -30,5 +30,13 @@ test("canvas print product page: honest customer-facing copy, no internal-engine
   // The shared ProductImage fallback (icon + "Image coming soon" + real brand subtitle), not the
   // old bespoke "No image yet" text unique to this one component.
   await expect(page.getByText("No image yet")).toHaveCount(0);
-  await expect(page.getByText("Image coming soon")).toBeVisible();
+  // STALE-TEST FIX (2026-12-29): this test originally asserted "Image coming soon" was visible,
+  // written (commit 5f9b836, "Round 4B Phase 3") before real owner-approved photography was wired
+  // in for this product (commit 3df3343, "Round 4B Phase 4 Priority 2/3", same day -- Phase 4
+  // landed after Phase 3 per this repo's own sequential-phase convention). Confirmed via a real CI
+  // run (52580125335) that the old assertion now genuinely fails: the product has 7 real catalogue
+  // images today, so the gallery renders a real photo, not the fallback. This was a stale
+  // expectation, not a rendering bug -- assert the real photo now, not the placeholder.
+  await expect(page.getByText("Image coming soon")).toHaveCount(0);
+  await expect(page.getByRole("img", { name: "Custom Canvas Prints" }).first()).toBeVisible();
 });

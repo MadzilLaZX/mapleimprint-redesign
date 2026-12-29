@@ -176,7 +176,7 @@ already-mapped or newly-mapped family; 2 via `QuoteOnlyConfigurator`).
 
 ## Phase 5 — final professional Canvas Studio
 
-Status: **Investigation started; one real finding needs CI confirmation before acting.**
+Status: **Open question resolved (confirmed stale test, not a rendering bug); fixed.**
 
 **E:\Maple-Round-4B confirmed already fully integrated, not a pending task.** Directly compared
 (SHA256) every asset in that handoff package against the live site: `studio-room.webp` is
@@ -193,18 +193,26 @@ to already be reflected in the live `Flat3DPreview.tsx` and the Round 5B-confirm
 built" 3D/room visualization — not independently re-verified line-by-line against the handoff's
 own 8-point checklist this pass.
 
-**Real open question, not yet resolved:** `custom-canvas-prints` has 7 real image entries in its
-catalogue data, and all 7 files exist on disk with real byte content — yet the existing e2e test
-`wallArtsQuoteOnlyPresentation.spec.ts`'s third test asserts `"Image coming soon"` IS visible on
-this exact product page, and `ProductGallery.tsx`'s own fallback logic
-(`shouldShowImageFallback()`) shouldn't trigger for a real local path under normal conditions.
-Traced the code; did not reach a conclusion from static reading alone. The CI run triggered this
-phase (validation + e2e, commit `180a626`) will show whether this test currently passes or fails
-on the real deployed Preview — that result is the next thing to check before touching anything
-here, rather than guessing further. If it still passes, that's real evidence of either a genuine
-rendering bug or an actual broken/placeholder image file despite looking valid, worth a focused
-follow-up; if it now fails, the test is simply stale (written before these images were added) and
-needs updating to reflect the real photos now showing.
+**Resolved:** `custom-canvas-prints` has 7 real image entries in its catalogue data, and all 7
+files exist on disk with real byte content — but the existing e2e test
+`wallArtsQuoteOnlyPresentation.spec.ts`'s third test asserted `"Image coming soon"` IS visible on
+this exact product page. Static tracing (`ProductDetail.tsx` → `ProductGallery.tsx` →
+`ProductImage.tsx` → `productImageFallback.ts`) showed no reason the fallback should trigger for a
+non-empty `product.images` array, so a narrowly-scoped CI run (`gh workflow run e2e-playwright.yml
+-f test_file=e2e/wallArtsQuoteOnlyPresentation.spec.ts`, run `52580125335`) was triggered to get a
+real answer instead of guessing further. **Confirmed by that run: the test genuinely fails today**
+(`expect(locator).toBeVisible() failed … getByText('Image coming soon')`, `element(s) not found`)
+— i.e. the real photo renders, exactly as the code tracing predicted. Commit history confirms this
+is a stale test, not a regression: the test was added in `5f9b836` ("Round 4B Phase 3"), and the
+real owner-approved photography was wired in the very next commit to touch this product,
+`3df3343` ("Round 4B Phase 4 Priority 2/3"), same day — Phase 4 landing after Phase 3 per this
+repo's own sequential-phase-naming convention. Fixed in `e2e/wallArtsQuoteOnlyPresentation.spec.ts`:
+replaced the stale "Image coming soon" assertion with one that the real photo now renders
+(`getByRole("img", { name: "Custom Canvas Prints" })`), with a comment explaining why. Also
+discovered as a side effect: this CI investigation revealed the e2e workflow's `workflow_dispatch`
+`test_file` input, left at its default blank value, runs the FULL e2e/ suite (not a subset) — the
+earlier assumption that prior "success" runs this session covered every spec, including this one
+and the new Phase 7/9 specs, holds.
 
 Prior Round 5B state (already verified, to be preserved not rebuilt): Ctrl/Cmd wheel zoom,
 crop-aware resolution warnings, safe-area/bleed guides, non-destructive cropping, collage photo
