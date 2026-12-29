@@ -39,6 +39,8 @@ const VERIFIED_TEMPLATE_KINDS = new Set<ReturnType<typeof backgroundKindFor>>([
   "sticker-face-flat",
   "canvas-flat",
   "engraving-flat",
+  "sheet-front-flat",
+  "sheet-back-flat",
 ]);
 
 /** Pure classifier -- same inputs decorationProfileFor()/backgroundUrlFor() already computed for

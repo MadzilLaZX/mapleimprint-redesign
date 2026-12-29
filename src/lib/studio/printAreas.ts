@@ -88,6 +88,13 @@ export const PRINT_AREAS: Record<DesignSideType, { widthIn: number; heightIn: nu
   // override param. 2x1in here is a representative small-item placeholder, never the real
   // production dimension for any specific product.
   "engraving-face": { widthIn: 2, heightIn: 1, safeMarginIn: 0.1, confirmed: false },
+  // Placeholder only, same reasoning as "canvas-face"/"banner-face" above -- a sheet product's
+  // real widthIn/heightIn always comes from its own DesignSide row, parsed at project creation
+  // from that specific product's own catalogue printSpecs.size (see parsePrintSpecsSizeIn), passed
+  // as printAreaPixelBox's override param. 5x7in here is a representative size, never the real
+  // production dimension for any specific product.
+  "sheet-front": { widthIn: 5, heightIn: 7, safeMarginIn: 0.125, confirmed: false },
+  "sheet-back": { widthIn: 5, heightIn: 7, safeMarginIn: 0.125, confirmed: false },
 };
 
 export interface PlacementGeometry {
@@ -177,6 +184,11 @@ export const PLACEMENT_GEOMETRY: Record<DesignSideType, PlacementGeometry> = {
   // from bannerPlacementGeometry() via an override once "engraving-face" is added to
   // VARIABLE_SIZE_LOCATIONS below.
   "engraving-face": { xFrac: 0.075, yFrac: 0.075, widthFrac: 0.85, heightFrac: 0.85, rotationDeg: 0 },
+  // Placeholder, same reasoning as "canvas-face"/"engraving-face" immediately above -- real
+  // geometry always comes from bannerPlacementGeometry() via an override once "sheet-front"/
+  // "sheet-back" are added to VARIABLE_SIZE_LOCATIONS below.
+  "sheet-front": { xFrac: 0.075, yFrac: 0.075, widthFrac: 0.85, heightFrac: 0.85, rotationDeg: 0 },
+  "sheet-back": { xFrac: 0.075, yFrac: 0.075, widthFrac: 0.85, heightFrac: 0.85, rotationDeg: 0 },
 };
 
 // A banner's real aspect ratio varies per order (2.5'x4' ~0.63 vs 8'x30' ~0.27 — over a 2x spread),
@@ -227,7 +239,9 @@ export type BackgroundKind =
   | "banner-flat"
   | "sticker-face-flat"
   | "canvas-flat"
-  | "engraving-flat";
+  | "engraving-flat"
+  | "sheet-front-flat"
+  | "sheet-back-flat";
 
 /** What kind of background a location's viewType calls for — this is what let Section 20's
  *  viewType enum replace the old hardcoded "is this front or back" special-casing. A schematic
@@ -275,6 +289,10 @@ export function backgroundKindFor(viewType: LocationViewType): BackgroundKind {
       return "canvas-flat";
     case "ENGRAVING_FLAT":
       return "engraving-flat";
+    case "SHEET_FRONT_FLAT":
+      return "sheet-front-flat";
+    case "SHEET_BACK_FLAT":
+      return "sheet-back-flat";
     default:
       return "front-photo";
   }
@@ -318,11 +336,38 @@ export function refitNormalizedBoundsForBoxResize(
   };
 }
 
-// DesignSideTypes whose real size varies per order (chosen by the customer before Studio opens)
-// rather than being a fixed PRINT_AREAS/PLACEMENT_GEOMETRY constant. Both share the same generic
-// "fit centered at the real aspect ratio" geometry (bannerPlacementGeometry, despite its name —
-// it has no banner-specific content, just width/height in) — see printAreaOverrideFor below.
-const VARIABLE_SIZE_LOCATIONS: DesignSideType[] = ["banner-face", "canvas-face", "engraving-face"];
+// DesignSideTypes whose real size varies per order (chosen by the customer before Studio opens,
+// or simply differing from one catalogue product to the next within the same family) rather than
+// being a single universal constant. Every flat print piece is included, not just banner/canvas/
+// engraving: Round 5C Phase 4 found a real bug here -- StickerConfigurator already computed and
+// sent a real per-order sticker widthIn/heightIn (the customer's actual chosen size), but
+// "sticker-face" wasn't in this list, so that override was silently stored and never actually
+// used for rendering (every sticker project showed the same fixed 3x3in box regardless of the
+// real chosen size). Same latent risk existed for card/postcard/flyer/poster -- the price-list
+// catalogue's own real printSpecs sizes aren't all identical within a family (e.g. "flyer" family
+// covers both letter-flyers at 8.5x11 portrait AND tri-fold-brochures at 11x8.5 landscape).
+// Every entry here shares the same generic "fit centered at the real aspect ratio" geometry
+// (bannerPlacementGeometry, despite its name — it has no banner-specific content, just width/
+// height in) — see printAreaOverrideFor below. For an already-correctly-sized product (business
+// cards, postcards, letter-flyers), the real size and the old fixed PLACEMENT_GEOMETRY entry
+// happen to be numerically equivalent (both were hand-computed via this same formula) -- see
+// printAreas.test.ts -- so this is a pure bug fix for the mismatched cases, not a behavior change
+// for the matching ones.
+const VARIABLE_SIZE_LOCATIONS: DesignSideType[] = [
+  "banner-face",
+  "canvas-face",
+  "engraving-face",
+  "sheet-front",
+  "sheet-back",
+  "card-front",
+  "card-back",
+  "postcard-front",
+  "postcard-back",
+  "flyer-front",
+  "flyer-back",
+  "poster-front",
+  "sticker-face",
+];
 
 /** Resolves a project's real per-side dimensions for a DesignSideType that varies per order — see
  *  VARIABLE_SIZE_LOCATIONS above — or undefined for every other location (which should keep using
@@ -335,6 +380,37 @@ export function printAreaOverrideFor(
 ): { widthIn: number; heightIn: number } | undefined {
   if (!VARIABLE_SIZE_LOCATIONS.includes(location)) return undefined;
   const side = sides.find((s) => s.sideType === location);
+  return side ? { widthIn: side.printAreaWidth, heightIn: side.printAreaHeight } : undefined;
+}
+
+// Front/back pairs among the variable-size flat print pieces above -- a double-sided card/
+// postcard/flyer/sheet is always printed on one real physical sheet, so its back is the exact
+// same real size as its front, never the family's generic fixed default. Used by
+// /api/studio/[id]/locations (the "More locations" add flow) so opening "card-back" on, say, a
+// tri-fold-brochures project (real size 11x8.5, not the flyer family's 8.5x11 default) gets the
+// SAME 11x8.5 real size its already-open front uses, instead of silently reverting to the wrong
+// fixed default the moment a second side is added.
+const FLAT_PIECE_COUNTERPART: Partial<Record<DesignSideType, DesignSideType>> = {
+  "card-front": "card-back",
+  "card-back": "card-front",
+  "postcard-front": "postcard-back",
+  "postcard-back": "postcard-front",
+  "flyer-front": "flyer-back",
+  "flyer-back": "flyer-front",
+  "sheet-front": "sheet-back",
+  "sheet-back": "sheet-front",
+};
+
+/** When adding a new location to an existing project, the real size to give it: its sibling's
+ *  already-stored real size when one exists and the pair is a front/back counterpart (see
+ *  FLAT_PIECE_COUNTERPART above), otherwise undefined (caller falls back to PRINT_AREAS[type]). */
+export function counterpartSizeFor(
+  sides: { sideType: DesignSideType; printAreaWidth: number; printAreaHeight: number }[],
+  location: DesignSideType,
+): { widthIn: number; heightIn: number } | undefined {
+  const counterpart = FLAT_PIECE_COUNTERPART[location];
+  if (!counterpart) return undefined;
+  const side = sides.find((s) => s.sideType === counterpart);
   return side ? { widthIn: side.printAreaWidth, heightIn: side.printAreaHeight } : undefined;
 }
 
@@ -507,6 +583,10 @@ export function backgroundUrlFor(
       return printPieceSchematicSvg("Canvas Print");
     case "engraving-flat":
       return printPieceSchematicSvg("Engraving");
+    case "sheet-front-flat":
+      return printPieceSchematicSvg("Sheet — Front");
+    case "sheet-back-flat":
+      return printPieceSchematicSvg("Sheet — Back");
   }
   const key: DesignSideType = kind === "back-photo" ? "back" : "front";
   return mockupImages[key] ?? (usesPlacementPreview ? GENERIC_PLACEMENT_MOCKUP : null);

@@ -20,7 +20,7 @@ import { ENGRAVING_CATALOGUE_DRAFT } from "@/lib/houseProducts/engravingCatalogD
 
 export type SupportStatus = "STANDARD" | "REVIEW_REQUIRED" | "UNAVAILABLE";
 
-export type ProductFamily = "tee" | "hoodie" | "jacket" | "joggers" | "headwear" | "accessory" | "business-card" | "postcard" | "flyer" | "poster" | "mug" | "banner" | "sticker" | "canvas" | "engraving";
+export type ProductFamily = "tee" | "hoodie" | "jacket" | "joggers" | "headwear" | "accessory" | "business-card" | "postcard" | "flyer" | "poster" | "mug" | "banner" | "sticker" | "canvas" | "engraving" | "sheet";
 
 // The 28 draft personalized-engraving product slugs (engravingCatalogDraft.ts) -- needed because
 // categorySlug "personalized-engraving" is NOT exclusive to them: jotoGiftsCatalog.ts's real,
@@ -62,7 +62,9 @@ export type LocationViewType =
   | "BANNER_FLAT"
   | "STICKER_FLAT"
   | "CANVAS_FLAT"
-  | "ENGRAVING_FLAT";
+  | "ENGRAVING_FLAT"
+  | "SHEET_FRONT_FLAT"
+  | "SHEET_BACK_FLAT";
 
 export interface DecorationLocation {
   id: DesignSideType;
@@ -115,6 +117,26 @@ export function familyFor(categorySlug: string, subcategorySlug: string, product
   if (subcategorySlug === "postcards") return "postcard";
   if (subcategorySlug === "brochures-flyers") return "flyer";
   if (subcategorySlug === "posters") return "poster";
+  // Round 5C Phase 4: the client's price-listed print catalogue's remaining flat single-sheet
+  // subcategories -- restaurant menus, business stationery, marketing cards/handouts, invitations,
+  // wedding stationery, greeting cards, tickets, certificates. Without this they fell through to
+  // the generic "tee" default below (the exact misrouting bug class already fixed for stickers/
+  // engraving gifts above). Gated on categorySlug because "stationery" is ALSO a real subcategory
+  // of gifts-promo (promotional pens/notebooks), which already has its own correct "accessory"
+  // routing via the categorySlug check below -- this must not shadow that.
+  if (
+    (categorySlug === "business-printing" || categorySlug === "events-invitations") &&
+    (subcategorySlug === "restaurant-menus" ||
+      subcategorySlug === "stationery" ||
+      subcategorySlug === "marketing-cards-handouts" ||
+      subcategorySlug === "invitations" ||
+      subcategorySlug === "wedding-stationery" ||
+      subcategorySlug === "greeting-cards" ||
+      subcategorySlug === "tickets" ||
+      subcategorySlug === "certificates-awards")
+  ) {
+    return "sheet";
+  }
   // Every drinkware kind shares the "mug" family/print-area — see DrinkwareConfigurator's
   // sides[].type comment for why a wrap print is the same surface shape regardless of vessel.
   if (subcategorySlug === "mugs" || subcategorySlug === "tumblers" || subcategorySlug === "bottles" || subcategorySlug === "glassware") return "mug";
@@ -313,6 +335,31 @@ const ENGRAVING_LOCATIONS: DecorationLocation[] = [
   { id: "engraving-face", label: "Engraving", group: "core", status: "REVIEW_REQUIRED", viewType: "ENGRAVING_FLAT", usesPlacementPreview: true, requiresManualReview: true, productionNotes: "Exact engraving zone and text legibility confirmed per product before production." },
 ];
 
+// Round 5C Phase 4 -- generic flat single-sheet family for the price-list subcategories mapped
+// above. "Front" is STANDARD (not REVIEW_REQUIRED) for the same reason card-front/flyer-front are:
+// a real, orderable house product exists with a verified real size (the product's own catalogue
+// printSpecs.size -- see parsePrintSpecsSizeIn below), not a guess. "Back" stays REVIEW_REQUIRED,
+// same precedent as every other two-sided flat piece (card-back/postcard-back/flyer-back) -- Maple
+// confirms double-sided printing before production either way.
+const SHEET_LOCATIONS: DecorationLocation[] = [
+  { id: "sheet-front", label: "Front", group: "core", status: "STANDARD", viewType: "SHEET_FRONT_FLAT", usesPlacementPreview: true, requiresManualReview: false, productionNotes: "Size matches this product's published specification." },
+  { id: "sheet-back", label: "Back", group: "core", status: "REVIEW_REQUIRED", viewType: "SHEET_BACK_FLAT", usesPlacementPreview: true, requiresManualReview: true },
+];
+
+/** Parses the price-list catalogue's own `printSpecs.size` strings (e.g. `3.5" × 2"`, always
+ *  `{width}" × {height}"` -- see src/lib/houseProducts/printCatalogue.ts, every entry uses this
+ *  exact format) into real inches. Returns null rather than guessing when a string doesn't match
+ *  -- callers must fall back to a clearly-labeled generic size rather than fabricate one. */
+export function parsePrintSpecsSizeIn(size: string | undefined): { widthIn: number; heightIn: number } | null {
+  if (!size) return null;
+  const match = size.match(/^([\d.]+)["\u2033]?\s*[×x]\s*([\d.]+)["\u2033]?$/u);
+  if (!match) return null;
+  const widthIn = Number(match[1]);
+  const heightIn = Number(match[2]);
+  if (!Number.isFinite(widthIn) || !Number.isFinite(heightIn) || widthIn <= 0 || heightIn <= 0) return null;
+  return { widthIn, heightIn };
+}
+
 const PROFILES: Record<ProductFamily, DecorationLocation[]> = {
   tee: TEE_LOCATIONS,
   hoodie: HOODIE_LOCATIONS,
@@ -329,6 +376,7 @@ const PROFILES: Record<ProductFamily, DecorationLocation[]> = {
   sticker: STICKER_LOCATIONS,
   canvas: CANVAS_LOCATIONS,
   engraving: ENGRAVING_LOCATIONS,
+  sheet: SHEET_LOCATIONS,
 };
 
 /** hasBackPhoto lets a specific product drop "back" from STANDARD even where the family default

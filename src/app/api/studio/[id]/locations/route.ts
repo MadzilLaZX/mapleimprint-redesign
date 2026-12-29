@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createStudioClient } from "@/lib/studio/supabaseClient";
-import { PRINT_AREAS } from "@/lib/studio/printAreas";
+import { PRINT_AREAS, counterpartSizeFor } from "@/lib/studio/printAreas";
 import { decorationProfileFor } from "@/lib/studio/productDecorationProfile";
 import { STUDIO_SESSION_COOKIE } from "@/lib/studio/session";
 import type { DesignSideType } from "@/lib/studio/types";
@@ -41,15 +41,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "That location isn't available for this product." }, { status: 400 });
   }
 
-  const { data: existing } = await supabase
+  const { data: existingSides } = await supabase
     .from("DesignSide")
-    .select("id")
-    .eq("designProjectId", id)
-    .eq("sideType", body.sideType)
-    .maybeSingle();
-  if (existing) return NextResponse.json({ ok: true, alreadyExists: true });
+    .select("sideType, printAreaWidth, printAreaHeight")
+    .eq("designProjectId", id);
+  if (existingSides?.some((s) => s.sideType === body.sideType)) {
+    return NextResponse.json({ ok: true, alreadyExists: true });
+  }
 
-  const area = PRINT_AREAS[body.sideType];
+  // A double-sided flat print piece's back is always the same real sheet size as its already-open
+  // front (see counterpartSizeFor's own comment) -- only once that's genuinely unavailable does
+  // this fall back to the family's generic fixed default.
+  const counterpartSize = counterpartSizeFor(existingSides ?? [], body.sideType);
+  const area = counterpartSize ?? PRINT_AREAS[body.sideType];
   const { error: insertError } = await supabase.from("DesignSide").insert({
     designProjectId: id,
     sideType: body.sideType,

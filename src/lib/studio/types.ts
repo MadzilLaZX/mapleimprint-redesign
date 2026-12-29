@@ -56,7 +56,17 @@ export type DesignSideType =
   // customer today). One flat single-side layout per product, same "real size varies, no fixed
   // PRINT_AREAS/PLACEMENT_GEOMETRY entry" pattern as canvas-face/banner-face -- except engraving's
   // "size" is the product's own confirmed-later physical engraving zone, not a customer choice.
-  | "engraving-face";
+  | "engraving-face"
+  // Round 5C Phase 4 -- the generic "sheet" family used by the client's price-listed print
+  // catalogue's remaining flat single-sheet subcategories (restaurant menus, stationery, marketing
+  // cards/handouts, invitations, wedding stationery, greeting cards, tickets, certificates) that
+  // don't already have their own dedicated card/postcard/flyer/poster family. Same "real size
+  // varies per product, no fixed PRINT_AREAS/PLACEMENT_GEOMETRY entry" pattern as banner-face/
+  // canvas-face -- here the real size is the product's own catalogue printSpecs.size (verified,
+  // already-published data; see parsePrintSpecsSizeIn in productDecorationProfile.ts), never a
+  // guess.
+  | "sheet-front"
+  | "sheet-back";
 
 export type DesignObjectType = "image" | "text" | "shape" | "qr";
 // Native, Maple-owned shape primitives (STUDIO V4 brief, "do not depend on external libraries for
