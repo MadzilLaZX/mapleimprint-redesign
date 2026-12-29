@@ -666,7 +666,68 @@ change this phase.
 
 ## Phase 8 — performance testing infrastructure
 
-Status: **NOT STARTED this round.** Confirmed zero existing tooling (Round 5B finding).
+Status: **Closed this round (2026-12-30), matching the Final Completion Directive's own Phase 7
+ask.** Added `.github/workflows/lighthouse.yml`, a real Lighthouse CI workflow (desktop + mobile,
+every URL run twice) that builds and serves the app entirely on a GitHub-hosted runner, never the
+developer's laptop, then runs real `npx lighthouse` audits -- never fabricated scores. Confirmed
+green via real CI after fixing one bug along the way (the first run's inline summary generator
+broke on a real product name containing an apostrophe; fixed by moving row generation to its own
+script, `scripts/lighthouseSummaryRow.mjs`, that takes the URL as a normal argv value instead of
+interpolating it into JS source — see commit history for the exact failure and fix).
+
+**Real baselines captured** (`lighthouse.yml` run `52637313471`, both
+desktop and mobile, for Homepage, Shop, a real Category page (`/products/custom-apparel`), a real
+Subcategory page, a real Product page, Search, Cart, and Checkout):
+
+| URL | Mobile Perf | Desktop Perf | Mobile LCP | Notes |
+|---|---|---|---|---|
+| `/` (Homepage) | 63 | 93 | 5.5s | Weakest page in the sweep — see below |
+| `/shop` | 90 | 99 | 3.4s | |
+| `/products/custom-apparel` | 84 | 99 | 4.6s | |
+| `/products/custom-apparel/t-shirts` | 96 | 99 | 2.7s | |
+| product detail page | 96 | 100 | 2.7s | |
+| `/search?q=...` | 94 | 99 | 3.0s | |
+| `/cart` | 86 | 95 | 4.1s | |
+| `/checkout` | 100 | 100 | 0.9s | |
+
+Full HTML/JSON reports for every URL/form-factor are in the run's `lighthouse-reports` artifact
+(30-day retention).
+
+**Two apparent findings investigated and explained, not left as unexplained red flags:**
+- **SEO score stuck at 66-69 on every single page**, which looks alarming but isn't a real SEO
+  defect: the one failing audit everywhere is `is-crawlable` ("Page is blocked from indexing"),
+  caused by `resolveRobotsRules(undefined)` (`src/app/robots.ts`) correctly, deliberately
+  disallowing all crawling whenever `VERCEL_ENV` is unset — exactly the safe default
+  `robots.test.ts` already tests for, so a CI/dev build is never accidentally indexed. This
+  workflow never sets `VERCEL_ENV`, so every page it measures is intentionally
+  non-crawlable, deflating its own SEO score as a side effect of the measurement environment, not
+  a production issue. A true production SEO score would need to run against a URL where
+  `VERCEL_ENV=production` is genuinely set (a real Preview/Production deployment) — not attempted
+  this pass.
+- **Homepage mobile Performance (63) is the weakest of the 8 pages**, with its Total Byte Weight
+  (1,675 KiB) dominated by several large, un-optimized JPG category tiles (`signs-banners.jpg`
+  226 KB, `stickers-labels.jpg` 218 KB, etc.) and ~25-46% "unused JavaScript" in two script
+  chunks. The images are served unoptimized by deliberate, owner-known design — `next.config.ts`'s
+  `images.unoptimized: true` is a documented 2026-11-06 production fix for Vercel's Hobby-plan
+  Image Optimization quota being exhausted (HTTP 402 `OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED`,
+  which previously caused site-wide "Image coming soon" placeholders) — its own comment says only
+  the project owner can decide to remove it (upgrading the Vercel plan, or waiting for the quota
+  to reset). **Not re-litigated or silently reverted this round** — this is an already-disclosed
+  commercial/infrastructure trade-off, not a new bug. The unused-JavaScript finding (two chunks,
+  `2uv575d3zwdsb.js`/`1hkw0ta8-cduq.js`, roughly 70 KB/44 KB with 36-47% unused) is a genuine,
+  independent, NOT-yet-investigated opportunity — its root cause (which component/library those
+  chunks actually bundle) wasn't identified this pass, so no code-splitting change was attempted
+  blind.
+
+**Not yet done this pass** (disclosed, not silently dropped): Apparel/Drinkware/Canvas Studio
+baselines (every real Studio entry point creates a live DesignProject row via a real POST — see
+`lighthouse.yml`'s own header comment for the full tradeoff and what it would take to close this
+safely); before/after measurement of any specific optimization (none was implemented this pass,
+since the one clear opportunity found — the two partially-unused JS chunks — needs its root cause
+identified first, and the biggest apparent win — image optimization — is a deliberate, owner-level
+trade-off, not something to silently change); the repeated-Studio-navigation/WebGL-disposal/
+memory-consumption checks the Directive separately names, which need a real browser session
+(Playwright or manual), not Lighthouse.
 
 ## Phase 9 — Square SDK and checkout testing
 
