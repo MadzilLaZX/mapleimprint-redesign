@@ -507,7 +507,28 @@ code change needed -- this was a verification task, and it held up.
 
 ## Phase 13 — final remote integration
 
-Status: **NOT STARTED this round.**
+Status: **Real build-breaking defect found and fixed; fresh Preview now confirmed working.**
+
+Checking the project's own Vercel deployment history for this branch (not assumed -- read via
+`list_deployments`) found every single Preview build since the search feature landed (`703f58d`,
+`0f19709`, `3fce8ad` -- 4 consecutive deployments) had failed with `state: ERROR`. Read the real
+build logs (`list_deployment_events`): `next build`'s own TypeScript type-check failed on
+`src/app/(site)/search/error.tsx:19` -- `<Container role="alert">` was rejected because
+`Container`'s prop type (`src/components/ui/Container.tsx`) only accepts
+`className`/`children`/`wide`, never an arbitrary ARIA attribute. **This had been broken on every
+Preview deployment since the search feature's first commit and was invisible locally** -- this
+laptop's standing protection rules ban a full-project `next build`/typecheck, and ESLint's
+type-aware rules (the locally-permitted substitute) don't catch this specific class of error
+(a JSX intrinsic prop-type mismatch Next.js's own full `tsc` pass catches, not a lint rule). Fixed
+by moving `role="alert"` onto a plain inner `<div>` instead of passing it to `Container` (no other
+new search file makes the same mistake -- checked by grep across every `<Container`/`<Section`
+usage in the new code). Triggered a fresh deployment on the fix commit (`d3edcce`,
+`dpl_4B4fnw93fiG3yRkP834CtjVRkaho`) and confirmed `state: READY`, then fetched the live Preview's
+own `/search?q=mug` page directly (`web_fetch_vercel_url`) and confirmed it genuinely renders 22
+real catalogue mug products with real prices, not just a successful build with an empty or broken
+page. This closes Phase 13's "fresh Vercel Preview with working links" ask for the search feature
+specifically -- a full click-through of every OTHER page/link on this fresh Preview was not
+attempted this round (a genuine scope limit, not claimed done).
 
 ## Phase 14 — final handover
 
