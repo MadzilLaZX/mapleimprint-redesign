@@ -14,12 +14,20 @@ no supplier access circumvention, no fabricated pricing/specs/photography, no de
 operations. Laptop protection: no local `next dev`/production build/Playwright/full regression —
 all heavy verification goes through GitHub Actions / Vercel Preview.
 
-**Status as of commit `74c64e8`: 15 of 16 phases DONE or REVIEWED/no new gap found.** The sole
-remaining open item across the entire round is Phase 4's room/angled-preview visualization — a
-genuine new-feature build this round deliberately left unattempted rather than build blind (it
-needs visual product judgment that can't be safely exercised without local browser testing, which
-the standing laptop-protection rule rules out). Final `validation.yml` run `52411196039` against
-`74c64e8`: success.
+**Status as of commit `74c64e8`: 15 of 16 phases DONE or REVIEWED/no new gap found.** Final
+`validation.yml` run `52411196039` against `74c64e8`: success.
+
+**CORRECTION (Round 5B, 2026-12-29):** the line above used to call Phase 4's room/angled-preview
+visualization the one remaining gap, on the belief it needed visual product judgment this round
+couldn't safely exercise. That claim was never actually re-checked against the real code before
+being written — Round 5B's own Section 04 explicitly asked to reconcile it, and doing so found
+the claim was simply wrong: `Flat3DPreview.tsx`/`Mug3DPreview.tsx` already have real interactive
+`OrbitControls` rotation, perspective-correct depth-aware rendering, contact shadows, and a real
+room backdrop (`studio-room-plate.webp`) with the required "Illustrative preview" disclaimer —
+all confirmed by reading the actual component code, not by running it visually. See
+`docs/ROUND-5B-OVERNIGHT-EXECUTION.md`'s Phase 04 section for the full reconciliation and the one
+genuinely remaining, narrower gap (multiple distinct room environments need new owner-approved
+photography; only one exists today).
 
 ---
 
@@ -271,7 +279,13 @@ at the exact spot, same as the bundle-cart gap's own disclosure below.
 
 ---
 
-## Phase 4 — Canvas Studio completion — IN PROGRESS
+## Phase 4 — Canvas Studio completion — DONE (corrected, see Round 5B)
+
+**Round 5B correction:** this phase's own "Not yet done" line below (room/angled-preview
+visualization) was wrong — see the top-of-document correction note and
+`docs/ROUND-5B-OVERNIGHT-EXECUTION.md`'s Phase 04 section. Re-classifying this phase DONE; the
+narrower remaining item (multiple room environments) is an owner photography action, not
+engineering work, and is tracked there instead of here.
 
 **Fixed (journeys 4/5 — "canvas resizing/orientation AFTER artwork is already placed"):**
 Confirmed via direct code reading, not assumption: `CanvasPrintConfigurator.tsx`'s "Position Your

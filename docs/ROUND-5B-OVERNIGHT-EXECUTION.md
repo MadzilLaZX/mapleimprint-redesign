@@ -66,10 +66,31 @@ full text (preserved in the prior conversation summary) for the complete verbati
   removal filter to match both halves of the pair, and adding `exact: true` to the existing
   e2e test's locator (Playwright's `getByRole` name matching is substring-by-default, so the two
   rows would otherwise still collide even with the new distinct names).
-- Frame/depth-aware 3D visualization with an illustrative room backdrop — Round 4B's own report
-  claims this exists (`Studio3DViewport.tsx`, `studio-room-plate.webp`); Round 5's checklist called
-  room/angled visualization the one remaining gap. **Reconciliation not yet re-verified this
-  phase** — next action below.
+- **3D/angled/room visualization (Section 04-D/E) — reconciled this phase: Round 4B's report was
+  right, Round 5's own checklist claim ("not yet done... a realistic angled preview / room
+  visualization") was wrong and had not actually re-read the code it was describing.** Confirmed
+  by reading `Flat3DPreview.tsx` and `Mug3DPreview.tsx` directly: both already have real
+  `OrbitControls` (freeform drag-to-rotate, `enablePan={false}`, clamped polar angle so it can't
+  flip upside-down, plus ambient `autoRotate`) — this already covers "interactive rotation" and
+  "front/left/right angled views" as a continuous gesture, not discrete preset buttons, which is a
+  reasonable (arguably better) way to satisfy that requirement. Also already real: perspective-
+  correct 3/4 product-shot camera framing (computed from azimuth/elevation per accessory `kind`),
+  visible depth changes (`depthIn` scales the box geometry by the customer's actual selected
+  canvas depth, confirmed proportional — 1.5" Gallery Depth really does render thicker than 0.75"
+  Slim Depth on the same canvas), frame-aware rendering (`frameColor`, parsed from the customer's
+  real selected frame option, never invented), realistic contact shadows (`ContactShadows`) and
+  anti-aliased/anisotropic-filtered decal textures. The room backdrop is real too — a textured
+  plane loading the actual `studio-room-plate.webp` asset, shown only for framed canvas prints
+  (`kind === "flat" && frameColor`), with the honest "Illustrative preview — not an actual photo
+  of your space" disclaimer Section 04-E explicitly requires when scale isn't verified. **One real,
+  narrower gap confirmed, not fabricated:** only ONE room environment asset exists today
+  (`studio-room-plate.webp`; `canvas-prints-room.webp` is a second file but the same single room,
+  used elsewhere as a static marketing image) — Section 04-E asks for "multiple distinct room
+  environments... where authorized assets permit." Per the directive's own image-authorization
+  rules (no invented/fabricated product photography, no unrelated stock photos), this is a genuine
+  **owner action** (commission/approve 2-3 more room photos in the same style), not something to
+  build around by fabricating placeholder scenes — recorded in the owner-actions list, not coded
+  around.
 - Full-size reconfiguration after artwork upload — Round 4B explicitly scoped this OUT as "too
   risky." Section 04-C now asks for it explicitly, including size. **Not yet attempted.**
 
