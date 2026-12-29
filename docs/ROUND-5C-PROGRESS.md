@@ -150,12 +150,31 @@ apply to them. No supplier cost or margin data exists anywhere in this codebase 
 confirmed by searching, not assumed; disclosed explicitly rather than fabricated. No separate
 private CSV produced since every figure is already public retail data, explained in the report.
 
-## Phase 7 — quote and artwork management (deeper verification)
+## Phase 7 — quote and artwork management
 
-Status: **NOT STARTED this round.** Round 5B's `buildZipArchive.test.ts` (5 tests) is the
-existing foundation — covers manifest accuracy, folder naming, null-URL/fetch-failure handling,
-and no-collision-by-lineIndex. This phase's deeper asks (per-field content verification,
-cross-design overwrite protection, unauthorized-access checks) go beyond that.
+Status: **Substantial new coverage added this round.** Reviewed `fileInventory.ts` and its existing
+test suite (already real, pre-existing: correct asset/production/preview file-category separation,
+de-dup to one signed URL per real file even when referenced 2-3 times, fail-secure null on signing
+failure with the filename still listed, no cross-line asset leakage, no signing of a path not
+actually referenced by the caller-supplied lines). Added the first dedicated regression suite for
+`saveUpload.ts` (`src/lib/uploads/saveUpload.test.ts`, 8 tests, all passing) -- the exact "no silent
+cross-design file overwrites" property the directive names: confirmed every upload gets its own
+`crypto.randomUUID()` storage path under the caller's session (never reused), confirmed the real
+Storage call always passes `upsert:false` (a path collision is a real error, never a silent
+overwrite -- forced a simulated UUID collision to prove this), confirmed stored content-type comes
+from real magic-byte detection rather than the spoofable client `file.type`, confirmed a
+mismatched/oversized/wrong-type file is rejected before any storage write, confirmed an Asset
+tracking-row insert failure is a hard error (never a silently untracked file), confirmed Drive
+mirroring failure never fails the underlying upload.
+
+Round 5B's `buildZipArchive.test.ts` (5 tests) remains the existing foundation for the ZIP layer
+itself — manifest accuracy, folder naming, null-URL/fetch-failure handling, no-collision-by-
+lineIndex. Still remaining from this phase's asks: a dedicated pass confirming the admin order/quote
+detail UI actually renders every field `LineFileInventory` already exposes (variant, decoration
+location, customer instructions, quantity/size), and re-confirming unauthorized-access protection
+at the six real call sites that consume `buildFileInventory` (its own doc comment states it trusts
+the caller completely and applies no check of its own — Round 5B established the proxy.ts admin
+session gate and reference-scoped lookups enforce this, not yet re-verified this round).
 
 ## Phase 8 — performance testing infrastructure
 
