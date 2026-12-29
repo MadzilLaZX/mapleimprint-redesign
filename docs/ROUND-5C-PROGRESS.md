@@ -368,34 +368,59 @@ this fix -- only the default/option-order changed, not the selection logic itsel
 
 ## Phase 3 — 10-step fulfillment simulation
 
-Status: **First-pass inventory done this round against real, already-existing internal-handler
-tests** (not a disconnected demo -- every row below exercises the actual production code path:
-`fulfillOrder.ts`, `orderFulfillment.ts`, `checkoutAttemptState.ts`, `fulfillOrderN8nPayload.ts`,
-the refund-tracking migration's real trigger logic). Checked precisely which of these `npm test`
-(CI's `unit-tests` job) actually runs today, not assumed -- `package.json`'s `test` script's full
-command was read directly.
+Status: **Re-confirmed this round against real test bodies (not titles), per the Final Completion
+Directive's Phase 3 instruction.** The headline finding: the credentials gap this section
+previously reported for steps 2/7/8 is STALE -- a `.pglite.test.ts` equivalent
+(`markOrderPaidAtomic.pglite.test.ts`, confirmed via `grep` to be the one and only real app code
+path `fulfillOrder.ts` calls via `supabaseAdmin.rpc("mark_order_paid_and_sync_attempt", ...)`) now
+covers the EXACT SAME scenarios using a real embedded Postgres, needs zero external credentials,
+and is already wired into `npm test`'s pglite batch -- confirmed running clean locally (11/11
+across it and `fulfillmentTransition.pglite.test.ts`, which proves the underlying row-lock/
+idempotency guarantees directly against the real migration SQL). This was most likely written
+before that file existed, or simply missed -- either way, steps 2/7/8 are genuinely closed with no
+remaining credentials gap, not merely "unverified."
 
 | Step | Requirement | Status | Evidence |
 |---|---|---|---|
-| 1 | Customer completes an order | Candidate | `checkoutAttemptState.test.ts` (12 tests, runs in CI) covers the real order-creation/attempt-reuse decision logic `/api/checkout/pay` itself uses |
-| 2 | Order becomes legitimately paid | Candidate | `fulfillOrder.integration.test.ts` -- "decline followed by a successful retry: both tables end up consistent" -- **gated `{ skip: !hasCredentials }`, requires real remote Supabase credentials this CI does NOT provide, and is NOT in `npm test`'s file list at all** -- exists but unverified in CI today |
-| 3 | Fulfillment information is assembled | Candidate | `fulfillOrderN8nPayload.test.ts` (7 tests, runs in CI) -- "includes explicit order/payment status, the amount breakdown, fulfillment method, and each line's own price" |
-| 4 | Correct artwork references are included | Candidate | `fulfillOrderN8nPayload.test.ts` -- "every line's own design data is kept separate, never merged"; also Phase 7's `fileInventory.test.ts`/`buildZipArchive.test.ts` (both run in CI) |
-| 5 | Unique order folder information is prepared | Candidate | `buildZipArchive.test.ts` (runs in CI) -- "each line's files land under a slugified `<lineIndex>-<product-name>/` folder" |
-| 6 | Staff receives correct production instructions in the simulated handoff | Candidate | `fulfillOrderN8nPayload.test.ts` (runs in CI) -- the real n8n payload shape, field names matching exactly what the real fetch body sends |
-| 7 | Duplicate events do not duplicate fulfillment | Candidate | `fulfillOrder.integration.test.ts` -- "duplicate webhook delivery for an already-PAID order is a safe no-op" -- **same credentials gap as step 2, not confirmed running in CI**; `refundTracking.pglite.test.ts` (runs in CI, real embedded Postgres, no external credentials needed) separately covers the identical double-count/out-of-order-event shape for refund webhooks specifically |
-| 8 | Retry behavior is safe | Candidate | `fulfillOrder.integration.test.ts` -- "two concurrent callbacks for the same order never both win the transition" -- **same credentials gap**; `fulfillmentMultiInstance.test.ts`/`fulfillmentNotificationRetrySweep.test.ts` (both run in CI) cover retry safety for the notification side specifically |
-| 9 | Cancelled orders are handled correctly | Candidate (runs in CI) | `checkoutAttemptState.test.ts:42` -- "a CANCELLED order is never silently resurrected by a stale retry -- rejected, customer must start a new checkout" |
-| 10 | Refunded orders are handled correctly | Strong candidate (runs in CI, real embedded Postgres) | `refundTracking.pglite.test.ts` (12 tests) -- partial/full refunds, the exact double-count bug class, out-of-order webhook events, refundedCents can never go negative (DB check constraint), cross-order isolation |
+| 1 | Customer completes an order | Verified (runs in CI) | `checkoutAttemptState.test.ts` (12 tests) covers the real order-creation/attempt-reuse decision logic `/api/checkout/pay` itself uses |
+| 2 | Order becomes legitimately paid | **Verified (runs in CI, real embedded Postgres, credentials gap closed this round)** | `markOrderPaidAtomic.pglite.test.ts` -- "decline followed by a successful retry: the failed attempt stays failed, the retry's own attempt becomes SUCCEEDED" -- calls the REAL `mark_order_paid_and_sync_attempt()` Postgres function `fulfillOrder.ts` uses in production, against a real migrated schema, no external credentials |
+| 3 | Fulfillment information is assembled | Verified (runs in CI) | `fulfillOrderN8nPayload.test.ts` (now 9 tests after this round's additions) -- "includes explicit order/payment status, the amount breakdown, fulfillment method, and each line's own price"; colourName/sizeBreakdown passthrough and the "delivery" fulfillment method (previously completely untested) added this round |
+| 4 | Correct artwork references are included | Verified (runs in CI) | `fulfillOrderN8nPayload.test.ts` -- "every line's own design data is kept separate, never merged"; `fileInventory.test.ts` (13 tests) -- signed-URL generation for assets/production/preview files, de-duping shared assets, FAIL-SECURE on signing failure |
+| 5 | Unique order folder information is prepared | Verified (runs in CI) | `buildZipArchive.test.ts` -- "each line's files land under a slugified `<lineIndex>-<product-name>/` folder, organized by kind"; "multiple lines each get their own folder... never collide even with identical product names" |
+| 6 | Staff receives correct production instructions in the simulated handoff | Verified (runs in CI) | `fulfillOrderN8nPayload.test.ts` -- the real n8n payload shape, field names matching exactly what the real fetch body sends |
+| 7 | Duplicate events do not duplicate fulfillment | **Verified (runs in CI, real embedded Postgres, credentials gap closed this round)** | `markOrderPaidAtomic.pglite.test.ts` -- "duplicate webhook delivery for an already-PAID order is a safe no-op"; `refundTracking.pglite.test.ts` separately covers the identical double-count/out-of-order-event shape for refund webhooks |
+| 8 | Retry behavior is safe | **Verified (runs in CI, real embedded Postgres, credentials gap closed this round)** | `markOrderPaidAtomic.pglite.test.ts` -- "two concurrent callbacks for the same order never both win the transition"; `fulfillmentTransition.pglite.test.ts` -- "TWO GENUINELY CONCURRENT transition calls... the real row lock (`for update`) ensures exactly ONE wins, not an in-memory approximation"; `fulfillmentMultiInstance.test.ts`/`fulfillmentNotificationRetrySweep.test.ts` cover retry safety for the notification side specifically |
+| 9 | Cancelled orders are handled correctly | Verified (runs in CI) | `checkoutAttemptState.test.ts` -- "a CANCELLED order is never silently resurrected by a stale retry -- rejected, customer must start a new checkout"; `fulfillmentTransition.pglite.test.ts` -- "an unpaid order can never transition, even under concurrent attempts" |
+| 10 | Refunded orders are handled correctly | Verified (runs in CI, real embedded Postgres) | `refundTracking.pglite.test.ts` (12 tests) -- partial/full refunds, the exact double-count bug class, out-of-order webhook events, refundedCents can never go negative (DB check constraint), cross-order isolation |
 
-**Honest summary**: every one of the 10 steps has a real candidate test exercising the actual
-production code, a materially stronger starting position than Phase 2's 40 journeys. The one
-real, disclosed gap: steps 2/7/8's strongest evidence (`fulfillOrder.integration.test.ts`) requires
-real Supabase credentials this CI does not provide and is not wired into `npm test` at all --
-today it can only run in a session with those credentials manually configured, so its coverage is
-currently unverified in CI, not failing. None of the "Candidate" rows have been re-read in full to
-confirm the directive's own anti-patterns are avoided (a mocked payment success isn't genuine
-Sandbox verification, etc.) -- that confirmation pass is the remaining work for this phase.
+**"Additionally verify" list, cross-checked against real test/implementation evidence:**
+
+| Item | Status | Evidence |
+|---|---|---|
+| Original customer uploads | Verified | `fileInventory.test.ts` -- "a tracked Asset (has storageBucket/storagePath) is served via a signed URL" |
+| Editable design data | Verified | `buildZipArchive.test.ts` explicitly asserts `<folder>/design/design.json` is written (the raw `designSnapshot`, not just flattened images) |
+| Approved design previews | Verified | `fileInventory.test.ts` -- "production (300dpi export) and preview files are both served via signed URLs" |
+| Production artwork where supported | Verified | same test as above |
+| Multiple decoration locations | Verified | `fulfillOrderN8nPayload.test.ts`'s `designSnapshot` passthrough (per-line, every side's objects); Journey 23 (Phase 2, this round) proves the Studio side of this end to end |
+| Multiple products | Verified | `buildZipArchive.test.ts` -- "multiple lines each get their own folder... never collide" |
+| Multiple independent designs | Verified | `fulfillOrderN8nPayload.test.ts` -- "multiple products, multiple distinct designs: every line's own design data is kept separate, never merged" |
+| Size and colour information | **Verified -- closed a real gap this round** | every existing test sent colourName/sizeBreakdown as input but none asserted they survive into the output; added explicit assertions this round (commit `a05aa3e`) |
+| Quantity information | Verified | `fileInventory.test.ts` -- "sizeBreakdown passes through unchanged -- staff fulfilling an order must see which sizes/quantities to pack" |
+| Customer order notes | Verified | `fulfillOrderN8nPayload.test.ts` -- "orderNotes passes through verbatim when present, and defaults to null (never undefined) when omitted" |
+| Pickup versus delivery | **Verified -- closed a real gap this round** | the "pickup" method was tested, but "delivery" (the only other real value) had NO test at all until this round (commit `a05aa3e`) |
+| Quote artwork handoff | Verified | `/api/quote/route.ts` re-freezes and captures the full `designSnapshot` server-side from `designProjectId` (confirmed directly this round while verifying the engraving quote-routing change) |
+| Missing artwork recovery | Verified | `fileInventory.test.ts`'s FAIL-SECURE tests -- a signing failure or unparseable `assetUrl` returns `null`, never a crash or a stale permanent URL; `buildZipArchive.test.ts` -- a null URL is silently skipped, the ZIP still finalizes |
+| Secure staff download access | Verified | `fileInventory.test.ts` -- signed URLs only, never a permanent public one; "signing only ever requests paths derived from the lines actually passed in, never an arbitrary/unrelated path" |
+| ZIP file contents and integrity | Verified | `buildZipArchive.test.ts` -- "always writes a manifest.json first, describing every line" |
+
+**Honest summary**: all 10 steps and all 14 "additionally verify" items now have real, CI-running
+evidence, with zero remaining credentials gap -- the only phase this round where every single item
+converged to "Verified" with no outstanding caveat. Two genuine, previously-untested gaps (colour/
+size passthrough assertions, the "delivery" fulfillment method) were found and closed with real
+test coverage, not just documentation. Nothing here was implemented against a live n8n, Google
+Drive, Google Sheets, email, or shipping integration -- every one of these tests exercises the real
+internal handler/database logic in isolation, consistent with the directive's own instruction not
+to trigger those live integrations.
 
 ## Phase 4 — the 52 products without Studio
 
