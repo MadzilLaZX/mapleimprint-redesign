@@ -259,8 +259,13 @@ this round to avoid a rushed schema change late in the session.
 
 ## Phase 11 — inventory and supplier foundations
 
-Status: **NOT STARTED this round.** Confirmed (Round 5B): zero Condé/Joto integration exists
-anywhere in the codebase.
+Status: **The one concrete ask ("a concise owner checklist of remaining supplier actions") already
+exists and was re-confirmed accurate this round**, not duplicated: `docs/ROUND-5B-OWNER-ACTIONS.md`
+item #2 states no Condé/Joto integration exists anywhere in the codebase and that it needs the
+owner's own specification (product lines, API/feed, pricing model) before any engineering work can
+responsibly start -- re-checked this round (same grep-based confirmation as Phase 9/10's new
+findings) and still true. Phase 14's own separate deliverable (`docs/ROUND-5C-OWNER-ACTIONS.md`)
+will carry this forward at final handover rather than duplicate it now.
 
 ## Phase 12 — mobile, SEO and accessibility
 
