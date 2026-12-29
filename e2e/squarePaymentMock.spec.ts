@@ -133,21 +133,21 @@ test("double-click prevention -- clicking Pay repeatedly while a request is in f
     payCalls++;
     // Deliberately never fulfilled. This test only needs to prove the client never tokenizes or
     // POSTs twice for one logical submission -- it has no need for the request to ever resolve,
-    // success or decline. An earlier version resolved it (after a delay, to give a double-click a
-    // window to misfire in) and raced that delay against the test's own assertions: on a slow CI
-    // runner the mocked response could resolve before the test read payCalls/tokenizeCallCount,
-    // triggering onSuccess's real router.push() to the order confirmation page -- a Server
-    // Component needing SUPABASE_SERVICE_ROLE_KEY, which this isolated environment never sets (same
-    // disclosed, credentials-gated limitation as fulfillOrder.integration.test.ts) -- and that
-    // navigation tore down the execution context mid-evaluate, timing the test out at 30s instead
-    // of failing fast. Leaving the route pending removes that race entirely: nothing here can ever
-    // navigate the page away, at any CI speed. Playwright cleans up the unresolved route on its own
-    // when the test ends.
+    // success or decline.
     await new Promise(() => {});
   });
   await addBlankItemAndReachCheckout(page);
 
-  const payButton = page.getByRole("button", { name: /^Pay \$/ });
+  // REAL ROOT CAUSE, found via this exact test's own trace.zip (not guessed): the button's
+  // accessible NAME changes from "Pay $X.XX" to "Processing…" the instant the first click sets
+  // `submitting` (SquarePaymentSection.tsx:242) -- so a locator scoped to /^Pay \$/ matches NOTHING
+  // once that happens, and Playwright's own `force: true` only skips the enabled/receives-events
+  // actionability checks, never the "find a matching element" step. The second click below was
+  // hanging for the component's FULL 30s test timeout waiting for an element matching that now-
+  // gone name, which is what every earlier attempt at this test misread as a navigation/evaluate
+  // hang -- `locator.click: Test timeout of 30000ms exceeded ... waiting for getByRole('button',
+  // { name: /^Pay \$/ })`, confirmed directly in the trace. Matching both labels fixes it for real.
+  const payButton = page.getByRole("button", { name: /^(Pay \$|Processing)/ });
   await expect(payButton).toBeEnabled({ timeout: 15_000 });
   await payButton.click();
   await payButton.click({ force: true }).catch(() => {});
