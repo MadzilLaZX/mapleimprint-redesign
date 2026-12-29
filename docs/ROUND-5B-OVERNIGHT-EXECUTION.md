@@ -94,34 +94,59 @@ full text (preserved in the prior conversation summary) for the complete verbati
 - Full-size reconfiguration after artwork upload — Round 4B explicitly scoped this OUT as "too
   risky." Section 04-C now asks for it explicitly, including size. **Not yet attempted.**
 
+- 3D/angled/room visualization (04-D/E) — **reconciled, see below: already built**, except one
+  owner-gated photography gap (multiple room environments).
+- Print-quality warning (04-F) — **real gap found and fixed**: the warning ignored crop entirely
+  (see below).
+
 **Remaining work:**
-1. Reconcile the 3D/angled-visualization contradiction by re-reading `Studio3DViewport.tsx`,
-   `Mug3DPreview.tsx`, `Flat3DPreview` directly against both reports' specific claims, then decide
-   what (if anything) is genuinely missing before building new code.
-2. Non-destructive size/orientation reconfiguration after upload (04-C) — currently unscoped.
-3. Room visualization — multiple distinct environments (04-E) — currently unscoped.
-4. Print-quality/resolution warnings across collage slots specifically (04-F) — unscoped.
-5. Mobile-specific Canvas Studio fixes (04-H) — unscoped.
+1. Design persistence (04-G) — not yet verified this phase.
+2. Mobile-specific Canvas Studio fixes (04-H) — not yet verified this phase.
+3. Multiple room environments (04-E) — owner action (new approved photography), not engineering.
+
+**3D/angled/room visualization reconciliation (04-D/E):** confirmed by reading
+`Flat3DPreview.tsx`/`Mug3DPreview.tsx` directly that Round 4B's report was correct and Round 5's
+own checklist claim ("not yet done... realistic angled preview/room visualization") was wrong —
+it had never actually re-read this code before being written. Real, already-working: freeform
+`OrbitControls` drag-to-rotate (clamped polar angle, ambient `autoRotate`), perspective-correct
+camera framing per accessory kind, depth that genuinely scales with the customer's selected canvas
+depth, frame-aware rendering, `ContactShadows`, and a real room backdrop
+(`studio-room-plate.webp`) with the required "Illustrative preview" disclaimer — all for framed
+canvas prints specifically (`kind === "flat" && frameColor`). The one real remaining gap: only
+ONE room environment asset exists today, not the several Section 04-E asks for — per the
+standing no-fabricated-photography rule, this is an owner action (commission 2-3 more approved
+room photos), not something to build around. Corrected the stale claim in both this file and
+`docs/ROUND-5-MASTER-EXECUTION.md` (which had called it Phase 4's one remaining gap).
+
+**Print-quality warning fix (04-F):** `Inspector.tsx`'s `QualityFeedback` divided the image's
+FULL source pixel width by the printed width, with no crop awareness at all — a customer
+cropping in tight on a small region of a large photo got a falsely optimistic "looks good."
+Extracted the math into a new pure, unit-tested module (`src/lib/studio/printQuality.ts`) and
+multiplied in the visible-crop fraction. Regression test reproduces the exact false-positive this
+fixes (a 3000px photo cropped to 10% width now correctly reads 30ppi and fails, not 300ppi/pass).
 
 **Files changed this phase:** `src/components/studio/CanvasStage.tsx`,
 `src/components/studio/StudioClient.tsx`, `src/lib/studio/templates.ts`,
-`e2e/canvasCollageTemplates.spec.ts`, `e2e/studioWheelZoom.spec.ts` (new).
+`e2e/canvasCollageTemplates.spec.ts`, `e2e/studioWheelZoom.spec.ts` (new),
+`src/components/studio/shell/Inspector.tsx`, `src/lib/studio/printQuality.ts` (new),
+`src/lib/studio/printQuality.test.ts` (new), `package.json` (registered the new test file).
 
-**Commit references:** `306dd9c` (wheel zoom + collage name-collision fix), `815ab94` (new
-wheel-zoom e2e coverage).
+**Commit references:** `306dd9c` (wheel zoom + collage name-collision fix), `815ab94` (wheel-zoom
+e2e coverage), `8aadfff` (3D/room reconciliation docs), `a52a246` (print-quality crop fix).
 
-**CI run references:** `validation.yml` run `52413738487`, `e2e-playwright.yml` run `52413743488`
-— both triggered against `815ab94`, in progress as of this writing (poller running in background).
+**CI run references:** `validation.yml` run `52413738487` — **success**; `e2e-playwright.yml` run
+`52413743488` — **success** (both against `815ab94`; later commits not yet independently CI-run
+as of this writing — see Next safe action).
 
 **Preview references:** none yet this phase.
 
-**External blockers:** none for items done so far. Room/angled visualization reconciliation and
-the 3D-support judgment call may benefit from a visual Preview check once one exists.
+**External blockers:** none for items done so far.
 
-**Next safe action:** read the CI results for `52413738487`/`52413743488` once they land; if
-clean, move to the 3D/angled-visualization reconciliation (item 1 above) as the next concrete
-Canvas Studio task, per Section 21's priority order (Canvas Studio is priority #3, right after
-pricing integrity and data-loss prevention).
+**Next safe action:** trigger a fresh `validation.yml`/`e2e-playwright.yml` run against the
+latest commit (`a52a246`) to cover the pricing-display fix, docs reconciliation, and print-
+quality fix together; then move to 04-G (design persistence) and 04-H (mobile) verification, or
+— per Section 21's priority order — Universal Studio completion (Section 05, priority #4) if
+Canvas Studio's remaining items are judged lower-value than the catalogue-wide gap closure.
 
 ---
 
