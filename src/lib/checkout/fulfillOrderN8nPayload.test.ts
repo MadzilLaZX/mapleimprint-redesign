@@ -153,6 +153,45 @@ test("includes explicit order/payment status, the amount breakdown, fulfillment 
   assert.equal(payload.lines[0].unitPriceCents, 5999);
   assert.equal(payload.lines[0].lineTotalCents, 5999);
   assert.equal(payload.lines[0].customizationType, "CUSTOM");
+  // Round 5C Phase 3: colourName/sizeBreakdown ARE passed through by the real implementation
+  // (fulfillOrder.ts's buildN8nOrderConfirmationPayload, lines 346/348) -- every test above sends
+  // them as input but none asserted they survive into the output, so staff could have silently
+  // lost size/colour information without any test ever catching it.
+  assert.equal(payload.lines[0].colourName, "Aquatic");
+  assert.deepEqual(payload.lines[0].sizeBreakdown, { L: 1 });
+});
+
+// Round 5C Phase 3: the pickup test above never exercised the OTHER real fulfillment.method
+// ("delivery") at all -- genuinely untested until now, not just under-asserted.
+test("fulfillment method 'delivery' (shipping, the non-pickup path) passes through just as faithfully as 'pickup'", () => {
+  const payload = buildN8nOrderConfirmationPayload({
+    orderId: "order-6",
+    reference: "MO-TEST-6",
+    contactName: "Jamie Customer",
+    contactEmail: "jamie@example.com",
+    totalCents: 7999,
+    amountBreakdown: { subtotalCents: 6500, shippingCents: 1200, taxCents: 299 },
+    fulfillment: { method: "delivery" },
+    lines: [
+      {
+        id: "line-1",
+        productName: "Custom Hoodie",
+        categorySlug: "hoodies",
+        colourName: "Black",
+        quantity: 2,
+        sizeBreakdown: { M: 2 },
+        unitPriceCents: 3999,
+        lineTotalCents: 7998,
+        customizationType: "CUSTOM",
+        designProjectId: "design-D",
+        designSnapshot: { sides: [] },
+      },
+    ],
+  });
+
+  assert.equal(payload.fulfillment?.method, "delivery");
+  assert.equal(payload.fulfillment?.pickupLabel, undefined, "delivery orders must never carry a stale pickup label");
+  assert.deepEqual(payload.amountBreakdown, { subtotalCents: 6500, shippingCents: 1200, taxCents: 299 });
 });
 
 test("orderNotes passes through verbatim when present, and defaults to null (never undefined) when omitted", () => {
