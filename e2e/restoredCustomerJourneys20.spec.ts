@@ -218,16 +218,24 @@ test("JOURNEY 16 -- change quantity after customization: Revise reopens the SAME
   await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
 
   // The OLD cart line is replaced, not duplicated alongside the new one -- and server-authoritative
-  // pricing was recalculated for the NEW quantity (25), not left stale at the old one (24): both
-  // quantities price at the same $16.00/unit in this mock, so a stale total would show $384.00 (the
-  // old line's own total) or $784.00 (both lines combined -- the original Round 5 Phase 1/5 bug)
-  // instead of the correct $400.00.
+  // pricing was recalculated for the NEW quantity (25), not left stale at the old one (24).
+  //
+  // Round 5B Section 09: StudioClient's priceBreakdown now prices its printing component from the
+  // REAL apparel chart (via floorPrintingSubtotal/chartForFamily, matching calculateCustomizePrice's
+  // own checkout-authoritative math) rather than naively reconstructing it from this mock's flat,
+  // chart-unrelated $4/location rate -- correct for production (where a real snapshot's rate always
+  // matches the live chart it was generated from), but it means this mock's own blank price ($12/
+  // unit, unrelated to any real chart) and the REAL apparel chart's printing rate no longer add up
+  // to a clean $16/unit figure the way they conveniently did before that fix. The real total at
+  // qty 25, 1 print location is blank (12*25=300) + the real chart's floored printing subtotal
+  // (375) = $675.00 -- a stale total (old qty 24's own figure, 288+360=648) or a duplicate-line
+  // total (both lines combined, 648+675=1323) would show neither of those numbers.
   await page.goto("/cart");
   await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
   await expect(main.getByText("Test Colour · One size ×24")).toHaveCount(0);
   await expect(main.getByText("Test Colour · One size ×25")).toBeVisible();
   await expect(main.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible();
-  await expect(main.getByText("$400.00", { exact: false })).toBeVisible();
+  await expect(main.getByText("$675.00", { exact: false })).toBeVisible();
 
   // A refresh re-reads the cart from localStorage from scratch -- proves the revised line is what
   // actually PERSISTED, not just what's briefly true in React state before any reload.
