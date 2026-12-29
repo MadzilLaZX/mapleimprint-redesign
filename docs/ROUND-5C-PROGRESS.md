@@ -51,7 +51,7 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 20 | Recover from an unavailable product photograph | Candidate | `studioMockupImageResilience.spec.ts:68` "a blocked S&S garment photo shows the clear failure state and Retry" |
 | 21 | Purchase blank apparel | Candidate | `customerJourneysA_I.spec.ts:21` "JOURNEY A" |
 | 22 | Customize the Aquatic Gildan hoodie with front/back QR codes | Candidate (exact match) | `studioQrCodeJourney.spec.ts:25` |
-| 23 | Customize multiple decoration locations | Not yet located | — |
+| 23 | Customize multiple decoration locations | Candidate | `studioModeClassification.spec.ts:11` drives front/sleeve/upper-back on one real product (framed around Mode A/B/C badges, not a dedicated "multiple locations" purchase flow -- a reasonable but imperfect match) |
 | 24 | Select multiple garment sizes | Not yet located as a standalone test (may be incidental inside other apparel journeys) | — |
 | 25 | Select multiple colours where supported | Not yet located | — |
 | 26 | Create two independent designs for one product | Not yet located | — |
@@ -60,9 +60,9 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 29 | Restore an abandoned cart | Candidate | `customerJourneysA_I.spec.ts:79` "JOURNEY G -- cart survives reload and navigating away and back" |
 | 30 | Submit a guest design quotation | Not yet located | — |
 | 31 | Submit a Mystery Design request | Candidate | `customerJourneysA_I.spec.ts:60` "JOURNEY E" |
-| 32 | Submit a quote-only business printing request | Not yet located (distinct from `priceListStudioAccess.spec.ts`'s Studio-entry proof) | — |
+| 32 | Submit a quote-only business printing request | Candidate (exact match, this session's own new test) | `priceListStudioAccess.spec.ts:44` "approving a 'sheet' family design routes to Request a Quote, never a fabricated checkout price" -- sheet family IS business-printing |
 | 33 | Complete a mobile homepage-to-checkout journey | Not yet located as one continuous journey (`visualResponsiveSweep.spec.ts` covers viewport sweeps, not a full mobile checkout flow) | — |
-| 34 | Recover from an interrupted artwork upload | Not yet located | — |
+| 34 | Recover from an interrupted artwork upload | Not yet located (server-side `saveUpload.ts` now has real regression coverage per Phase 7, but no e2e test drives an interrupted upload through the real UI) | — |
 | 35 | Recover from a failed Sandbox payment | Candidate (mocked, not genuine Sandbox) | `squarePaymentMock.spec.ts` (this round's new Phase 9 work) -- genuine Sandbox failure recovery not yet separately proven |
 | 36 | Complete an isolated Sandbox order | Candidate (genuine Sandbox) | `e2e/uat/liveAcceptance.spec.ts` -- real Preview + real Sandbox, already exists |
 | 37 | Recover from unavailable shipping rates | Not yet located as a dedicated e2e test (server-side `ShippingRateUnavailableError` handling exists in `route.ts`, not yet confirmed exercised end-to-end) | — |
@@ -70,11 +70,11 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 39 | Search for a product and customize it | Not yet located | — |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | — |
 
-**Honest summary**: ~24 of 40 have at least a real candidate test; ~16 have no located coverage at
-all and may be genuinely missing, not just unverified. None of the "Candidate" rows above have had
-their test body re-read this round to confirm they avoid the directive's own named anti-patterns --
-that confirmation pass, plus building real coverage for the "Not yet located" rows, is the real
-remaining work for this phase.
+**Honest summary**: ~26 of 40 have at least a real candidate test; ~9 (24, 25, 26, 28, 30, 33, 34,
+37, 39) plus 40's overlap have no located coverage at all and may be genuinely missing, not just
+unverified. None of the "Candidate" rows above have had their test body re-read this round to
+confirm they avoid the directive's own named anti-patterns -- that confirmation pass, plus
+building real coverage for the unlocated journeys, is the real remaining work for this phase.
 
 ## Phase 3 — 10-step fulfillment simulation
 
