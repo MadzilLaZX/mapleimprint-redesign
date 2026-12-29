@@ -1,10 +1,15 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { installStudioMocks, MOCK_STUDIO_PROJECT_ID } from "./studioMocks";
 
 /** Round 5C journey 26: "create two independent designs for one product" -- a customer customizes
  *  the SAME product twice (e.g. one order for the office, one for a gift), each time going through
  *  Studio from the product page, and expects two separate cart lines, never one design silently
  *  overwriting or merging into the other.
+ *
+ *  Also covers Round 5C journey 28 ("remove one design without affecting another") -- the obvious
+ *  next real-world action once two independent designs of the same product exist, and (confirmed
+ *  by a real negative search across every e2e spec file) no existing test anywhere ever clicks a
+ *  cart line's own "Remove" button at all, so this was a genuine, total gap, not just unverified.
  *
  *  mergeCartItem.ts (unit-tested in mergeCartItem.test.ts) already establishes the real mechanism:
  *  cart lines merge by `id` alone, and a custom design's id is `studio-${designProjectId}` -- so
@@ -22,14 +27,20 @@ import { installStudioMocks, MOCK_STUDIO_PROJECT_ID } from "./studioMocks";
  *  the mock. */
 
 const SECOND_PROJECT_ID = "e2e-test-project-second-design";
+const PRODUCT_SLUG = "allpro-men-s-pro-lock-performance-t-shirt";
+const PRODUCT_PATH = `/products/custom-apparel/t-shirts/${PRODUCT_SLUG}`;
+const PRODUCT_NAME = "Men's Pro-Lock Performance T-Shirt";
 
-test("JOURNEY 26 -- customize the same product twice: two independent designs, two separate cart lines", async ({ page }) => {
+/** Drives both designs through product page -> Studio -> Approve & add to cart, leaving the real
+ *  cart with two genuinely independent lines for the same product. Shared by both tests below so
+ *  journey 28 (removal) starts from the same real, CI-proven two-line state journey 26 builds. */
+async function createTwoIndependentDesignsInCart(page: Page): Promise<void> {
   await installStudioMocks(page, {
     sideType: "front",
-    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    productSlug: PRODUCT_SLUG,
     categorySlug: "custom-apparel",
     subcategorySlug: "t-shirts",
-    productName: "Men's Pro-Lock Performance T-Shirt",
+    productName: PRODUCT_NAME,
   });
 
   // Layered on top of installStudioMocks's own "**/api/studio" handler: Playwright evaluates the
@@ -50,10 +61,10 @@ test("JOURNEY 26 -- customize the same product twice: two independent designs, t
   function secondDesignRecord() {
     return {
       id: SECOND_PROJECT_ID,
-      productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+      productSlug: PRODUCT_SLUG,
       categorySlug: "custom-apparel",
       subcategorySlug: "t-shirts",
-      productName: "Men's Pro-Lock Performance T-Shirt",
+      productName: PRODUCT_NAME,
       brandName: "Maple Imprint",
       colourName: "Test Colour",
       sizeBreakdown: [{ size: "One size", qty: 24 }],
@@ -97,7 +108,7 @@ test("JOURNEY 26 -- customize the same product twice: two independent designs, t
   });
 
   // --- First design: product page -> Studio -> Approve & add to cart ---
-  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.goto(PRODUCT_PATH);
   await page.getByRole("button", { name: /^Increase .* quantity$/ }).first().click();
   await page.getByRole("button", { name: "Customize This Product" }).click();
   await page.waitForURL(new RegExp(`/studio/${MOCK_STUDIO_PROJECT_ID}`));
@@ -111,7 +122,7 @@ test("JOURNEY 26 -- customize the same product twice: two independent designs, t
   await expect(page.getByText("Added to Cart")).toBeVisible({ timeout: 10_000 });
 
   // --- Second, genuinely independent design: back to the same product page, through Studio again ---
-  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.goto(PRODUCT_PATH);
   await page.getByRole("button", { name: /^Increase .* quantity$/ }).first().click();
   await page.getByRole("button", { name: "Customize This Product" }).click();
   await page.waitForURL(new RegExp(`/studio/${SECOND_PROJECT_ID}`));
@@ -123,10 +134,14 @@ test("JOURNEY 26 -- customize the same product twice: two independent designs, t
   await page.getByRole("button", { name: "Review", exact: true }).click();
   await page.getByRole("button", { name: "Approve & add to cart" }).click();
   await expect(page.getByText("Added to Cart")).toBeVisible({ timeout: 10_000 });
+}
+
+test("JOURNEY 26 -- customize the same product twice: two independent designs, two separate cart lines", async ({ page }) => {
+  await createTwoIndependentDesignsInCart(page);
 
   // --- Both designs must survive as two separate, independent cart lines -- never merged ---
   await page.goto("/cart");
-  await expect(page.getByText("Men's Pro-Lock Performance T-Shirt")).toHaveCount(2);
+  await expect(page.getByText(PRODUCT_NAME)).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(2);
   // Each line keeps its OWN quantity (24), never a combined 48 -- proof the two designs occupy
   // genuinely separate lines, not one merged line with summed quantities. A CUSTOM line with a
@@ -134,4 +149,22 @@ test("JOURNEY 26 -- customize the same product twice: two independent designs, t
   // never the plain "Qty N" badge that only applies to legacy items with no designProjectId at
   // all -- confirmed directly against a real CI run's DOM snapshot before writing this assertion.
   await expect(page.getByText("Test Colour \u00b7 One size \u00d724")).toHaveCount(2);
+});
+
+test("JOURNEY 28 -- removing one of two independent designs leaves the other completely untouched", async ({ page }) => {
+  await createTwoIndependentDesignsInCart(page);
+
+  await page.goto("/cart");
+  const removeButtons = page.getByRole("button", { name: /^Remove /i });
+  await expect(removeButtons).toHaveCount(2);
+  // Both lines have the identical product name/colour/size/price (the cart UI has no per-design
+  // content preview to tell "Design One" and "Design Two" apart visually -- a real, disclosed UI
+  // limitation, not a test limitation), so this proves the general case: removing ANY one design
+  // leaves EXACTLY one other line, fully intact, never both gone and never a corrupted survivor.
+  await removeButtons.first().click();
+
+  await expect(removeButtons).toHaveCount(1);
+  await expect(page.getByText(PRODUCT_NAME)).toHaveCount(1);
+  await expect(page.getByText("Test Colour \u00b7 One size \u00d724")).toHaveCount(1);
+  await expect(page.getByText("$27.00 / unit")).toBeVisible();
 });
