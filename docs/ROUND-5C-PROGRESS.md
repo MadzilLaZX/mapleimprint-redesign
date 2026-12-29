@@ -560,6 +560,62 @@ apply to them. No supplier cost or margin data exists anywhere in this codebase 
 confirmed by searching, not assumed; disclosed explicitly rather than fabricated. No separate
 private CSV produced since every figure is already public retail data, explained in the report.
 
+### Final Completion Directive Phase 6 — final pricing integrity (2026-12-30)
+
+Status: **Three real checkout-pricing bugs found and fixed; catalogue-wide audit substantially
+closed.** Directive Phase 6 asks for a remote, catalogue-wide check against 13 specific bug
+classes. Most were already covered by existing exhaustive sweep tests from earlier rounds
+(`pricing.test.ts`'s apparel-chart sweep, `retailBundlePricingMonotonicity.test.ts`'s bundle
+sweep, `priceCartItem.test.ts`'s quote-only/draft-engraving rejection tests, `bundles.test.ts`'s
+wholesale-label audit) — re-confirmed, not rebuilt. The genuinely new finding: **9 of the 11 real
+house-product pricing modules behind `priceCartItem.ts`'s checkout recompute** (stickers, labels,
+posters, signs, promo, packaging, businessCards, postcards, flyers) **had zero dedicated test
+coverage**, despite directly computing the real amount charged to a customer's card. Auditing them
+found:
+
+1. **`applyHouseMargin()` (margin.ts) is non-monotonic at all 4 of its markup-bracket boundaries**
+   — a $25.00 cost was charged LESS ($28.75) than a $24.99 cost ($29.99), because crossing into a
+   lower markup bracket outweighed the tiny cost increase (confirmed at all 4 boundaries: $7, $15,
+   $25, $35). This affects every pricing module that calls it. **Fixed** with a monotonic floor
+   (the same technique `bundles.ts`'s `bundleTotalPrice()` already uses) that does not change the
+   owner's bracket rates or boundaries at all — it only raises the narrow "notch" just past each
+   boundary, never lowers anything.
+2. **`promo.ts`'s `quotePromo()` (checkout-charged)**: linearly interpolating the per-unit price
+   then multiplying by quantity produced a total that peaks partway through the quantity range and
+   then falls — 198 foldable phone stands totalled $268.84 but 250 (MORE units) totalled only
+   $250.00. A second, worse case surfaced while checking the fix's precondition: the Metal
+   Engraved Ballpoint Pen's two REAL sourced price anchors were themselves non-monotonic (50 units
+   totals $212.00, 250 units totals only $202.50 — no interpolation shape fixes that). **Fixed**
+   by interpolating the TOTAL directly between the two real anchors, floored at the min-quantity
+   total.
+3. **`drinkware.ts`'s `quoteDrinkware()`** (display-only estimate, drinkware always routes to
+   Request a Quote — same bug class as #2): the 20oz water bottle's displayed estimate peaked
+   around 233 units, above its real 250-unit price. **Fixed** the same way.
+
+Also fixed `banners.ts`'s `quoteBanner()` (also display-only): its `lineItems` field never applied
+the quantity discount or scaled with quantity, and separately margined each small component in
+its OWN bracket rather than the combined subtotal's — so the line items never summed to the real
+total, even at quantity 1. Now prorated from the correct `totalCents`.
+
+None of these required changing the owner's markup rates, bracket boundaries, or any already-
+published VistaPrint-sourced price — every fix only guarantees the existing numbers combine
+monotonically, per Directive Phase 6's own instruction not to silently change approved pricing
+policy. Added 12 new test files (`margin.test.ts`, `promo.test.ts`, `drinkware.test.ts`,
+`stickers.test.ts`, `labels.test.ts`, `posters.test.ts`, `signs.test.ts`, `packaging.test.ts`,
+`postcards.test.ts`, `flyers.test.ts`, `businessCards.test.ts`, `banners.test.ts`), wired into
+`package.json`'s `test` script so they run in CI, not just locally. Confirmed via real CI
+(`validation.yml` run `52634844032`).
+
+**Not yet independently re-audited this pass** (lower priority — architecturally guaranteed
+consistent by construction, not spot-checked product-by-product): "Studio versus cart
+discrepancies" and "cart versus checkout discrepancies" for the apparel/headwear chart and
+engraving, since `StudioClient.tsx` and `priceCartItem.ts` call the exact same
+`calculateCustomizePrice()`/`floorPrintingSubtotal()`/`calculateEngravingTotalCents()` functions
+(confirmed via direct import tracing) — not two independently-maintained numbers that could drift.
+Every non-chart-priced family (price-list, quote-only, drinkware, canvas) never trusts a
+client-submitted price at checkout at all (quote-gated), so there is no "cart vs. checkout"
+number to diverge in the first place.
+
 ## Phase 7 — quote and artwork management
 
 Status: **Substantial new coverage added this round.** Reviewed `fileInventory.ts` and its existing
