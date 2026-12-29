@@ -66,8 +66,15 @@ tests and the CHECKOUT_DISABLED-in-CI discovery that led here.
   handling" for checkout today genuinely means "always exactly $0, never negative, never crashes,"
   which the existing pickup-path tests already exercise; a dedicated delivery-path route test would
   mostly prove the same trivial constant and wasn't added, to avoid auditing already-settled ground.
-- **Not yet done**: a confirmed-green CI run of `checkout-isolated.yml` itself (triggered, result
-  pending as of this writing -- see the next update to this section).
+- **CLOSED.** `checkout-isolated.yml` is confirmed genuinely green: **run `52616913712`, 7/7
+  tests passed on both Desktop Chrome and Mobile Chrome.** The double-click-prevention test had
+  been failing intermittently for an unrelated reason -- root-caused via downloading and reading
+  the raw trace.zip (not guessed): the test's SECOND forced click used a locator scoped to the Pay
+  button's PRE-SUBMIT accessible name (`/^Pay \$/`), but the first click's `submitting=true` state
+  instantly renamed the button to "Processing…" (`SquarePaymentSection.tsx:242`), so the old
+  locator matched nothing and `force: true` doesn't bypass the "find a matching element" step --
+  only the enabled/visible/stable checks. Fixed by widening the locator to
+  `/^(Pay \$|Processing)/` (commit `ff490e3`). Directive Phase 1 is now substantively complete.
 
 ## Phase 0 — prevent further context loss
 
@@ -168,7 +175,7 @@ used "Candidate" throughout, which this supersedes).
 | 20 | Recover from unavailable product photo | Verified end-to-end | real Studio; only the external S&S CDN response is stubbed |
 | 21 | Purchase blank apparel | Partially verified | real, stops at cart |
 | 22 | QR hoodie (Aquatic Gildan) | Verified end-to-end | zero mocks at all; real freeze, real cart |
-| 23 | Multiple decoration locations | Partially verified | **only switches location tabs and reads badges -- never actually adds a design to any location** |
+| 23 | Multiple decoration locations | Verified w/ disclosed mocks | new test adds distinct real artwork to Front AND Left Sleeve, confirms both survive into the frozen design snapshot and the cart price isn't the single-location figure; CI run `52622109820`, both platforms |
 | 24 | Multiple garment sizes | Verified end-to-end | real, two distinct size buttons |
 | 25 | Multiple colours | Incomplete | confirmed (again): no real colour-switch e2e test exists anywhere |
 | 26 | Two independent designs | Verified w/ disclosed mocks | built this round |
@@ -180,21 +187,17 @@ used "Candidate" throughout, which this supersedes).
 | 32 | Business printing quote-only | Partially verified | real/unmocked up to `/contact?type=quote`, but stops there (no `completeQuoteWizard()`) |
 | 33 | Mobile homepage-to-checkout | Partially verified | confirmed running on Mobile Chrome (122/122 pass both platforms, CI run `52607023014`); none of those three completes a real payment |
 | 34 | Interrupted artwork upload | Verified w/ disclosed mocks | real retry-recovery UI, only upload endpoint mocked |
-| 35 | Recover from failed Sandbox payment | Verified w/ disclosed mocks | `checkout-isolated.yml` now genuinely executes this (not skipped); see Directive Phase 1 section for the bugs found/fixed and final CI status |
+| 35 | Recover from failed Sandbox payment | Verified w/ disclosed mocks | `checkout-isolated.yml` now genuinely executes this and is confirmed green (run `52616913712`, 7/7 both platforms); see Directive Phase 1 section for the bugs found/fixed |
 | 36 | Complete isolated Sandbox order | Verified end-to-end | real Preview + real Square Sandbox |
 | 37 | Recover from unavailable shipping rates | Verified w/ disclosed mocks | real UI, only `/api/checkout/quote` mocked (needs service-role) |
 | 38 | Ottawa pickup journey | Verified end-to-end | real Preview + real Sandbox |
 | 39 | Search and customize | Verified end-to-end | CI-confirmed green both platforms |
-| 40 | Reopen/edit/resubmit saved design | Partially verified | both halves proven separately; no single continuous test chains all three steps |
+| 40 | Reopen/edit/resubmit saved design | Verified w/ disclosed mocks | new single continuous test chains reopen → edit → resubmit, confirms both the original and newly-added artwork survive into the resubmitted freeze snapshot with no duplicate cart line; CI run `52622109820`, both platforms |
 
 **Exact counts (sum = 40):** Verified end-to-end: **13** (10, 11, 12, 17, 19, 20, 22, 24, 29, 31,
-36, 38, 39) · Verified with disclosed mocks or fixtures: **14** (3, 4, 5, 9, 13, 14, 15, 16, 26, 27,
-28, 30, 34, 37) · Partially verified: **12** (1, 2, 6, 7, 8, 18, 21, 23, 32, 33, 35\*, 40) ·
+36, 38, 39) · Verified with disclosed mocks or fixtures: **17** (3, 4, 5, 9, 13, 14, 15, 16, 23, 26,
+27, 28, 30, 34, 35, 37, 40) · Partially verified: **9** (1, 2, 6, 7, 8, 18, 21, 32, 33) ·
 Incomplete: **1** (25) · Implemented but unverified: **0** · Externally blocked: **0**.
-
-\*Journey 35's final letter grade depends on `checkout-isolated.yml`'s latest run -- see Directive
-Phase 1 above for the live number; once that workflow is fully green, 35 moves from "Partially" to
-"Verified with disclosed mocks."
 
 **Failure-mode checks (directive's named list):** skipped tests -- only `squarePaymentMock.spec.ts`
 in `e2e-playwright.yml`, by disclosed design (genuinely runs in `checkout-isolated.yml` instead), no
@@ -208,26 +211,25 @@ assertions -- none newly found beyond the one already caught and fixed this roun
 
 **Genuinely-fixable gaps identified, not yet fixed (real remaining work for this phase):**
 journeys 6 and 7 could cheaply be strengthened to actually click Approve and assert the real
-`/quote`/`/contact` URL, matching 3/4/5's pattern; journey 23's test doesn't customize anything --
-if "customize multiple decoration locations" is meant literally, a test adding distinct artwork
-per location and reaching cart doesn't exist yet; journey 32 could call `completeQuoteWizard()`
-for full-submission parity with 14/30; journey 40 has no single continuous test, one could be
-assembled by chaining the existing fixtures for its two already-proven halves.
+`/quote`/`/contact` URL, matching 3/4/5's pattern; journey 32 could call `completeQuoteWizard()`
+for full-submission parity with 14/30. (Journeys 23 and 40, previously listed here, are now closed
+-- see their table rows above.)
 
-**Attempted and reverted (real finding, not yet root-caused):** tried exactly the 6/7/32 fixes
-above (commit `97f315d`). A real CI run (`52612877253`) showed clicking "Approve" on a REAL,
-unmocked engraving product (journeys 6/7) never navigates to `/quote` or `/contact` at all
-(`toHaveURL` times out); the price-list "sheet" family's own pre-existing Approve-click assertion
-still passed, but the newly-added `completeQuoteWizard()` call after it failed on a locator never
-becoming visible (journey 32). The console's `"[studio] export trigger failed: ... SUPABASE_
-SERVICE_ROLE_KEY is not set"` line that appears at the same moment is a known, harmless,
-fire-and-forget async side effect -- `freeze/route.ts` only `await`s `freezeDesignProject()`;
-`triggerDesignExport()` is fired-and-forgotten with its own `.catch()` on the next line -- so it is
-NOT the actual cause, a red herring worth recording so it isn't re-chased. Reverted (commit
-`0126f8e`) rather than leave a broken test in the suite; all three journeys stay "Partially
-verified." Properly root-causing the real failure needs a browser trace (`trace.zip` from the
-failing run, downloadable via `gh run download 52612877253 -n e2e-report-0`), not attempted this
-round to avoid burning more CI cycles chasing it blind.
+**Attempted and reverted once, real root cause still undiagnosed:** a first attempt at exactly the
+6/7/32 fixes above (commit `97f315d`) was reverted (commit `0126f8e`) after a real CI run
+(`52612877253`) showed clicking "Approve" on a REAL, unmocked engraving product (journeys 6/7)
+never navigates to `/quote` or `/contact` at all (`toHaveURL` times out); the price-list "sheet"
+family's own pre-existing Approve-click assertion still passed, but the newly-added
+`completeQuoteWizard()` call after it failed on a locator never becoming visible (journey 32). The
+console's `"[studio] export trigger failed: ... SUPABASE_SERVICE_ROLE_KEY is not set"` line that
+appears at the same moment is a known, harmless, fire-and-forget async side effect --
+`freeze/route.ts` only `await`s `freezeDesignProject()`; `triggerDesignExport()` is
+fired-and-forgotten with its own `.catch()` on the next line -- so it is NOT the actual cause, a
+red herring worth recording so it isn't re-chased. All three journeys stay "Partially verified."
+Properly root-causing the real failure needs a browser trace (`trace.zip` from the failing run,
+downloadable via `gh run download 52612877253 -n e2e-report-0`), not attempted yet -- the Journey
+23/40 trace-reading technique used successfully elsewhere this round (direct `test.trace`
+JSON/`error-context.md` inspection, not guessing) is the template to apply here next.
 
 **Honest summary**: every one of the 40 journeys now has at least a real candidate test. Journey
 39's underlying PRODUCT gap (no search feature existed anywhere on the live site) was closed this
