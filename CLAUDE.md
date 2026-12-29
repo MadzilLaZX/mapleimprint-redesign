@@ -34,3 +34,10 @@ The exact 40 customer journeys and the 10-step fulfillment simulation requiremen
 permanently in `docs/ROUND-5C-REQUIREMENTS.md`. If context compaction ever makes these seem
 unavailable, read that file — do not re-ask the owner and do not say the requirements were lost.
 Live status of every Round 5C item is tracked in `docs/ROUND-5C-PROGRESS.md`.
+
+The owner's own 10-phase "ROUND 5C FINAL COMPLETION DIRECTIVE" (payment testing gap, finalize all
+40 journeys, fulfillment simulation, product customization audit, Canvas Studio, pricing
+integrity, performance, customer experience sweep, production readiness prep, final integrated
+validation, plus the 22-item final deliverable) is saved verbatim in
+`docs/ROUND-5C-FINAL-DIRECTIVE.md`. This is the current governing directive — read it before
+claiming any phase of it is lost or before deciding what to work on next.
