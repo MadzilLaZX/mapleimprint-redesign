@@ -1,6 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { installStudioMocks } from "./studioMocks";
 
+// Below the lg breakpoint, Inspector (which holds the "Layers" toggle) lives inside InspectorDock's
+// bottom sheet, only reachable via the "Details" pill -- deliberate mobile design (StudioClient.tsx),
+// not a bug. Same pattern priceListStudioAccess.spec.ts's own openLayersIfMobile() already uses.
+async function openLayersIfMobile(page: import("@playwright/test").Page) {
+  if ((page.viewportSize()?.width ?? 0) < 1024) {
+    await page.getByRole("button", { name: /Details/ }).click();
+  }
+}
+
 /** Round 4B Phase 8 -- the owner's restored, verbatim 20-journey list
  *  (docs/round4b-acceptance-requirements.md). Covers the journeys with no existing direct
  *  evidence anywhere else in this suite; deliberately does NOT re-prove journeys already covered
@@ -522,6 +531,10 @@ test("JOURNEY 40 -- reopen, edit and resubmit a saved design in one continuous f
   await page.getByRole("button", { name: "Edit design" }).click();
   await page.waitForURL(/\/studio\/e2e-test-project-revised/, { timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+  // On a fresh reopen nothing is selected yet, so below the lg breakpoint Inspector (which holds
+  // "Layers") is hidden behind the "Details" pill -- real CI (run 52619993745) showed this exact
+  // click hang on Mobile Chrome without it. See openLayersIfMobile() above.
+  await openLayersIfMobile(page);
   await page.getByRole("button", { name: "Layers" }).click();
   await expect(page.getByRole("button", { name: "ORIGINAL" }), "the original artwork must carry into the reopened session").toBeVisible();
 
@@ -533,6 +546,12 @@ test("JOURNEY 40 -- reopen, edit and resubmit a saved design in one continuous f
   // for whichever object just got auto-selected (the newly-added text) -- confirmed directly in
   // the failing run's error-context.md snapshot (the sidebar showed the Text inspector, not the
   // Layers list, after this second click). No second click needed -- it's already open.
+  // On mobile, that same still-open Details/Layers dock is a fixed bottom sheet that overlaps the
+  // Text tool panel underneath it (real CI, run 52619993745, showed "Add heading" rejected with
+  // "<aside>... subtree intercepts pointer events" in the exact same journey-23 scenario below) --
+  // close it first so the dock isn't still covering "Add heading" when we click it.
+  const closeDetailsStep3 = page.getByRole("button", { name: "Close details" });
+  if (await closeDetailsStep3.isVisible().catch(() => false)) await closeDetailsStep3.click();
   await page.getByRole("button", { name: "Text" }).click();
   await page.getByRole("button", { name: /add heading/i }).click();
   await page.getByLabel("Edit text").fill("ADDED ON REOPEN");
@@ -686,6 +705,12 @@ test("JOURNEY 23 -- customize multiple decoration locations on one apparel produ
   // tool switches"), falling back to the newly-selected object's own inspector instead of the
   // Layers list, so "SLEEVE DESIGN" was never found. It's already open from the click above.
   await page.getByRole("button", { name: "Left Sleeve" }).click();
+  // On mobile, the Details/Layers dock left open from the step above is a fixed bottom-sheet
+  // overlay that intercepts clicks on the Text tool panel underneath it (real CI, run
+  // 52619993745: "<aside class='...max-lg:fixed...'>...</aside> subtree intercepts pointer
+  // events" on the "add heading" button). Close it before switching tools.
+  const closeDetailsSleeve = page.getByRole("button", { name: "Close details" });
+  if (await closeDetailsSleeve.isVisible().catch(() => false)) await closeDetailsSleeve.click();
   await page.getByRole("button", { name: "Text" }).click();
   await page.getByRole("button", { name: /add heading/i }).click();
   await page.getByLabel("Edit text").fill("SLEEVE DESIGN");

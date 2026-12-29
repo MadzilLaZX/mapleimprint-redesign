@@ -113,9 +113,23 @@ function sidesForProject(
   savedObjectsBySide: Record<string, unknown[]>,
   dims: { printAreaWidth: number; printAreaHeight: number },
 ) {
+  // Only pull printAreaWidth/printAreaHeight out of `dims` -- callers pass the default
+  // single-entry side record here, which also carries its OWN `id`/`sideType`. Spreading
+  // the whole thing would silently overwrite every entry's `sideType`/`id` with that
+  // record's "front"/"side-1", which is exactly what happened before this fix (confirmed via
+  // a real frozen design snapshot showing BOTH sides as `{id:"side-1",sideType:"front"}`).
+  const { printAreaWidth, printAreaHeight } = dims;
   const sideTypes = Object.keys(savedObjectsBySide).filter((k) => !k.includes("::revised"));
-  if (sideTypes.length === 0) return [{ id: "side-1", sideType: opts.sideType, ...dims, objects: [] }];
-  return sideTypes.map((sideType, i) => ({ id: `side-${i + 1}`, sideType, ...dims, objects: savedObjectsBySide[sideType] }));
+  if (sideTypes.length === 0) {
+    return [{ id: "side-1", sideType: opts.sideType, printAreaWidth, printAreaHeight, objects: [] }];
+  }
+  return sideTypes.map((sideType, i) => ({
+    id: `side-${i + 1}`,
+    sideType,
+    printAreaWidth,
+    printAreaHeight,
+    objects: savedObjectsBySide[sideType],
+  }));
 }
 
 /** Installs all the route mocks and returns the project id the test should navigate to
