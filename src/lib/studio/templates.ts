@@ -5588,6 +5588,12 @@ const RECOMMENDED_CATEGORY_ORDER: Record<ProductFamily, TemplateCategory[]> = {
   // recommended set as flyer rather than a dedicated one built from scratch.
   postcard: ["grand-opening", "sale", "real-estate", "restaurant", "nightlife", "church-community", "service-business", "qr-registration", "qr-ticket", "social-media"],
   flyer: ["grand-opening", "sale", "real-estate", "restaurant", "nightlife", "church-community", "service-business", "qr-registration", "qr-ticket", "social-media"],
+  // Round 5C Phase 4's generic "sheet" family (restaurant menus, stationery, marketing cards/
+  // handouts, invitations, wedding stationery, greeting cards, tickets, certificates) is the same
+  // general-purpose flat single-sheet shape as "flyer" -- no seeded templates target it
+  // specifically yet, same "architecture ready, no dedicated set authored yet" gap banner/mug have
+  // below, so this reuses flyer's recommended set rather than an empty array.
+  sheet: ["grand-opening", "sale", "real-estate", "restaurant", "nightlife", "church-community", "service-business", "qr-registration", "qr-ticket", "social-media"],
   poster: ["concert", "sale", "art", "announcement", "qr-cta"],
   mug: ["birthday", "family", "business", "minimal"],
   // No seeded templates target a variable-aspect-ratio banner face yet — same "architecture ready,
