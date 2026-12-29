@@ -264,8 +264,16 @@ anywhere in the codebase.
 
 ## Phase 12 — mobile, SEO and accessibility
 
-Status: **NOT STARTED this round.** Round 5B found axe-core e2e coverage + sitemap/robots tests
-already exist; the 375px Studio onboarding overlap was already fixed (commit `508cb00`).
+Status: **Re-verified (not re-assumed) this round that the mobile Studio onboarding overlap fix is
+still intact.** Round 5B found axe-core e2e coverage + sitemap/robots tests already exist; the
+375px Studio onboarding overlap was already fixed (commit `508cb00`, "Round 19"/certificate row 47).
+This round re-read the live code (`StudioClient.tsx` ~line 2114) directly rather than trusting the
+old report: the fix is still present and was further refined past the original certificate entry
+(`top-14 lg:top-3` when a price/quote pill is also showing, `top-10 lg:top-3` otherwise -- both
+clear the mobile-only price pill's own `right-3 top-3` box). `accessibilityAxeAudit.spec.ts`'s
+"Custom Product Studio" test still exercises this on both Desktop Chrome and Mobile Chrome
+projects, so a regression here would be caught by existing CI, not just a one-time fix. No new
+code change needed -- this was a verification task, and it held up.
 
 ## Phase 13 — final remote integration
 
