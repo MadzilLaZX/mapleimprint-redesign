@@ -603,8 +603,11 @@ monotonically, per Directive Phase 6's own instruction not to silently change ap
 policy. Added 12 new test files (`margin.test.ts`, `promo.test.ts`, `drinkware.test.ts`,
 `stickers.test.ts`, `labels.test.ts`, `posters.test.ts`, `signs.test.ts`, `packaging.test.ts`,
 `postcards.test.ts`, `flyers.test.ts`, `businessCards.test.ts`, `banners.test.ts`), wired into
-`package.json`'s `test` script so they run in CI, not just locally. Confirmed via real CI
-(`validation.yml` run `52634844032`).
+`package.json`'s `test` script so they run in CI, not just locally. First confirmation run
+(`52634844032`) hit an unrelated native V8 JIT crash (`Fatal error... Check failed:
+jit_page.has_value()`) inside `fulfillmentNotificationRetrySweep.pglite.test.ts` -- a file this
+round never touched; re-ran immediately and got a clean pass (`validation.yml` run `52635342220`,
+both jobs green), confirming the first failure was Node 24 runner flakiness, not a regression.
 
 **Not yet independently re-audited this pass** (lower priority — architecturally guaranteed
 consistent by construction, not spot-checked product-by-product): "Studio versus cart
