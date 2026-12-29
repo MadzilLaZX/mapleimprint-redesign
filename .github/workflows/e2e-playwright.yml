@@ -61,14 +61,24 @@ on:
         required: false
         default: ""
       project:
+        # ROUND 5C AUDIT (additional directive, Section 4): this used to default to "Desktop
+        # Chrome" -- every workflow_dispatch run that didn't explicitly pass `-f project=all` (or
+        # pick "all" in the GitHub UI) silently only ever exercised Desktop Chrome, never Mobile
+        # Chrome, despite the suite genuinely being designed to run both (see strategy.matrix
+        # below). This caused multiple "CI confirmed" claims earlier in this round to actually
+        # mean Desktop-Chrome-confirmed only, discovered and disclosed in
+        # docs/ROUND-5C-PROGRESS.md before this fix. Defaulting to "all" instead means a plain
+        # `gh workflow run e2e-playwright.yml` (or clicking "Run workflow" with no changes) now
+        # runs both projects by default -- the explicit `-f project=all` workaround is no longer
+        # load-bearing, and no future run can silently skip Mobile Chrome just by omitting it.
         description: "Playwright project to run"
         required: false
-        default: "Desktop Chrome"
+        default: "all"
         type: choice
         options:
+          - "all"
           - "Desktop Chrome"
           - "Mobile Chrome"
-          - "all"
 
 jobs:
   e2e:

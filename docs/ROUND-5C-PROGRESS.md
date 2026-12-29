@@ -159,9 +159,19 @@ only expands to both for a `push` event, which never applies to this branch). Ev
 confirmed"/"CI green" claim in this document from before this was caught should be read as
 Desktop-Chrome-confirmed only. Closed the gap by running the full suite with `-f project=all`
 (run `52587345946`): both Desktop Chrome and Mobile Chrome jobs succeeded, so there is no known
-real Mobile Chrome regression from any of this round's work -- but this is now disclosed rather
-than silently assumed, and future verification in this branch should pass `project=all` explicitly
-rather than relying on the default.
+real Mobile Chrome regression from any of this round's work.
+
+**PERMANENT fix (additional directive Section 4) -- DONE this round.** The paragraph above was
+only a workaround (remembering to pass the flag) plus disclosure, which the new directive
+explicitly said wasn't enough. Fixed at the source: `e2e-playwright.yml`'s `project` input now
+defaults to `"all"` (reordered to be the first/default choice-list option too), so a plain
+`gh workflow run e2e-playwright.yml` with no flags, or clicking "Run workflow" in the GitHub UI
+with no changes, now runs both Desktop Chrome and Mobile Chrome automatically -- the `-f
+project=all` workaround is no longer load-bearing, and no future run (or report reading one) can
+silently end up Desktop-only just by omitting a flag nobody's forced to remember. Verified the
+YAML still parses correctly (`node_modules/.bin/js-yaml`) and the existing matrix expression
+(`strategy.matrix.project`, unchanged) already handled `inputs.project == "all"` correctly before
+this fix -- only the default/option-order changed, not the selection logic itself.
 
 ## Phase 3 — 10-step fulfillment simulation
 
