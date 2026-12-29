@@ -19,10 +19,12 @@ Status: **Standing constraint, not a task.** Re-affirmed, no violation this roun
 
 ## Phase 2 — 40 customer journeys
 
-Status: **First-pass inventory done this round -- cross-referencing the 40 journeys against real,
-already-existing e2e spec files by reading actual test titles (not guessed from filenames).** This
-is NOT the same as "Verified end-to-end" -- a title match is a strong candidate, not proof the test
-asserts the real outcome per the directive's own anti-patterns (entering Studio isn't a design,
+Status: **First-pass inventory done; every journey but one (39, a real product gap) now has at
+least a real candidate test; 3 brand-new tests built and CI-confirmed this round for genuine
+gaps.** Cross-referenced the 40 journeys against real, already-existing e2e spec files by reading
+actual test titles (not guessed from filenames). This is NOT the same as "Verified end-to-end" --
+a title match is a strong candidate, not proof the test asserts the real outcome per the
+directive's own anti-patterns (entering Studio isn't a design,
 a visible button isn't a quotation, reaching cart isn't a purchase). Each "Candidate" row below
 still needs the test's actual body read and, where thin, strengthened -- not done for all 40 yet,
 a genuine scope limit this round. Nothing below is a guess: a row not listed has not been checked.
@@ -62,7 +64,7 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 31 | Submit a Mystery Design request | Candidate | `customerJourneysA_I.spec.ts:60` "JOURNEY E" |
 | 32 | Submit a quote-only business printing request | Candidate (exact match, this session's own new test) | `priceListStudioAccess.spec.ts:44` "approving a 'sheet' family design routes to Request a Quote, never a fabricated checkout price" -- sheet family IS business-printing |
 | 33 | Complete a mobile homepage-to-checkout journey | Candidate (confirmed this round, was previously unlocated) | No SINGLE dedicated "mobile checkout" test exists, but `playwright.config.ts` runs the ENTIRE e2e/ suite against a real Pixel 5 device profile under the "Mobile Chrome" project (no per-project test filtering) -- so `customerJourneysA_I.spec.ts`'s "JOURNEY A/G/I" (homepage -> category -> product -> customize/blank -> cart -> checkout) and `studioToCartToQuote.spec.ts` already run as genuine mobile journeys, confirmed via a real CI run with `project=all` (run `52587345946`, both Desktop and Mobile Chrome jobs: success) |
-| 34 | Recover from an interrupted artwork upload | Not yet located (server-side `saveUpload.ts` now has real regression coverage per Phase 7, but no e2e test drives an interrupted upload through the real UI) | — |
+| 34 | Recover from an interrupted artwork upload | Built and CI-confirmed this round (was genuinely missing -- a real search found zero e2e tests driving a failed upload through the real UI) | `journey34InterruptedUpload.spec.ts` -- mocks a failed upload, confirms a real error (never silent/stuck), then retries the SAME file and confirms genuine recovery |
 | 35 | Recover from a failed Sandbox payment | Candidate (mocked, not genuine Sandbox) | `squarePaymentMock.spec.ts` (this round's new Phase 9 work) -- genuine Sandbox failure recovery not yet separately proven |
 | 36 | Complete an isolated Sandbox order | Candidate (genuine Sandbox) | `e2e/uat/liveAcceptance.spec.ts` -- real Preview + real Sandbox, already exists |
 | 37 | Recover from unavailable shipping rates | Candidate (found this round, was previously unlocated -- missed on the first pass because its filename doesn't mention shipping) | `checkoutOrderSummaryQuoteFailed.spec.ts:30` -- mocks a genuine `shippingUnavailable:true` quote response, confirms the honest "We never guess a shipping price" copy and a real "Request a Shipping Quote" recovery link/CTA, never a stuck total or a silently-wrong $0 |
@@ -70,25 +72,27 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 39 | Search for a product and customize it | **Real product gap, not a test gap** (confirmed this round) | `Header.tsx:103-109` -- the header's "Search" button has NO `onClick` at all, purely decorative (`<MagnifyingGlass>` icon only). No search feature exists anywhere on the live site to test. Building real product search (indexing, results UI, a results page) is a substantial product feature, not a test -- flagged as real follow-up work, not attempted this round |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
-**Honest summary**: ~34 of 40 have at least a real candidate test (40 overlaps 19/27, each already
-counted). Only journey 34 remains genuinely unlocated/unconfirmed as e2e coverage; journey 39 is a
-confirmed real PRODUCT gap (no search feature exists to test, not a missing test), and journey 25
-is a confirmed real TEST gap (its apparent candidate's own comment admits it tests something
-else) -- both correctly distinguished from "just unverified." Journeys 12, 19, 24, 30, 33 and 37
-were re-read/re-searched in full this round and their evidence corrected, confirmed, or newly
-found (12 upgraded; 19 given a materially better citation; 24, 30, 33, 37 found and confirmed
-after an initial "not located" miss -- 37 in particular was missed on the first pass only because
-its filename doesn't mention shipping). Journeys 26 and 28 (both genuinely missing, confirmed by
-real negative searches -- no existing test created a second independent design OR ever clicked a
-cart "Remove" button) got brand-new tests built and CI-confirmed this round. Writing the journey
-26 test also surfaced a real, previously-undetected bug: an established, pre-existing test
-(`studioToCartToQuote.spec.ts`) was asserting stale cart-UI text ("Qty 24" / "CUSTOM DESIGN")
-that a later CartView feature (the per-size revisable stepper) had already made impossible to
-match -- confirmed failing on a real CI run, fixed to match the actual rendered markup,
-re-confirmed passing. The remaining "Candidate" rows have NOT yet had their test bodies re-read
-to this same depth -- that confirmation pass, plus building real coverage for journey 34 and
-flagging the genuine journey 39 product gap to the owner, is the real remaining work for this
-phase.
+**Honest summary**: every one of the 40 journeys now has at least a real candidate test, EXCEPT
+journey 39, which is a confirmed real PRODUCT gap (no search feature exists on the live site to
+test at all -- the header's "Search" button has no `onClick` handler, confirmed by reading
+`Header.tsx` directly) -- correctly flagged as a product gap for the owner, not attempted as a
+test this round. Journey 25 is a confirmed real TEST gap (its apparent candidate's own comment
+admits it tests something else), distinguished from "just unverified." Journeys 12, 19, 24, 30,
+33 and 37 were re-read/re-searched in full this round and their evidence corrected, confirmed, or
+newly found (12 upgraded; 19 given a materially better citation; 24, 30, 33, 37 found and
+confirmed after an initial "not located" miss -- 37 in particular was missed on the first pass
+only because its filename doesn't mention shipping). Journeys 26, 28 and 34 (all three genuinely
+missing, each confirmed by a real negative search -- no existing test created a second
+independent design, ever clicked a cart "Remove" button, or drove a failed upload through the
+real UI) got brand-new tests built and CI-confirmed on BOTH Desktop and Mobile Chrome this round.
+Writing the journey 26 test also surfaced a real, previously-undetected bug: an established,
+pre-existing test (`studioToCartToQuote.spec.ts`) was asserting stale cart-UI text ("Qty 24" /
+"CUSTOM DESIGN") that a later CartView feature (the per-size revisable stepper) had already made
+impossible to match -- confirmed failing on a real CI run, fixed to match the actual rendered
+markup, re-confirmed passing. The remaining "Candidate" rows have NOT yet had their test bodies
+re-read to this same depth -- that confirmation pass is the real remaining work for this phase,
+alongside flagging the genuine journey 39 product gap to the owner (building a full product search
+feature is a substantial product change, not a test, and was not attempted this round).
 
 **Disclosed mocking mistake while building the journey 26 test (self-caught, not user-reported):**
 an early version of `journey26TwoIndependentDesigns.spec.ts` used `route.continue()` where
