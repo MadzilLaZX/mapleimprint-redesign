@@ -321,6 +321,60 @@ reconciliation re-confirmation and the Section 05 catalogue-wide exception repor
 
 ---
 
+## Phase 08 — Cart/checkout quality: the empty-cart flash (Section 08)
+
+**Original requirement:** "Review and fix the previously disclosed empty-cart flash between
+successful payment and confirmation."
+
+**Root cause found:** `CheckoutClient.tsx` renders "Your cart is empty" whenever
+`items.length === 0`, with nothing distinguishing a genuinely empty cart from the one-render
+window between a successful payment's `clearCart()` call and `router.push()` actually swapping
+in the confirmation page — `router.push()` does not unmount the current component
+synchronously, so a render can land in between with `items = []`, flashing the empty-cart
+message for a frame.
+
+**Fix:** added `justCompletedCheckout` state, set in the same `onSuccess` handler alongside
+`clearCart()` so React's automatic batching lands both updates in one render — there is no
+render where `items.length === 0` is true and `justCompletedCheckout` is still false. A first
+attempt used a `useRef` instead of state; `eslint`'s `react-hooks/refs` rule correctly rejected
+it (reading a ref during render is disallowed under this project's React rules) — caught before
+it ever reached CI, not a cosmetic nuisance, since a ref read during render here would have
+silently failed to prevent the flash on the very next render after being set.
+
+**Files changed:** `src/components/checkout/CheckoutClient.tsx`.
+
+**Verification:** `npx eslint` clean. Verified by direct code reasoning (no automated test
+proves this, see gap below): every `items.map(...)` call site in the component is
+empty-array-safe, so the extra render this fix tolerates (`items = []`,
+`justCompletedCheckout = true`) cannot crash; the two existing e2e assertions on the literal
+text "Your cart is empty" are both on `/cart` (`CartView.tsx`), a different component, so this
+fix cannot affect them.
+
+**Disclosed test-coverage gap:** no e2e test reproduces this flash or proves the fix, because
+no e2e test in this suite drives a full successful payment through the real `SquarePaymentSection`
+component at all (every existing checkout e2e test exercises the disabled/blocked or
+quote-calculation paths only — confirmed by searching for any existing `window.Square` mock,
+found none). Building one needs new test infrastructure (mocking `window.Square.payments()`,
+card `tokenize()`, and `/api/checkout/pay`) that doesn't exist yet. Not attempted this phase:
+this project's standing laptop-protection rules mean Playwright can't be iterated on locally, so
+building unfamiliar SDK-mocking infrastructure for the first time against remote-only CI carries
+real risk of several slow, failed round trips for a fix that is already small, low-risk, and
+verifiable by direct reasoning. Recorded as real remaining work, not silently skipped.
+
+**Commit references:** `c2778c9`.
+
+**CI run references:** covered by the same fresh `validation.yml`/`e2e-playwright.yml` runs
+triggered for Phase 05 (`52561156330`/`52561163348`) — the existing e2e suite will at least
+confirm no regression, even though it cannot prove the fix itself.
+
+**External blockers:** none.
+
+**Next safe action:** if a future phase has room, build the `window.Square` mock as new,
+reusable e2e infrastructure (benefits every future checkout test, not just this one) and add a
+real regression test for this exact flash. Otherwise move on per Section 21's priority order.
+
+---
+
 ## Phases not yet started this round
 
 Tracked here by directive section number so none are lost to a future compaction. Each needs its
@@ -336,8 +390,6 @@ see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) bef
   specific new asks (QR scannability after export, editable-after-reopen).
 - **Section 07** — All 40 customer journeys (NEW numbering, distinct from Round 4B's old 20) —
   not yet mapped against evidence.
-- **Section 08** — Cart/checkout quality: the "empty-cart flash between payment and confirmation"
-  is explicitly new and not yet located.
 - **Section 10** — Design-to-quote artwork handoff — Round 4B covered by source audit; Section 10
   asks for isolated testing infrastructure, which doesn't yet exist.
 - **Section 11** — Admin dashboard/order management — not yet assessed against Round 5B's specific
