@@ -40,14 +40,14 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 09 | Create a personalized canvas print | Candidate | `canvasCollageTemplates.spec.ts:39` "Round 5 journey 9" |
 | 10 | Upload a photograph and change canvas size | Candidate | `restoredCustomerJourneys20.spec.ts:530` "JOURNEY 10" |
 | 11 | Change canvas orientation | Candidate | `restoredCustomerJourneys20.spec.ts:555` "JOURNEY 11" |
-| 12 | Change a supported frame configuration | Weak candidate | `canvasFrameDepthPreview.spec.ts:13` tests the 3D preview reflecting a frame choice -- not yet confirmed this exercises an actual in-Studio frame-switch UI action |
+| 12 | Change a supported frame configuration | Candidate (re-read in full this round, upgraded from "weak") | `canvasFrameDepthPreview.spec.ts:13` -- confirmed it clicks a real "Black Frame" button BEFORE Studio (a genuine frame-selection UI action, not just passive rendering), then verifies the 3D preview and caption correctly reflect it |
 | 13 | Review a multi-photo canvas layout | Candidate | `canvasCollageTemplates.spec.ts:14`, `canvasCollagePersistenceAndQuote.spec.ts:11` |
 | 14 | Submit a design-only quotation | Candidate | `studioCanvasPrintJourney.spec.ts:15` "Approve routes to Request a Quote" |
 | 15 | Add a customized product to cart | Candidate | `studioToCartToQuote.spec.ts:12` "apparel: Studio design -> real cart" |
 | 16 | Change quantities after customization | Candidate (strong -- 6 variants) | `restoredCustomerJourneys20.spec.ts:164,247,294,343,377,436` "JOURNEY 16/16B-16F" |
 | 17 | Cross a real volume discount threshold | Candidate | `restoredCustomerJourneys20.spec.ts:488` "JOURNEY 17" |
 | 18 | Create a mixed-product cart | Candidate | `restoredCustomerJourneys20.spec.ts:508` "JOURNEY 18"; also `cartMultipleProducts.spec.ts:8` |
-| 19 | Restore saved designs after refreshing | Weak candidate | `savedDesigns.spec.ts:17` renders a saved design and links to `/studio/[id]` -- not yet confirmed this specifically tests a REFRESH, vs. just a fresh navigation to the panel |
+| 19 | Restore saved designs after refreshing | Candidate (re-read in full this round, better evidence found) | `studio.spec.ts:60-93` -- adds two real objects, reorders them, waits for the real debounced autosave PATCH to actually fire, reloads the page, and confirms the new layer order survived (the genuine real-browser proof for `syncZIndexToOrder.ts`). `savedDesigns.spec.ts:17` only tests the saved-designs LIST UI against mocked data, not real in-Studio persistence across a refresh -- demoted from "candidate" for this specific journey |
 | 20 | Recover from an unavailable product photograph | Candidate | `studioMockupImageResilience.spec.ts:68` "a blocked S&S garment photo shows the clear failure state and Retry" |
 | 21 | Purchase blank apparel | Candidate | `customerJourneysA_I.spec.ts:21` "JOURNEY A" |
 | 22 | Customize the Aquatic Gildan hoodie with front/back QR codes | Candidate (exact match) | `studioQrCodeJourney.spec.ts:25` |
@@ -68,12 +68,14 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 37 | Recover from unavailable shipping rates | Not yet located as a dedicated e2e test (server-side `ShippingRateUnavailableError` handling exists in `route.ts`, not yet confirmed exercised end-to-end) | — |
 | 38 | Complete an Ottawa pickup journey | Candidate | `squarePaymentMock.spec.ts`'s `addBlankItemAndReachCheckout` helper already drives the real pickup path (this round's new work, not built FOR this journey specifically) |
 | 39 | Search for a product and customize it | Not yet located | — |
-| 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | — |
+| 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
-**Honest summary**: ~26 of 40 have at least a real candidate test; ~9 (24, 25, 26, 28, 30, 33, 34,
-37, 39) plus 40's overlap have no located coverage at all and may be genuinely missing, not just
-unverified. None of the "Candidate" rows above have had their test body re-read this round to
-confirm they avoid the directive's own named anti-patterns -- that confirmation pass, plus
+**Honest summary**: ~27 of 40 have at least a real candidate test (40 overlaps 19/27, each already
+counted); ~9 (24, 25, 26, 28, 30, 33, 34, 37, 39) have no located coverage at all and may be
+genuinely missing, not just unverified. Journeys 12 and 19 were re-read in full this round and
+their evidence corrected (12 upgraded; 19 given a materially better, more precise citation after
+finding its original one tested something adjacent but different). The remaining "Candidate" rows
+have NOT yet had their test bodies re-read to the same depth -- that confirmation pass, plus
 building real coverage for the unlocated journeys, is the real remaining work for this phase.
 
 ## Phase 3 — 10-step fulfillment simulation
