@@ -54,9 +54,9 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 23 | Customize multiple decoration locations | Candidate | `studioModeClassification.spec.ts:11` drives front/sleeve/upper-back on one real product (framed around Mode A/B/C badges, not a dedicated "multiple locations" purchase flow -- a reasonable but imperfect match) |
 | 24 | Select multiple garment sizes | Candidate (confirmed this round, was previously unlocated) | `customerJourneysA_I.spec.ts:21` "JOURNEY A" -- increases TWO different size buttons before purchase, deliberately not hardcoding which letters (different products have different real size ranges) |
 | 25 | Select multiple colours where supported | Confirmed genuinely missing this round (not just unlocated) | `studioMockupImageResilience.spec.ts:95`'s misleadingly-titled test admits in its own comment "deliberately fixed to one colour (no live colour-switch UI wired)" and actually tests something else entirely (stable image element on unrelated re-render); `studioFixtureJourney.spec.ts` uses a single fixed colour from a mock fixture, never an actual customer colour-switch click. No real colour-switch e2e test exists |
-| 26 | Create two independent designs for one product | Built and CI-confirmed this round (was genuinely missing) | `journey26TwoIndependentDesigns.spec.ts` -- real product page -> Studio -> Approve, twice, confirms two separate cart lines, each "Test Colour · One size ×24", never a merged ×48 line |
+| 26 | Create two independent designs for one product | Built and CI-confirmed this round (was genuinely missing) | `journey26And28CartDesignIndependence.spec.ts` "JOURNEY 26" -- real product page -> Studio -> Approve, twice, confirms two separate cart lines, each "Test Colour · One size ×24", never a merged ×48 line |
 | 27 | Reopen and edit a cart design | Possibly `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F -- Edit design reopens the SAME design" | — |
-| 28 | Remove one design without affecting another | Possibly `restoredCustomerJourneys20.spec.ts:294` "JOURNEY 16C" (revising one design leaves another untouched -- same mechanism, not yet confirmed it covers *removal* specifically) | — |
+| 28 | Remove one design without affecting another | Built this round (confirmed genuinely missing -- a real negative search found NO existing e2e test anywhere ever clicks a cart "Remove" button at all) | `journey26And28CartDesignIndependence.spec.ts` "JOURNEY 28" -- two independent designs, removes one, confirms exactly one survives fully intact (name, colour/size/qty text, unit price) |
 | 29 | Restore an abandoned cart | Candidate | `customerJourneysA_I.spec.ts:79` "JOURNEY G -- cart survives reload and navigating away and back" |
 | 30 | Submit a guest design quotation | Candidate (confirmed this round, was previously unlocated) | `studioCanvasPrintJourney.spec.ts:15` -- product page -> Studio -> Approve -> Request a Quote -> `completeQuoteWizard()` fills contact details and submits. Confirmed by code search (`QuoteWizard.tsx` has zero login/account/auth concept anywhere) that this site's quote flow has no non-guest mode at all -- every quote submission IS a guest submission, so this is a real, complete match, not an approximation |
 | 31 | Submit a Mystery Design request | Candidate | `customerJourneysA_I.spec.ts:60` "JOURNEY E" |
@@ -70,20 +70,25 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 39 | Search for a product and customize it | **Real product gap, not a test gap** (confirmed this round) | `Header.tsx:103-109` -- the header's "Search" button has NO `onClick` at all, purely decorative (`<MagnifyingGlass>` icon only). No search feature exists anywhere on the live site to test. Building real product search (indexing, results UI, a results page) is a substantial product feature, not a test -- flagged as real follow-up work, not attempted this round |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
-**Honest summary**: ~29 of 40 have at least a real candidate test (40 overlaps 19/27, each already
-counted); 6 (28, 30, 33, 34, 37, 39) still have no located coverage; journey 25 was confirmed this
-round as a genuine, real gap (its apparent candidate test's own comment admits it tests something
-else) rather than just unlocated. Journeys 12, 19 and 24 were re-read in full this round and their
-evidence corrected/confirmed (12 upgraded; 19 given a materially better, more precise citation
-after finding its original one tested something adjacent but different; 24 found and confirmed).
-Journey 26 (genuinely missing, confirmed by a real negative search) got a brand-new test built and
-CI-confirmed this round. Writing that test also surfaced a real, previously-undetected bug: an
-established, pre-existing test (`studioToCartToQuote.spec.ts`) was asserting stale cart-UI text
-("Qty 24" / "CUSTOM DESIGN") that a later CartView feature (the per-size revisable stepper) had
-already made impossible to match -- confirmed failing on a real CI run, fixed to match the actual
-rendered markup, re-confirmed passing. The remaining "Candidate" rows have NOT yet had their test
-bodies re-read to this same depth -- that confirmation pass, plus building real coverage for the
-still-missing journeys, is the real remaining work for this phase.
+**Honest summary**: ~34 of 40 have at least a real candidate test (40 overlaps 19/27, each already
+counted). Only journey 34 remains genuinely unlocated/unconfirmed as e2e coverage; journey 39 is a
+confirmed real PRODUCT gap (no search feature exists to test, not a missing test), and journey 25
+is a confirmed real TEST gap (its apparent candidate's own comment admits it tests something
+else) -- both correctly distinguished from "just unverified." Journeys 12, 19, 24, 30, 33 and 37
+were re-read/re-searched in full this round and their evidence corrected, confirmed, or newly
+found (12 upgraded; 19 given a materially better citation; 24, 30, 33, 37 found and confirmed
+after an initial "not located" miss -- 37 in particular was missed on the first pass only because
+its filename doesn't mention shipping). Journeys 26 and 28 (both genuinely missing, confirmed by
+real negative searches -- no existing test created a second independent design OR ever clicked a
+cart "Remove" button) got brand-new tests built and CI-confirmed this round. Writing the journey
+26 test also surfaced a real, previously-undetected bug: an established, pre-existing test
+(`studioToCartToQuote.spec.ts`) was asserting stale cart-UI text ("Qty 24" / "CUSTOM DESIGN")
+that a later CartView feature (the per-size revisable stepper) had already made impossible to
+match -- confirmed failing on a real CI run, fixed to match the actual rendered markup,
+re-confirmed passing. The remaining "Candidate" rows have NOT yet had their test bodies re-read
+to this same depth -- that confirmation pass, plus building real coverage for journey 34 and
+flagging the genuine journey 39 product gap to the owner, is the real remaining work for this
+phase.
 
 **Disclosed mocking mistake while building the journey 26 test (self-caught, not user-reported):**
 an early version of `journey26TwoIndependentDesigns.spec.ts` used `route.continue()` where
