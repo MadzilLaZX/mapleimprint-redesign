@@ -97,13 +97,18 @@ test("a fully successful payment clears the cart and redirects to the real order
   await payButton.click();
 
   await page.waitForURL(/\/order\/MO-TESTFAKE\/confirmation/, { timeout: 15_000 });
+  // Checked BEFORE the /checkout reload below -- mockSquareSdk's counter lives in a
+  // window-scoped variable set by addInitScript, which Playwright re-runs (resetting it to 0) on
+  // every navigation, including the deliberate reload a few lines down. Checking it afterward
+  // always read 0 regardless of the real count, a genuine test bug caught by this test's first
+  // ever real CI execution (Round 5C Directive Phase 1, checkout-isolated.yml's first run).
+  expect(await square.tokenizeCallCount()).toBe(1);
 
   // A fresh load of /checkout (a real reload, so the in-memory justCompletedCheckout flag is
   // gone) shows "Your cart is empty" only if the cart is genuinely empty -- confirms clearCart()
   // actually ran, not just that the confirmation page itself rendered.
   await page.goto("/checkout");
   await expect(page.getByText("Your cart is empty")).toBeVisible({ timeout: 10_000 });
-  expect(await square.tokenizeCallCount()).toBe(1);
 });
 
 test("an interrupted/network-failed payment request shows the client's own connection error, never crashes, and the customer can retry", async ({ page }) => {

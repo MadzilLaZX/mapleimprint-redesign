@@ -149,6 +149,13 @@ export function SquarePaymentSection({
 
   async function handleCardPay() {
     if (!cardRef.current || submitting) return;
+    // Set BEFORE the tokenize() call, not inside submitToken() -- a rapid second click fired
+    // while tokenize() is still in flight would otherwise still read the stale `submitting ===
+    // false` from this render's closure (submitToken only flips it after tokenize() resolves),
+    // letting both clicks call tokenize() concurrently. Found via a real CI run of
+    // squarePaymentMock.spec.ts's double-click test genuinely timing out (Round 5C Directive
+    // Phase 1, checkout-isolated.yml's first run).
+    setSubmitting(true);
     const [givenName, ...familyNameParts] = payload.contact.fullName.trim().split(/\s+/);
     const tokenResult = await cardRef.current.tokenize({
       amount: (totalCents / 100).toFixed(2),
@@ -178,6 +185,7 @@ export function SquarePaymentSection({
     });
     if (tokenResult.status !== "OK" || !tokenResult.token) {
       setError(tokenResult.errors?.[0]?.message ?? "Couldn't process your card. Check the details and try again.");
+      setSubmitting(false);
       return;
     }
     await submitToken(tokenResult.token, "CARD");
