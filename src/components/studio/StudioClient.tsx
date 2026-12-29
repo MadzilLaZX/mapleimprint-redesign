@@ -922,10 +922,12 @@ export function StudioClient({ projectId }: { projectId: string }) {
       const naturalAspect = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
 
       // Round 4B Phase 4: a multi-photo collage template (see templates.ts's "collage" category)
-      // seeds a rectangle "slot" placeholder (name "Photo slot N") paired with a text label of the
-      // same name per region -- selecting a slot and uploading now fills THAT region instead of
-      // the whole print area, then removes the placeholder and its label. Nothing changes for the
-      // ordinary single-photo flow (no slot selected): same auto-fit as before.
+      // seeds a rectangle "slot" placeholder (name "Photo slot N") paired with a text label (name
+      // "Photo slot N label", Round 5B Section 04-B -- previously identical to the shape's own
+      // name, which gave the Layers panel two rows with the same accessible name; see templates.ts
+      // photoSlot()'s comment) per region -- selecting a slot and uploading now fills THAT region
+      // instead of the whole print area, then removes the placeholder and its label. Nothing
+      // changes for the ordinary single-photo flow (no slot selected): same auto-fit as before.
       const selectedObj = selectedId ? activeObjects.find((o) => o.id === selectedId) : null;
       const fillingSlot = selectedObj?.type === "shape" && !!selectedObj.name?.startsWith("Photo slot") ? selectedObj : null;
 
@@ -949,7 +951,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
         normalizedY: fit.normalizedY,
       });
       const remaining = fillingSlot
-        ? activeObjects.filter((o) => o.name !== fillingSlot.name)
+        ? activeObjects.filter((o) => o.name !== fillingSlot.name && o.name !== `${fillingSlot.name} label`)
         : activeObjects;
       applySides({ ...sides, [activeSide]: [...remaining, obj] });
       setSelectedId(obj.id);

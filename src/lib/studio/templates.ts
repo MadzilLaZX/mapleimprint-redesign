@@ -5438,15 +5438,25 @@ const PRO_SPECS: ProSpec[] = [
 ];
 
 // Round 4B Phase 4: canvas-face's first real templates -- multi-photo collage layouts. Each
-// region is a rectangle "slot" placeholder paired with a centered label, both sharing the same
-// `name` (e.g. "Photo slot 1") -- StudioClient's handleUploadFile() matches on that name to fill
-// the selected slot's exact bounds and remove the placeholder pair, instead of the ordinary
-// whole-print-area auto-fit. A small gap between slots (not edge-to-edge) reads as a deliberate
-// grid rather than one photo accidentally split by lines.
+// region is a rectangle "slot" placeholder paired with a centered label -- StudioClient's
+// handleUploadFile() matches on the SHAPE's `name` (e.g. "Photo slot 1") to fill the selected
+// slot's exact bounds and remove the placeholder pair, instead of the ordinary whole-print-area
+// auto-fit. A small gap between slots (not edge-to-edge) reads as a deliberate grid rather than
+// one photo accidentally split by lines.
+//
+// Round 5B Section 04-B: the text label used to share the shape's exact `name`, which gave the
+// Layers panel two real rows with the identical accessible name "Photo slot 1" (LayersPanel
+// renders one row per top-level object, with no type-based branching -- confirmed by reading it
+// directly, not assumed). That's a genuine, disclosed hazard, not just a test-locator nuisance: a
+// customer could click the decorative label row instead of the fillable shape row with zero error
+// feedback (handleUploadFile's own fillingSlot check requires `type === "shape"`, so clicking the
+// text row silently falls through to a plain whole-canvas auto-fit instead of filling that slot).
+// Suffixing the label's own name keeps it distinguishable in the Layers panel while the shared
+// `${name}` prefix still lets handleUploadFile's removal filter clear both halves of the pair.
 function photoSlot(name: string, x: number, y: number, w: number, h: number, label: string): TemplateObjectSeed[] {
   return [
     shapeSeed({ name, shapeKind: "rectangle", fill: "#EDE8DD", strokeColor: "#B9AE9A", strokeWidth: 1.5, normalizedX: x, normalizedY: y, normalizedWidth: w, normalizedHeight: h }),
-    textSeed({ name, content: label, fontSize: 14, fill: "#8A8070", align: "center", normalizedX: x, normalizedY: y + h / 2 - 0.035, normalizedWidth: w, normalizedHeight: 0.07 }),
+    textSeed({ name: `${name} label`, content: label, fontSize: 14, fill: "#8A8070", align: "center", normalizedX: x, normalizedY: y + h / 2 - 0.035, normalizedWidth: w, normalizedHeight: 0.07 }),
   ];
 }
 

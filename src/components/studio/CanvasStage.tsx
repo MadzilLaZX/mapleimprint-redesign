@@ -1296,6 +1296,21 @@ export function CanvasStage({
     }
   }
 
+  /** Round 5B Section 04-A: dedicated mouse-wheel zoom, confirmed genuinely missing (no "wheel"
+   *  handler existed anywhere in the Studio tree before this). Scoped to Ctrl/Cmd+wheel only --
+   *  that's the same signal a trackpad pinch sends through the browser's wheel event (ctrlKey is
+   *  set automatically, not literally "Ctrl held"), and browsers already intercept it to zoom the
+   *  whole page, so capturing it here to zoom the canvas instead is additive, not a behavior
+   *  change. A plain wheel (no ctrlKey) is deliberately left alone: the container above already
+   *  goes `overflow-auto` once zoom > 1, and native wheel-scroll is how desktop users pan a
+   *  zoomed-in canvas today -- stealing plain wheel for zoom would silently remove that. */
+  function handleStageWheel(e: Konva.KonvaEventObject<WheelEvent>) {
+    if (!e.evt.ctrlKey || !onZoomChange) return;
+    e.evt.preventDefault();
+    const newZoom = clamp(zoom - e.evt.deltaY * 0.001, MIN_ZOOM, MAX_ZOOM);
+    onZoomChange(newZoom);
+  }
+
   function handleStageTouchEnd(e: Konva.KonvaEventObject<TouchEvent>) {
     const touches = e.evt.touches;
     const gesture = touchGestureRef.current;
@@ -1443,6 +1458,7 @@ export function CanvasStage({
           onTouchMove={handleStageTouchMove}
           onTouchEnd={handleStageTouchEnd}
           onTouchCancel={handleStageTouchEnd}
+          onWheel={handleStageWheel}
           // z-0: an explicit baseline so MockupImageLayer's conditional z-10 (shown only once its
           // photo fails, to make its Retry button actually clickable -- see that component's own
           // comment) reliably wins the stacking comparison, rather than relying on implicit

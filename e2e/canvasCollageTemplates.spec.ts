@@ -69,8 +69,12 @@ test("Round 5 journey 9: uploading a real photo into a selected collage slot rep
   await expect(page.getByText("Photo slot 2").first()).toBeVisible();
 
   // Select slot 1's own layer (the real select button, not just a visible label) so
-  // handleUploadFile's "fillingSlot" branch fires for THIS slot specifically.
-  await page.getByRole("button", { name: "Photo slot 1" }).click();
+  // handleUploadFile's "fillingSlot" branch fires for THIS slot specifically. exact: true is
+  // load-bearing, not cosmetic (Round 5B Section 04-B): the Layers panel also has a "Photo slot 1
+  // label" row for the paired text placeholder (see templates.ts photoSlot()'s comment), and
+  // Playwright's getByRole name matching is substring-by-default, so an unqualified "Photo slot 1"
+  // would match that row too and throw a strict-mode violation on click.
+  await page.getByRole("button", { name: "Photo slot 1", exact: true }).click();
   await page.locator('input[type="file"]').first().setInputFiles(SYNTHETIC_TEST_IMAGE);
 
   // The real claim this journey is about: slot 1's placeholder is GONE, replaced by a genuine
