@@ -34,14 +34,16 @@ test("JOURNEY 26 -- customize the same product twice: two independent designs, t
 
   // Layered on top of installStudioMocks's own "**/api/studio" handler: Playwright evaluates the
   // most-recently-registered route first, so this intercepts every POST first and only the SECOND
-  // one ever reaches it -- the first POST falls through (route.continue()) to installStudioMocks's
-  // own handler beneath, keeping that first design on the normal MOCK_STUDIO_PROJECT_ID path.
+  // one ever reaches it -- the first POST falls through via route.fallback() (NOT route.continue(),
+  // which would send the request straight to the real network, bypassing installStudioMocks's own
+  // mock entirely) to installStudioMocks's own handler beneath, keeping that first design on the
+  // normal MOCK_STUDIO_PROJECT_ID path.
   let postCount = 0;
   const secondDesignObjects: { objects: unknown[] } = { objects: [] };
   await page.route("**/api/studio", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    if (route.request().method() !== "POST") return route.fallback();
     postCount += 1;
-    if (postCount < 2) return route.continue();
+    if (postCount < 2) return route.fallback();
     await route.fulfill({ json: { id: SECOND_PROJECT_ID } });
   });
 
