@@ -67,14 +67,29 @@ function toCents(dollars: number): number {
   return Math.round(dollars * 100);
 }
 
-/** Linear interpolation between the two real sampled points (minQty→high price,
- *  BULK_QTY_REFERENCE→low price), holding flat outside that range — same shape as
- *  banners.ts's bannerQuantityMultiplier, just for a 2-point curve instead of 8. */
-function perUnitAt(variant: DrinkwareVariant, quantity: number): number {
-  if (quantity <= variant.minQty) return variant.priceAtMinQty;
-  if (quantity >= BULK_QTY_REFERENCE) return variant.priceAtBulkQty;
+/** The displayed estimate's full total for `quantity` units.
+ *
+ * BUG found and fixed (Round 5C Phase 6 pricing-integrity audit — the same bug class found and
+ * fixed in promo.ts's identical 2-point interpolation): interpolating the PER-UNIT price linearly
+ * then multiplying by quantity produces a total that can fall as quantity rises, whenever the
+ * variant's minQty sits close enough to BULK_QTY_REFERENCE. Confirmed for the 20oz water bottle
+ * (minQty 100): ordering 233 bottles estimated at $336.78 total, but ordering 250 (MORE bottles)
+ * estimated at only $335.00 — a real, if small, "bigger order, cheaper total" display bug. This is
+ * display-only (drinkware always routes to Request a Quote, never charged directly from this
+ * estimate), but a misleading estimate still misleads the customer and whichever staff member
+ * prepares the quote, so it's fixed the same way: interpolate the TOTAL linearly between the two
+ * real anchors (minQty x priceAtMinQty, BULK_QTY_REFERENCE x priceAtBulkQty) instead of
+ * interpolating the per-unit rate — verified true for every real DRINKWARE_VARIANTS entry today,
+ * but floored defensively anyway (same floor promo.ts needs for its Metal Engraved pen, where the
+ * two real anchors themselves weren't monotonic) in case a future real-price update ever makes a
+ * drinkware variant's bulk total fall below its min-quantity total. */
+function totalPriceAt(variant: DrinkwareVariant, quantity: number): number {
+  const totalAtMin = variant.priceAtMinQty * variant.minQty;
+  const totalAtBulk = Math.max(variant.priceAtBulkQty * BULK_QTY_REFERENCE, totalAtMin);
+  if (quantity <= variant.minQty) return totalAtMin;
+  if (quantity >= BULK_QTY_REFERENCE) return (totalAtBulk / BULK_QTY_REFERENCE) * quantity;
   const t = (quantity - variant.minQty) / (BULK_QTY_REFERENCE - variant.minQty);
-  return variant.priceAtMinQty + (variant.priceAtBulkQty - variant.priceAtMinQty) * t;
+  return totalAtMin + (totalAtBulk - totalAtMin) * t;
 }
 
 export interface DrinkwareQuoteInput {
@@ -99,10 +114,10 @@ export function quoteDrinkware(input: DrinkwareQuoteInput): DrinkwareQuoteResult
   if (!Number.isInteger(quantity) || quantity < variant.minQty) {
     return { error: `Minimum order for this item is ${variant.minQty.toLocaleString()}.` };
   }
-  const perUnit = perUnitAt(variant, quantity);
+  const total = totalPriceAt(variant, quantity);
   return {
-    unitPriceCents: toCents(applyHouseMargin(perUnit)),
-    totalCents: toCents(applyHouseMargin(perUnit * quantity)),
+    unitPriceCents: toCents(applyHouseMargin(total / quantity)),
+    totalCents: toCents(applyHouseMargin(total)),
     priceIsEstimate: quantity !== variant.minQty && quantity !== BULK_QTY_REFERENCE,
   };
 }

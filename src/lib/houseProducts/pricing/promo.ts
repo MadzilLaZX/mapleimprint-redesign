@@ -75,11 +75,33 @@ function toCents(dollars: number): number {
   return Math.round(dollars * 100);
 }
 
-function perUnitAt(variant: PromoVariant, quantity: number): number {
-  if (quantity <= variant.minQty) return variant.priceAtMinQty;
-  if (quantity >= BULK_QTY_REFERENCE) return variant.priceAtBulkQty;
+/** The order's full charge for `quantity` units -- this is checkout-charged, not a display-only
+ *  estimate (priceCartItem.ts's "promo" branch recomputes from this at checkout time).
+ *
+ * BUG found and fixed (Round 5C Phase 6 pricing-integrity audit): this used to interpolate the
+ * PER-UNIT price linearly between minQty and BULK_QTY_REFERENCE, then multiply by quantity --
+ * but multiplying a linearly-falling per-unit rate by a linearly-rising quantity produces a
+ * downward-opening parabola in the TOTAL, not a monotonic line. For every real variant where the
+ * discount is steep relative to its quantity range (e.g. the foldable phone stand: $1.86/unit at
+ * 125 units falling to $1.00/unit at 250), the total actually PEAKS partway through the range and
+ * then falls -- ordering 198 foldable stands cost $268.84 total, but ordering 250 (52 MORE units)
+ * cost only $250.00, a genuine $18.84 "bigger order, cheaper total" bug, not a rounding artifact.
+ *
+ * A SECOND, worse case surfaced while checking the fix's own precondition: the Metal Engraved
+ * Ballpoint Pen's two REAL sourced anchors themselves already violate monotonicity -- 50 units at
+ * $4.24/unit totals $212.00, but 250 units at $0.81/unit totals only $202.50. No interpolation
+ * shape fixes that; the real data says a bigger order costs less at the very endpoints. Fixed the
+ * same way bundles.ts's bundleTotalPrice() already fixes an equivalent real-data gap: floor the
+ * bulk anchor's total at the min anchor's total (never fabricate a new number, never let a larger
+ * quantity's total fall below a smaller quantity's). For every other variant this floor is a no-op
+ * (their real bulk total already exceeds their min total). */
+function totalPriceAt(variant: PromoVariant, quantity: number): number {
+  const totalAtMin = variant.priceAtMinQty * variant.minQty;
+  const totalAtBulk = Math.max(variant.priceAtBulkQty * BULK_QTY_REFERENCE, totalAtMin);
+  if (quantity <= variant.minQty) return totalAtMin;
+  if (quantity >= BULK_QTY_REFERENCE) return (totalAtBulk / BULK_QTY_REFERENCE) * quantity;
   const t = (quantity - variant.minQty) / (BULK_QTY_REFERENCE - variant.minQty);
-  return variant.priceAtMinQty + (variant.priceAtBulkQty - variant.priceAtMinQty) * t;
+  return totalAtMin + (totalAtBulk - totalAtMin) * t;
 }
 
 export interface PromoQuoteInput {
@@ -101,10 +123,10 @@ export function quotePromo(input: PromoQuoteInput): PromoQuoteResult | QuoteErro
   if (!Number.isInteger(quantity) || quantity < variant.minQty) {
     return { error: `Minimum order for this item is ${variant.minQty.toLocaleString()}.` };
   }
-  const perUnit = perUnitAt(variant, quantity);
+  const total = totalPriceAt(variant, quantity);
   return {
-    unitPriceCents: toCents(applyHouseMargin(perUnit)),
-    totalCents: toCents(applyHouseMargin(perUnit * quantity)),
+    unitPriceCents: toCents(applyHouseMargin(total / quantity)),
+    totalCents: toCents(applyHouseMargin(total)),
     priceIsEstimate: (quantity !== variant.minQty && quantity !== BULK_QTY_REFERENCE) || !!UNCONFIRMED_BULK_PRICE[variant.key],
   };
 }

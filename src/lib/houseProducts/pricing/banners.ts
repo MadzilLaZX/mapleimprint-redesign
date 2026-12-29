@@ -261,10 +261,32 @@ export function quoteBanner(input: BannerQuoteInput): BannerQuoteResult | QuoteE
   const perUnitAfterDiscount = unitPrice * qtyMultiplier;
   const subtotal = perUnitAfterDiscount * quantity;
 
+  const totalCents = toCents(applyHouseMargin(subtotal));
+
+  // BUG found and fixed (Round 5C Phase 6 pricing-integrity audit): lineItems used to margin each
+  // component's own small raw qty-1 cost independently -- never applying the quantity-discount
+  // multiplier or multiplying by quantity, AND landing each component in its OWN (smaller, higher-
+  // rate) margin bracket rather than the combined subtotal's bracket, so the line items summed to a
+  // different number than totalCents even at quantity 1. This field isn't currently rendered
+  // anywhere in the UI, but it's real output data and should describe the real charge. Fixed by
+  // prorating totalCents (the one number that's actually correct) back across the line items by
+  // their raw relative share, rather than re-margining each one independently -- guarantees the
+  // line items sum to totalCents exactly (the last item absorbs any rounding remainder, same
+  // "remainder goes to the last share" technique used wherever this codebase splits a total into
+  // parts, e.g. sizeBreakdown-driven per-unit allocation).
+  const rawSubtotalCents = lineItems.reduce((sum, li) => sum + li.cents, 0);
+  let allocated = 0;
+  const proratedLineItems = lineItems.map((li, i) => {
+    if (i === lineItems.length - 1) return { ...li, cents: totalCents - allocated };
+    const share = rawSubtotalCents > 0 ? Math.round((li.cents / rawSubtotalCents) * totalCents) : 0;
+    allocated += share;
+    return { ...li, cents: share };
+  });
+
   return {
     unitPriceCents: toCents(applyHouseMargin(perUnitAfterDiscount)),
-    totalCents: toCents(applyHouseMargin(subtotal)),
-    lineItems: lineItems.map((li) => ({ ...li, cents: toCents(applyHouseMargin(li.cents / 100)) })),
+    totalCents,
+    lineItems: proratedLineItems,
     quantityDiscountIsEstimate: quantity > 1,
     addonsAreEstimate,
   };

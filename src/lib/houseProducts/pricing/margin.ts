@@ -42,6 +42,38 @@ export function markupRateFor(basePrice: number): number {
   return MARKUP_TIERS[MARKUP_TIERS.length - 1].rate;
 }
 
+// BUG found and fixed (Round 5C Phase 6 pricing-integrity audit, surfaced while auditing
+// promo.ts's checkout-charged quote function): the naive bracket math above is non-monotonic at
+// every one of its 4 boundaries -- a HIGHER cost can produce a LOWER charged price, because
+// crossing into the next bracket drops the rate enough to outweigh the small increase in cost.
+// Confirmed at every boundary: $6.99 charges $9.09 but $7.00 charges only $8.75; $14.99 charges
+// $18.74 but $15.00 charges only $18.00; $24.99 charges $29.99 but $25.00 charges only $28.75;
+// $34.99 charges $40.24 but $35.00 charges only $38.50. This is a genuine calculation bug (a cost
+// increase should never produce a price decrease), not the owner's intended tiered-MARKUP policy
+// -- the bracket RATES and BOUNDARIES themselves are untouched by this fix, exactly as specified.
+// Fixed the same way bundles.ts's bundleTotalPrice() already fixes an equivalent real-data
+// monotonicity gap: floor each bracket's result at the highest value any smaller basePrice could
+// already produce (computed from MARKUP_TIERS itself, not hardcoded, so a future change to the
+// brackets keeps this correct automatically). This can only ever raise a price into the narrow
+// "notch" just past a boundary, never lower one -- the safe direction, same as every other
+// monotonic-floor fix in this codebase.
+const BRACKET_FLOORS: { fromPrice: number; floor: number }[] = (() => {
+  const floors: { fromPrice: number; floor: number }[] = [];
+  let runningFloor = 0;
+  for (const tier of MARKUP_TIERS) {
+    if (tier.belowOrAt === null) break; // the top (unbounded) tier has no boundary after it
+    const valueJustBelowBoundary = round2(tier.belowOrAt * (1 + tier.rate));
+    runningFloor = Math.max(runningFloor, valueJustBelowBoundary);
+    floors.push({ fromPrice: tier.belowOrAt, floor: runningFloor });
+  }
+  return floors;
+})();
+
 export function applyHouseMargin(basePrice: number): number {
-  return round2(basePrice * (1 + markupRateFor(basePrice)));
+  const naive = round2(basePrice * (1 + markupRateFor(basePrice)));
+  let floor = 0;
+  for (const b of BRACKET_FLOORS) {
+    if (basePrice >= b.fromPrice) floor = b.floor;
+  }
+  return Math.max(naive, floor);
 }
