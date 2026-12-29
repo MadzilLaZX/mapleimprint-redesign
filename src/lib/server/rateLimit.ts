@@ -141,4 +141,10 @@ export const RATE_LIMITS = {
    *  that reason -- this is still meaningfully tighter than "no limit at all" (its prior state)
    *  against a scripted flood, without being a real customer's problem. */
   CHECKOUT_QUOTE: { maxCount: 60, windowSeconds: 10 * 60 },
+  /** /api/search -- fires automatically (debounced) as a customer types into the global search
+   *  box, so one real visit can trigger dozens of calls while refining a single query. Generous
+   *  for that reason; this route also fails OPEN at the admin-client level (not just the RPC
+   *  level -- see searchCatalogueRoute's own comment) since SUPABASE_SERVICE_ROLE_KEY is
+   *  deliberately absent in local dev/CI, and search must keep working there regardless. */
+  SEARCH: { maxCount: 120, windowSeconds: 10 * 60 },
 } as const;

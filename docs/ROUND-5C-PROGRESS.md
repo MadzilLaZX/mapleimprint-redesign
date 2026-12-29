@@ -69,14 +69,14 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 36 | Complete an isolated Sandbox order | Candidate (genuine Sandbox) | `e2e/uat/liveAcceptance.spec.ts` -- real Preview + real Sandbox, already exists |
 | 37 | Recover from unavailable shipping rates | Candidate (found this round, was previously unlocated -- missed on the first pass because its filename doesn't mention shipping) | `checkoutOrderSummaryQuoteFailed.spec.ts:30` -- mocks a genuine `shippingUnavailable:true` quote response, confirms the honest "We never guess a shipping price" copy and a real "Request a Shipping Quote" recovery link/CTA, never a stuck total or a silently-wrong $0 |
 | 38 | Complete an Ottawa pickup journey | Candidate | `squarePaymentMock.spec.ts`'s `addBlankItemAndReachCheckout` helper already drives the real pickup path (this round's new work, not built FOR this journey specifically) |
-| 39 | Search for a product and customize it | **Real product gap, not a test gap** (confirmed this round) | `Header.tsx:103-109` -- the header's "Search" button has NO `onClick` at all, purely decorative (`<MagnifyingGlass>` icon only). No search feature exists anywhere on the live site to test. Building real product search (indexing, results UI, a results page) is a substantial product feature, not a test -- flagged as real follow-up work, not attempted this round |
+| 39 | Search for a product and customize it | **Feature now built this round; e2e test not yet written** | New global search engine `src/lib/search/searchCatalogue.ts` (typo-tolerant, plural/singular, cross-field relevance ranking over `SHOP_PRODUCTS`, never the raw supplier catalogue), `src/app/api/search/route.ts` (live-suggestion API, fails open on rate-limiting per this codebase's established posture), `src/app/(site)/search/page.tsx` (dedicated results page with category/sort filters, zero-result state, accessible loading/error states), `src/components/search/SearchOverlay.tsx` + `SearchSuggestionRow.tsx` (header search dialog, keyboard nav, clear button), wired into both the desktop header button and a new mobile-menu entry point (`Header.tsx`). 17/17 unit tests pass locally covering every acceptance-list term (Mug/Mugs/Coffee mug, Hoodie, Gildan, T-shirt/Tshirt, Tote bag, Tumbler, Passport holder, Engraving, Canvas prints, Business cards, Personalized gifts, 4 common misspellings) plus negative assertions (no wholesale fields ever exposed, nonsense queries return zero results). Three genuine scoring bugs found and fixed while writing these tests (see below). Still needed: `e2e/journey39ProductSearch.spec.ts` driving the real UI end-to-end (search -> discover -> open -> customize -> cart/quote), and CI confirmation on both Desktop and Mobile Chrome, before this journey can be marked verified rather than built |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
 **Honest summary**: every one of the 40 journeys now has at least a real candidate test, EXCEPT
-journey 39, which is a confirmed real PRODUCT gap (no search feature exists on the live site to
-test at all -- the header's "Search" button has no `onClick` handler, confirmed by reading
-`Header.tsx` directly) -- correctly flagged as a product gap for the owner, not attempted as a
-test this round. Journey 25 is a confirmed real TEST gap (its apparent candidate's own comment
+journey 39, whose underlying PRODUCT gap (no search feature existed anywhere on the live site)
+was closed this round by building a complete global search feature (engine, API, results page,
+header dialog -- see the table row above) -- the remaining work is a genuine e2e test and CI
+confirmation, not a product build. Journey 25 is a confirmed real TEST gap (its apparent candidate's own comment
 admits it tests something else), distinguished from "just unverified." Journeys 12, 19, 24, 30,
 33 and 37 were re-read/re-searched in full this round and their evidence corrected, confirmed, or
 newly found (12 upgraded; 19 given a materially better citation; 24, 30, 33, 37 found and
@@ -91,8 +91,27 @@ pre-existing test (`studioToCartToQuote.spec.ts`) was asserting stale cart-UI te
 impossible to match -- confirmed failing on a real CI run, fixed to match the actual rendered
 markup, re-confirmed passing. The remaining "Candidate" rows have NOT yet had their test bodies
 re-read to this same depth -- that confirmation pass is the real remaining work for this phase,
-alongside flagging the genuine journey 39 product gap to the owner (building a full product search
-feature is a substantial product change, not a test, and was not attempted this round).
+alongside writing and CI-confirming the new journey 39 e2e test against the search feature just
+built.
+
+**Search feature bugs found and fixed while writing its own unit tests (self-caught, not
+user-reported):** (1) `fieldMatchScore`'s compact-form prefix check used `queryToken.startsWith(compactField)`,
+which is trivially true for ANY query whenever a product's `brandName` is the empty string (every
+house product with no brand) -- `"anything".startsWith("")` is always `true` in JS -- so every
+such product silently matched every query, including nonsense ones; fixed by rejecting an empty
+field outright before any comparison. (2) The same prefix/substring matching had no minimum token
+length, so a 1-2 character token from a hyphen-split product name (`"C-SPUN"` -> `"c"`, `"spun"`;
+a size like `12"` -> `"12"`) trivially matched as a "prefix" or "substring" of nearly any query
+(`"coffee".startsWith("c")` and `"xyzzyxqqqqqqq123".includes("12")` are both `true`) -- fixed by
+requiring both sides of a prefix/substring comparison to be at least 3 characters. (3) Typo
+tolerance used plain Levenshtein distance, which charges 2 edits for a simple adjacent-letter
+transposition (e.g. "tshrit" for "tshirt") -- a very common real typo -- so it fell outside the
+1-edit tolerance budget for 6-character words; fixed by switching to Damerau-Levenshtein (optimal
+string alignment), which charges transpositions as a single edit, and by also checking adjacent
+token PAIRS joined together (so a hyphen-split compound word like "T-Shirt" -> `"t"`, `"shirt"`
+can still be typo-matched as a single unit against `"tshrit"`). All three confirmed via the
+engine's own 17-test suite (`searchCatalogue.test.ts`), run locally with the project's narrow
+`node --test` pattern -- not CI, not yet.
 
 **Disclosed mocking mistake while building the journey 26 test (self-caught, not user-reported):**
 an early version of `journey26TwoIndependentDesigns.spec.ts` used `route.continue()` where

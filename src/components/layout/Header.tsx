@@ -12,6 +12,7 @@ import { NAV_LINKS, PRIMARY_CTA, SECONDARY_CTA } from "@/lib/constants";
 import { headerVariantFor } from "@/lib/headerVariant";
 import { cn } from "@/lib/cn";
 import { useCart } from "@/components/cart/CartProvider";
+import { SearchOverlay } from "@/components/search/SearchOverlay";
 
 // A steadier, more even glide than the site's usual snappy ease-out — used
 // for header chrome that appears/disappears while the user is reading, so
@@ -20,6 +21,7 @@ const TRANSITION = { duration: 0.55, ease: [0.65, 0, 0.35, 1] as const };
 
 export function Header() {
   const [open, setOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const pathname = usePathname();
   const { totalCount } = useCart();
   const variant = headerVariantFor(pathname);
@@ -103,6 +105,7 @@ export function Header() {
             <button
               type="button"
               aria-label="Search"
+              onClick={() => setSearchOpen(true)}
               className="rounded-full p-2 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
             >
               <MagnifyingGlass className="size-5" />
@@ -191,6 +194,17 @@ export function Header() {
             className="overflow-hidden border-t border-white/10 bg-ink-950 xl:hidden"
           >
             <Container className="flex flex-col gap-1 py-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setSearchOpen(true);
+                }}
+                className="flex items-center gap-2 rounded-lg px-3 py-3 text-base font-medium text-white/85 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <MagnifyingGlass className="size-5" />
+                Search
+              </button>
               {pathname !== "/" && (
                 <Link
                   href="/"
@@ -234,6 +248,8 @@ export function Header() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {searchOpen && <SearchOverlay onClose={() => setSearchOpen(false)} />}
     </header>
   );
 }
