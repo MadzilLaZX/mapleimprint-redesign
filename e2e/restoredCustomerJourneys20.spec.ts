@@ -485,6 +485,73 @@ test("JOURNEY 16F -- Edit design reopens the SAME design in Studio with quantity
   await expect(main.getByText("Test Colour · One size ×24")).toBeVisible();
 });
 
+test("JOURNEY 40 -- reopen, edit and resubmit a saved design in one continuous flow", async ({ page }) => {
+  // Round 5C audit finding: the two proven halves of this journey were only ever proven
+  // separately -- studio.spec.ts's layer-reorder test reopens a design via a plain page.reload()
+  // (never leaves Studio at all, so it never resubmits), and JOURNEY 16F above reopens via "Edit
+  // design" and immediately re-approves WITHOUT changing anything in between. Neither one ever
+  // actually EDITS a reopened design before resubmitting it. This chains all three steps for real:
+  // create and submit a design, reopen it from the cart, add a genuinely NEW design object to the
+  // reopened session, then resubmit -- and confirms the resubmitted freeze snapshot carries BOTH
+  // the original and the new object (not just the original, and not just the new one replacing it).
+  await installStudioMocks(page, {
+    sideType: "front",
+    productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
+    categorySlug: "custom-apparel",
+    subcategorySlug: "t-shirts",
+    productName: "Men's Pro-Lock Performance T-Shirt",
+  });
+
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
+  await page.getByRole("button", { name: "Customize This Product →" }).click();
+  await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+
+  // Step 1 -- create and submit the ORIGINAL design.
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").fill("ORIGINAL");
+  await page.getByLabel("Edit text").press("Enter");
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  // Step 2 -- reopen the SAME saved design from the cart.
+  await page.goto("/cart");
+  await page.getByRole("button", { name: "Edit design" }).click();
+  await page.waitForURL(/\/studio\/e2e-test-project-revised/, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Layers" }).click();
+  await expect(page.getByRole("button", { name: "ORIGINAL" }), "the original artwork must carry into the reopened session").toBeVisible();
+
+  // Step 3 -- genuinely EDIT the reopened design: add a second, distinct object (not a replacement).
+  await page.getByRole("button", { name: "Text" }).click();
+  await page.getByRole("button", { name: /add heading/i }).click();
+  await page.getByLabel("Edit text").fill("ADDED ON REOPEN");
+  await page.getByLabel("Edit text").press("Enter");
+  await page.getByRole("button", { name: "Layers" }).click();
+  await expect(page.getByRole("button", { name: "ORIGINAL" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ADDED ON REOPEN" })).toBeVisible();
+
+  // Step 4 -- resubmit the edited design.
+  const resubmitFreezeResponse = page.waitForResponse((res) => res.url().includes("/api/studio/e2e-test-project-revised/freeze"));
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Approve & add to cart" }).click();
+  const freezeJson = await (await resubmitFreezeResponse).json();
+  expect(
+    freezeJson.designSnapshot.sides[0].objects.length,
+    "the resubmitted design must carry BOTH the original object and the one added on reopen",
+  ).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+
+  // The cart still shows exactly one line for this product -- the edit replaced the old cart
+  // line, it didn't create a duplicate alongside it.
+  await page.goto("/cart");
+  await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(1);
+  await expect(page.getByRole("main").getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible();
+});
+
 test("JOURNEY 17 -- cross a real volume-discount threshold: per-unit price actually drops at the next real tier", async ({ page }) => {
   await page.goto("/products/drinkware/mugs/sublimation-mug-11oz-white-case-36");
   const priceLine = page.locator("p").filter({ hasText: " / unit" }).first();
