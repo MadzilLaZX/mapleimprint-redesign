@@ -1,0 +1,103 @@
+import { test, expect } from "@playwright/test";
+import { mockCheckoutQuote, mockSquareSdk, mockSquareSdkUnavailable } from "./helpers";
+
+/** Round 5C Phase 9 -- deterministic, test-only coverage of SquarePaymentSection.tsx's own
+ *  client-side branches via a fake window.Square (see helpers.ts's mockSquareSdk). Entirely
+ *  separate from e2e/uat/liveAcceptance.spec.ts's genuine Square Sandbox testing -- nothing here
+ *  is a real payment, and nothing here should ever be described as one. /api/checkout/pay itself
+ *  is mocked per test (never a real Supabase/Square call), isolating these assertions to the
+ *  CLIENT's own handling of each outcome: UI feedback, cart preservation/clearing, and
+ *  double-submission prevention. */
+
+async function addBlankItemAndReachCheckout(page: import("@playwright/test").Page) {
+  await mockCheckoutQuote(page);
+  await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
+  await page.getByRole("button", { name: "Buy It Blank" }).click();
+  await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
+  await page.goto("/checkout");
+  await page.getByLabel("Full name").fill("Test Customer");
+  await page.getByRole("textbox", { name: "Email" }).fill("test-customer@example.com");
+  await page.getByLabel("Phone").fill("6135550123");
+  await page.getByRole("button", { name: "Free Local Pickup — Ottawa" }).click();
+}
+
+test("SDK unavailable -- an honest 'Payment isn't available right now' message, never a blank or crashed section", async ({ page }) => {
+  await mockSquareSdkUnavailable(page);
+  await addBlankItemAndReachCheckout(page);
+  await expect(page.getByText("Payment isn't available right now. Please try again later.")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a declined/errored tokenize() result shows an inline error, keeps the customer on checkout, never clears the cart", async ({ page }) => {
+  await mockSquareSdk(page, { tokenizeResult: { status: "ERROR", errors: [{ message: "Card declined (test fake)." }] } });
+  await addBlankItemAndReachCheckout(page);
+
+  await expect(page.locator("#square-card-container")).toBeVisible({ timeout: 15_000 });
+  const payButton = page.getByRole("button", { name: /^Pay \$/ });
+  await expect(payButton).toBeEnabled({ timeout: 15_000 });
+  await payButton.click();
+
+  await expect(page.getByText("Card declined (test fake).")).toBeVisible({ timeout: 10_000 });
+  // Still on checkout -- the cart was never cleared and no navigation happened on a failed charge.
+  await expect(page).toHaveURL(/\/checkout/);
+  await expect(payButton).toBeEnabled();
+});
+
+test("a successful tokenize but a server-side decline shows the server's own error, cart preserved", async ({ page }) => {
+  await mockSquareSdk(page);
+  await page.route("**/api/checkout/pay", (route) =>
+    route.fulfill({ status: 402, contentType: "application/json", body: JSON.stringify({ error: "Your card was declined." }) }),
+  );
+  await addBlankItemAndReachCheckout(page);
+
+  const payButton = page.getByRole("button", { name: /^Pay \$/ });
+  await expect(payButton).toBeEnabled({ timeout: 15_000 });
+  await payButton.click();
+
+  await expect(page.getByText("Your card was declined.")).toBeVisible({ timeout: 10_000 });
+  await expect(page).toHaveURL(/\/checkout/);
+});
+
+test("a fully successful payment clears the cart and redirects to the real order confirmation page", async ({ page }) => {
+  const square = await mockSquareSdk(page);
+  await page.route("**/api/checkout/pay", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, orderReference: "MO-TESTFAKE" }) }),
+  );
+  await addBlankItemAndReachCheckout(page);
+
+  const payButton = page.getByRole("button", { name: /^Pay \$/ });
+  await expect(payButton).toBeEnabled({ timeout: 15_000 });
+  await payButton.click();
+
+  await page.waitForURL(/\/order\/MO-TESTFAKE\/confirmation/, { timeout: 15_000 });
+
+  // A fresh load of /checkout (a real reload, so the in-memory justCompletedCheckout flag is
+  // gone) shows "Your cart is empty" only if the cart is genuinely empty -- confirms clearCart()
+  // actually ran, not just that the confirmation page itself rendered.
+  await page.goto("/checkout");
+  await expect(page.getByText("Your cart is empty")).toBeVisible({ timeout: 10_000 });
+  expect(await square.tokenizeCallCount()).toBe(1);
+});
+
+test("double-click prevention -- clicking Pay repeatedly while a request is in flight never tokenizes/submits twice", async ({ page }) => {
+  const square = await mockSquareSdk(page);
+  let payCalls = 0;
+  await page.route("**/api/checkout/pay", async (route) => {
+    payCalls++;
+    // A deliberately slow response -- gives a rapid double-click a real window to misfire in if
+    // the button's own disabled-while-submitting guard didn't work.
+    await new Promise((r) => setTimeout(r, 500));
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, orderReference: "MO-TESTFAKE2" }) });
+  });
+  await addBlankItemAndReachCheckout(page);
+
+  const payButton = page.getByRole("button", { name: /^Pay \$/ });
+  await expect(payButton).toBeEnabled({ timeout: 15_000 });
+  await payButton.click();
+  await payButton.click({ force: true }).catch(() => {});
+  await payButton.click({ force: true }).catch(() => {});
+
+  await page.waitForURL(/\/order\/MO-TESTFAKE2\/confirmation/, { timeout: 15_000 });
+  expect(await square.tokenizeCallCount()).toBe(1);
+  expect(payCalls).toBe(1);
+});

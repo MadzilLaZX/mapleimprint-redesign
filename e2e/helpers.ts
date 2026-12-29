@@ -113,6 +113,62 @@ export async function shot(page: Page, name: string, testInfo?: TestInfo): Promi
   await testInfo?.attach(name, { path: filePath, contentType: "image/png" });
 }
 
+/** Round 5C Phase 9 -- a DETERMINISTIC test-only Square Web Payments SDK fake, entirely separate
+ *  from e2e/uat/liveAcceptance.spec.ts's genuine Square Sandbox iframe testing. That suite proves
+ *  the real integration works end-to-end against a real deployed Preview; this one lets ordinary
+ *  CI runs exercise SquarePaymentSection.tsx's own client-side branches (SDK load failure, a
+ *  declined/errored tokenize() result, double-click prevention) deterministically and without a
+ *  network dependency on Square's CDN or a live Sandbox account. Must be registered (both the
+ *  route intercept and addInitScript) BEFORE page.goto() -- same ordering requirement as every
+ *  other route mock in this file. Never describe a result produced by this fake as a genuine
+ *  Square Sandbox payment. */
+export async function mockSquareSdk(
+  page: Page,
+  opts: { tokenizeResult?: { status: string; token?: string; errors?: { message: string }[] } } = {},
+): Promise<{ tokenizeCallCount: () => Promise<number> }> {
+  const tokenizeResult = opts.tokenizeResult ?? { status: "OK", token: "fake-test-nonce-ok" };
+  await page.addInitScript((result) => {
+    (window as unknown as { __testSquareTokenizeCallCount: number }).__testSquareTokenizeCallCount = 0;
+    (window as unknown as { Square: unknown }).Square = {
+      payments: () => ({
+        card: async () => ({
+          attach: async () => {},
+          destroy: async () => {},
+          tokenize: async () => {
+            (window as unknown as { __testSquareTokenizeCallCount: number }).__testSquareTokenizeCallCount++;
+            return result;
+          },
+        }),
+        paymentRequest: () => ({}),
+        // Rejected, same as a real browser/device with no wallet configured -- keeps
+        // ExpressCheckoutButtons' own buttons hidden so tests only need to drive the Card field.
+        applePay: async () => {
+          throw new Error("Apple Pay not available in test fake");
+        },
+        googlePay: async () => {
+          throw new Error("Google Pay not available in test fake");
+        },
+      }),
+    };
+  }, tokenizeResult);
+  // Real network calls to Square's CDN are neither needed (window.Square is already faked above)
+  // nor desirable (external dependency, non-deterministic timing) -- fulfilled rather than
+  // aborted so Next's own <Script onLoad> still fires, flipping sdkReady exactly like a real load.
+  await page.route("**/square.js", (route) => route.fulfill({ status: 200, contentType: "application/javascript", body: "// test stub, see mockSquareSdk" }));
+  return {
+    tokenizeCallCount: () => page.evaluate(() => (window as unknown as { __testSquareTokenizeCallCount?: number }).__testSquareTokenizeCallCount ?? 0),
+  };
+}
+
+/** Companion to mockSquareSdk -- simulates the SDK genuinely failing to load/initialize (a CDN
+ *  outage, an ad/privacy blocker, or a misconfigured app/location id), WITHOUT setting
+ *  window.Square at all. Proves SquarePaymentSection's own `!window.Square` guard surfaces an
+ *  honest "Payment isn't available right now" message rather than a silent blank section or an
+ *  unhandled exception. */
+export async function mockSquareSdkUnavailable(page: Page): Promise<void> {
+  await page.route("**/square.js", (route) => route.fulfill({ status: 200, contentType: "application/javascript", body: "// test stub -- deliberately never sets window.Square" }));
+}
+
 /** A visually-detectable 1x1 red PNG, used as synthetic "customer-uploaded" artwork -- real image
  *  bytes with a real MIME type, never a real customer's file. */
 export const SYNTHETIC_TEST_IMAGE = {
