@@ -134,6 +134,86 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 39 | Search for a product and customize it | **Built this round AND CI-confirmed green on both Desktop and Mobile Chrome (run `52601510918`)** | New global search engine `src/lib/search/searchCatalogue.ts` (typo-tolerant, plural/singular, cross-field relevance ranking over `SHOP_PRODUCTS`, never the raw supplier catalogue), `src/app/api/search/route.ts` (live-suggestion API, fails open on rate-limiting per this codebase's established posture), `src/app/(site)/search/page.tsx` (dedicated results page with category/sort filters, zero-result state, accessible loading/error states), `src/components/search/SearchOverlay.tsx` + `SearchSuggestionRow.tsx` (header search dialog, keyboard nav, clear button), wired into both the desktop header button and a new mobile-menu entry point (`Header.tsx`). `e2e/journey39ProductSearch.spec.ts` (3 tests: full search -> discover -> open -> customize in Studio -> cart; direct `/search?q=` deep link; honest zero-result empty state) now genuinely passes on both Desktop Chrome and Mobile Chrome -- real end-to-end proof, not a candidate match. 19/19 unit tests pass locally covering every acceptance-list term (Mug/Mugs/Coffee mug, Hoodie, Gildan, T-shirt/Tshirt, Tote bag, Tumbler, Passport holder, Engraving, Canvas prints, Business cards, Personalized gifts, 4 common misspellings) plus negative assertions (no wholesale fields ever exposed, nonsense queries -- including ones that coincidentally contain a short real catalogue word as a substring -- return zero results). Five genuine scoring bugs found and fixed total: three caught by local unit tests, two more caught only by the first real CI run (see below) |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
+### FINAL CLASSIFICATION (Final Completion Directive, Directive Phase 2)
+
+The directive requires every journey classified as exactly one of: Verified end-to-end / Verified
+with disclosed mocks or fixtures / Partially verified / Implemented but unverified / Externally
+blocked / Incomplete -- and every cited test's actual body (not just its title) independently
+confirmed, checking for skipped tests, Desktop-only tests, stale assertions, mocked responses
+hiding real defects, and tests that stop short of the stated journey. This pass re-read every
+cited test body against that bar (the table above was built from titles in an earlier pass and
+used "Candidate" throughout, which this supersedes).
+
+| # | Journey | Classification | Why |
+|---|---|---|---|
+| 01 | Purchase one blank mug | Partially verified | real add-to-cart + cart assertion; never reaches checkout/payment |
+| 02 | Purchase two blank mugs | Partially verified | same pattern |
+| 03 | Customize one mug | Verified w/ disclosed mocks | Studio backend mocked (disclosed); real edit→Review→Approve→quote/contact |
+| 04 | Customize two tumblers | Verified w/ disclosed mocks | same pattern, quantity carries through |
+| 05 | Customize canvas tote bag | Verified w/ disclosed mocks | quote-only path, same pattern |
+| 06 | Engrave passport holder | Partially verified | **stops once Approve/Request-a-Quote button is merely visible -- never clicked** |
+| 07 | Engrave bamboo cutting board | Partially verified | same stop-short pattern; the file's own comment overstates its coverage |
+| 08 | Irregular product via Blank Studio | Partially verified | only confirms "Design Only" text visible; no design added, no quote reached |
+| 09 | Personalized canvas print | Verified w/ disclosed mocks | real upload into real Konva slot; only the upload network call mocked |
+| 10 | Upload photo + change canvas size | Verified end-to-end | fully real, no mocks |
+| 11 | Change canvas orientation | Verified end-to-end | fully real, no mocks |
+| 12 | Frame configuration | Verified end-to-end | fully real, real "Black Frame" click |
+| 13 | Review multi-photo canvas layout | Verified w/ disclosed mocks | real autosave/reload + reaches real quote wizard |
+| 14 | Submit design-only quotation | Verified w/ disclosed mocks | full `completeQuoteWizard()` submission |
+| 15 | Add customized product to cart | Verified w/ disclosed mocks | real cart math, carries into real checkout order summary |
+| 16 | Change quantities after customization | Verified w/ disclosed mocks | 6 variants, freeze-response inspection, reload persistence |
+| 17 | Cross volume-discount threshold | Verified end-to-end | fully real, live DOM price read before/after |
+| 18 | Mixed-product cart | Partially verified | real, but stops at cart, no purchase |
+| 19 | Restore saved designs after refresh | Verified end-to-end | real autosave PATCH + real reload |
+| 20 | Recover from unavailable product photo | Verified end-to-end | real Studio; only the external S&S CDN response is stubbed |
+| 21 | Purchase blank apparel | Partially verified | real, stops at cart |
+| 22 | QR hoodie (Aquatic Gildan) | Verified end-to-end | zero mocks at all; real freeze, real cart |
+| 23 | Multiple decoration locations | Partially verified | **only switches location tabs and reads badges -- never actually adds a design to any location** |
+| 24 | Multiple garment sizes | Verified end-to-end | real, two distinct size buttons |
+| 25 | Multiple colours | Incomplete | confirmed (again): no real colour-switch e2e test exists anywhere |
+| 26 | Two independent designs | Verified w/ disclosed mocks | built this round |
+| 27 | Reopen/edit cart design | Verified w/ disclosed mocks | JOURNEY 16F |
+| 28 | Remove one design, other untouched | Verified w/ disclosed mocks | built this round |
+| 29 | Restore abandoned cart | Verified end-to-end | fully real, reload + navigate-away-and-back |
+| 30 | Submit guest design quotation | Verified w/ disclosed mocks | legitimate dual citation with #14 -- this site has no login concept at all |
+| 31 | Mystery Design request | Verified end-to-end | zero mocks registered, fully real dialog→cart flow |
+| 32 | Business printing quote-only | Partially verified | real/unmocked up to `/contact?type=quote`, but stops there (no `completeQuoteWizard()`) |
+| 33 | Mobile homepage-to-checkout | Partially verified | confirmed running on Mobile Chrome (122/122 pass both platforms, CI run `52607023014`); none of those three completes a real payment |
+| 34 | Interrupted artwork upload | Verified w/ disclosed mocks | real retry-recovery UI, only upload endpoint mocked |
+| 35 | Recover from failed Sandbox payment | Verified w/ disclosed mocks | `checkout-isolated.yml` now genuinely executes this (not skipped); see Directive Phase 1 section for the bugs found/fixed and final CI status |
+| 36 | Complete isolated Sandbox order | Verified end-to-end | real Preview + real Square Sandbox |
+| 37 | Recover from unavailable shipping rates | Verified w/ disclosed mocks | real UI, only `/api/checkout/quote` mocked (needs service-role) |
+| 38 | Ottawa pickup journey | Verified end-to-end | real Preview + real Sandbox |
+| 39 | Search and customize | Verified end-to-end | CI-confirmed green both platforms |
+| 40 | Reopen/edit/resubmit saved design | Partially verified | both halves proven separately; no single continuous test chains all three steps |
+
+**Exact counts (sum = 40):** Verified end-to-end: **13** (10, 11, 12, 17, 19, 20, 22, 24, 29, 31,
+36, 38, 39) · Verified with disclosed mocks or fixtures: **14** (3, 4, 5, 9, 13, 14, 15, 16, 26, 27,
+28, 30, 34, 37) · Partially verified: **12** (1, 2, 6, 7, 8, 18, 21, 23, 32, 33, 35\*, 40) ·
+Incomplete: **1** (25) · Implemented but unverified: **0** · Externally blocked: **0**.
+
+\*Journey 35's final letter grade depends on `checkout-isolated.yml`'s latest run -- see Directive
+Phase 1 above for the live number; once that workflow is fully green, 35 moves from "Partially" to
+"Verified with disclosed mocks."
+
+**Failure-mode checks (directive's named list):** skipped tests -- only `squarePaymentMock.spec.ts`
+in `e2e-playwright.yml`, by disclosed design (genuinely runs in `checkout-isolated.yml` instead), no
+other skip found. Desktop-only tests -- none; `playwright.config.ts` runs the whole `e2e/` directory
+on both projects unconditionally, confirmed directly by the 122/122-pass full-suite run on both
+Desktop and Mobile Chrome (CI run `52607023014`). Tests stopping before completing the stated
+journey -- journeys 6, 7, 8, 32 (each stops at a button being visible or a URL reached, without
+clicking through or submitting). Mocked responses hiding a genuine defect -- none found. Stale
+assertions -- none newly found beyond the one already caught and fixed this round
+(`studioToCartToQuote.spec.ts`'s old "Qty 24"/"CUSTOM DESIGN" text).
+
+**Genuinely-fixable gaps identified, not yet fixed (real remaining work for this phase):**
+journeys 6 and 7 could cheaply be strengthened to actually click Approve and assert the real
+`/quote`/`/contact` URL, matching 3/4/5's pattern; journey 23's test doesn't customize anything --
+if "customize multiple decoration locations" is meant literally, a test adding distinct artwork
+per location and reaching cart doesn't exist yet; journey 32 could call `completeQuoteWizard()`
+for full-submission parity with 14/30; journey 40 has no single continuous test, one could be
+assembled by chaining the existing fixtures for its two already-proven halves.
+
 **Honest summary**: every one of the 40 journeys now has at least a real candidate test. Journey
 39's underlying PRODUCT gap (no search feature existed anywhere on the live site) was closed this
 round by building a complete global search feature (engine, API, results page, header dialog --
