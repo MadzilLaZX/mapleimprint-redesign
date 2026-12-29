@@ -69,14 +69,15 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 36 | Complete an isolated Sandbox order | Candidate (genuine Sandbox) | `e2e/uat/liveAcceptance.spec.ts` -- real Preview + real Sandbox, already exists |
 | 37 | Recover from unavailable shipping rates | Candidate (found this round, was previously unlocated -- missed on the first pass because its filename doesn't mention shipping) | `checkoutOrderSummaryQuoteFailed.spec.ts:30` -- mocks a genuine `shippingUnavailable:true` quote response, confirms the honest "We never guess a shipping price" copy and a real "Request a Shipping Quote" recovery link/CTA, never a stuck total or a silently-wrong $0 |
 | 38 | Complete an Ottawa pickup journey | Candidate | `squarePaymentMock.spec.ts`'s `addBlankItemAndReachCheckout` helper already drives the real pickup path (this round's new work, not built FOR this journey specifically) |
-| 39 | Search for a product and customize it | **Feature now built this round; e2e test not yet written** | New global search engine `src/lib/search/searchCatalogue.ts` (typo-tolerant, plural/singular, cross-field relevance ranking over `SHOP_PRODUCTS`, never the raw supplier catalogue), `src/app/api/search/route.ts` (live-suggestion API, fails open on rate-limiting per this codebase's established posture), `src/app/(site)/search/page.tsx` (dedicated results page with category/sort filters, zero-result state, accessible loading/error states), `src/components/search/SearchOverlay.tsx` + `SearchSuggestionRow.tsx` (header search dialog, keyboard nav, clear button), wired into both the desktop header button and a new mobile-menu entry point (`Header.tsx`). 17/17 unit tests pass locally covering every acceptance-list term (Mug/Mugs/Coffee mug, Hoodie, Gildan, T-shirt/Tshirt, Tote bag, Tumbler, Passport holder, Engraving, Canvas prints, Business cards, Personalized gifts, 4 common misspellings) plus negative assertions (no wholesale fields ever exposed, nonsense queries return zero results). Three genuine scoring bugs found and fixed while writing these tests (see below). Still needed: `e2e/journey39ProductSearch.spec.ts` driving the real UI end-to-end (search -> discover -> open -> customize -> cart/quote), and CI confirmation on both Desktop and Mobile Chrome, before this journey can be marked verified rather than built |
+| 39 | Search for a product and customize it | **Built this round AND CI-confirmed green on both Desktop and Mobile Chrome (run `52601510918`)** | New global search engine `src/lib/search/searchCatalogue.ts` (typo-tolerant, plural/singular, cross-field relevance ranking over `SHOP_PRODUCTS`, never the raw supplier catalogue), `src/app/api/search/route.ts` (live-suggestion API, fails open on rate-limiting per this codebase's established posture), `src/app/(site)/search/page.tsx` (dedicated results page with category/sort filters, zero-result state, accessible loading/error states), `src/components/search/SearchOverlay.tsx` + `SearchSuggestionRow.tsx` (header search dialog, keyboard nav, clear button), wired into both the desktop header button and a new mobile-menu entry point (`Header.tsx`). `e2e/journey39ProductSearch.spec.ts` (3 tests: full search -> discover -> open -> customize in Studio -> cart; direct `/search?q=` deep link; honest zero-result empty state) now genuinely passes on both Desktop Chrome and Mobile Chrome -- real end-to-end proof, not a candidate match. 19/19 unit tests pass locally covering every acceptance-list term (Mug/Mugs/Coffee mug, Hoodie, Gildan, T-shirt/Tshirt, Tote bag, Tumbler, Passport holder, Engraving, Canvas prints, Business cards, Personalized gifts, 4 common misspellings) plus negative assertions (no wholesale fields ever exposed, nonsense queries -- including ones that coincidentally contain a short real catalogue word as a substring -- return zero results). Five genuine scoring bugs found and fixed total: three caught by local unit tests, two more caught only by the first real CI run (see below) |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
-**Honest summary**: every one of the 40 journeys now has at least a real candidate test, EXCEPT
-journey 39, whose underlying PRODUCT gap (no search feature existed anywhere on the live site)
-was closed this round by building a complete global search feature (engine, API, results page,
-header dialog -- see the table row above) -- the remaining work is a genuine e2e test and CI
-confirmation, not a product build. Journey 25 is a confirmed real TEST gap (its apparent candidate's own comment
+**Honest summary**: every one of the 40 journeys now has at least a real candidate test. Journey
+39's underlying PRODUCT gap (no search feature existed anywhere on the live site) was closed this
+round by building a complete global search feature (engine, API, results page, header dialog --
+see the table row above), and its own real end-to-end test is now CI-confirmed green on both
+Desktop and Mobile Chrome -- the only journey in this table with that full bar cleared this round,
+not just a candidate match. Journey 25 is a confirmed real TEST gap (its apparent candidate's own comment
 admits it tests something else), distinguished from "just unverified." Journeys 12, 19, 24, 30,
 33 and 37 were re-read/re-searched in full this round and their evidence corrected, confirmed, or
 newly found (12 upgraded; 19 given a materially better citation; 24, 30, 33, 37 found and
@@ -110,8 +111,28 @@ transposition (e.g. "tshrit" for "tshirt") -- a very common real typo -- so it f
 string alignment), which charges transpositions as a single edit, and by also checking adjacent
 token PAIRS joined together (so a hyphen-split compound word like "T-Shirt" -> `"t"`, `"shirt"`
 can still be typo-matched as a single unit against `"tshrit"`). All three confirmed via the
-engine's own 17-test suite (`searchCatalogue.test.ts`), run locally with the project's narrow
-`node --test` pattern -- not CI, not yet.
+engine's own unit-test suite (`searchCatalogue.test.ts`), run locally with the project's narrow
+`node --test` pattern.
+
+**Two more genuine scoring bugs found ONLY by the first real CI run of `journey39ProductSearch.spec.ts`
+(run `52599605616`, both Desktop and Mobile Chrome failed identically) -- not caught by any local
+unit test, since the specific failing string wasn't in the original acceptance list:** (4) a
+nonsense query that happens to contain a short real catalogue word as a coincidental substring
+(`"xyzzyxnonexistentquery123"` contains `"non"`, matching every real "Non-Woven"/"Non-Iron"
+product) still matched, because `queryToken.includes(targetToken)` has no bound on how much
+longer an arbitrary customer-typed query can be than the short real word it happens to contain --
+unlike the reverse, safe direction (`targetToken.includes(queryToken)`), which is naturally bounded
+by real, finite catalogue text. (5) The symmetric risk existed on `queryToken.startsWith(targetToken)`
+too (`"nonexistentquery123xyz".startsWith("non")` is also coincidentally `true`). Fixed by removing
+BOTH unsafe directions entirely -- no real acceptance-list term actually needs them, since every
+genuine multi-word term already matches via its own separate real tokens. Confirmed via a local
+debug script, the full 19-test local suite (19/19 pass, including two new regression tests for
+these exact strings), and -- this time genuinely, not just locally -- a second real CI run (`gh run
+52601510918`): both Desktop Chrome and Mobile Chrome now pass all 3 Journey 39 tests. A third bug
+in the TEST file itself (not the engine) was found in the same CI run: a loose
+`.filter({ hasText: "Men's Pro-Lock Performance T-Shirt" })` locator resolved ambiguously against
+more than one real "Pro-Lock Performance" product variant; fixed with an anchored accessible-name
+regex (`getByRole("option", { name: /^Men's Pro-Lock Performance T-Shirt/ })`).
 
 **Disclosed mocking mistake while building the journey 26 test (self-caught, not user-reported):**
 an early version of `journey26TwoIndependentDesigns.spec.ts` used `route.continue()` where
