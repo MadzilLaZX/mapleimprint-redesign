@@ -459,8 +459,18 @@ see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) bef
   so reads only ever happen through the service-role-signed-URL path (`signedStorageUrl.ts`),
   never a raw public URL. The broader "database/migration readiness" scope beyond this one bucket
   question is still open.
-- **Section 19** — Final integration/remote validation milestone, including the PGlite
-  resource-contention investigation.
+- **Section 19** — **The PGlite resource-contention investigation is done, acted on, not just
+  re-diagnosed.** Round 5's own report (`docs/ROUND-5-MASTER-EXECUTION.md`) already found the
+  real root cause (several real in-process WASM Postgres instances starting at once under
+  `node --test`'s default per-file concurrency, causing native V8/allocator crashes on a GitHub
+  Actions runner's limited cores) and a recommended fix (`--test-concurrency=1`), but declined to
+  apply it because a blanket flag would slow all ~94 ordinary unit tests too, not just the ~11
+  `.pglite.test.ts` files. Applied the scoped version this phase instead (commit `4023d58`):
+  `package.json`'s `test` script is now two sequential `node --test` invocations — the 94
+  non-pglite files at default concurrency, then the 11 `.pglite.test.ts` files with
+  `--test-concurrency=1` — verified the split carries over all 105 files exactly (none dropped or
+  duplicated) and smoke-tested the flag locally. The broader "final integration/remote validation
+  milestone" scope beyond this specific flakiness fix is still open.
 - **Section 20** — The four final report files (`ROUND-5B-OVERNIGHT-REPORT.md`,
   `ROUND-5B-REMAINING-WORK.md`, `ROUND-5B-OWNER-ACTIONS.md`, `ROUND-5B-LAUNCH-CHECKLIST.md`) — not
   yet created; write these last, once enough phases above have real findings to report honestly.
