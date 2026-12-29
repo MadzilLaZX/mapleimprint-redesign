@@ -136,8 +136,19 @@ adjustment, distinct layer names, WebGL failure recovery.
 
 ## Phase 6 — commercial pricing decision package
 
-Status: **NOT STARTED this round.** Round 5B's own finding (`$201` max adjustment at the apparel
-chart's 71-unit boundary) is the known starting data point.
+Status: **DONE.** See `docs/ROUND-5C-PHASE6-PRICING-COMPARISON.md`. Every number computed directly
+from the live pricing functions against real catalogue data (not hand-estimated): the 11oz mug at
+2,159/2,160 (confirms the $645.81 naive-pricing bug this was already fixed for, and surfaces a new
+finding — a 344-unit "plateau" where the floor gives zero visible benefit from crossing the
+discount threshold), the Men's Pro-Lock T-Shirt at 10/11 (confirms current behavior is correctly
+monotonic), the largest real adjustment ($201 at the apparel chart's 71-unit boundary, not "a few
+dollars"), and a representative hoodie at the same boundary. Compared three strategies (current
+floor / graduated-marginal / revised-thresholds) with real worked numbers for each, and confirmed
+directly (not assumed) that bags/aprons/accessories and engraving products have NO automated
+chart pricing at all (`blankUnitPrice()` returns null for all of them), so the floor fix doesn't
+apply to them. No supplier cost or margin data exists anywhere in this codebase to include —
+confirmed by searching, not assumed; disclosed explicitly rather than fabricated. No separate
+private CSV produced since every figure is already public retail data, explained in the report.
 
 ## Phase 7 — quote and artwork management (deeper verification)
 
