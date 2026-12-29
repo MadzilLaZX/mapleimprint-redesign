@@ -136,17 +136,7 @@ jobs:
                 --chrome-flags="--headless=new --no-sandbox" \
                 $preset_flag \
                 --quiet || echo "::warning::Lighthouse run failed for ${path} (${formfactor}) -- see job log above."
-              if [ -f "${report}.report.json" ]; then
-                node -e "
-                  const r = require('./${report}.report.json');
-                  const c = r.categories;
-                  const a = r.audits;
-                  const pct = (x) => x ? Math.round(x.score * 100) : 'n/a';
-                  console.log('| ${path} | ${formfactor} | ' + pct(c.performance) + ' | ' + pct(c.accessibility) + ' | ' + pct(c['best-practices']) + ' | ' + pct(c.seo) + ' | ' + (a['largest-contentful-paint']?.displayValue ?? 'n/a') + ' | ' + (a['cumulative-layout-shift']?.displayValue ?? 'n/a') + ' | ' + (a['total-blocking-time']?.displayValue ?? 'n/a') + ' |');
-                " >> "$summary"
-              else
-                echo "| ${path} | ${formfactor} | FAILED | FAILED | FAILED | FAILED | - | - | - |" >> "$summary"
-              fi
+              node scripts/lighthouseSummaryRow.mjs "$path" "$formfactor" "${report}.report.json" >> "$summary"
             done
           done < lighthouse-urls.txt
           echo "## Lighthouse performance baselines" >> "$GITHUB_STEP_SUMMARY"
