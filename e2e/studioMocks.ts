@@ -115,7 +115,16 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
   let resizedDims: { printAreaWidth: number; printAreaHeight: number } | undefined;
 
   await page.route("**/api/studio", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    // ROUND 5C AUDIT (Section 4): this used to `route.continue()` for any non-POST method,
+    // forwarding that request straight to the real network -- the exact class of bug a prior
+    // round's journey26 test actually hit (one POST briefly escaped mocking via a misused
+    // continue()). The real app never sends anything but POST here, so this branch is dead in
+    // practice, but a fast, explicit 405 guarantees it STAYS dead rather than silently depending
+    // on that never changing -- no request matching this pattern can ever reach a real backend.
+    if (route.request().method() !== "POST") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     await route.fulfill({ json: { id: PROJECT_ID } });
   });
 
@@ -151,7 +160,9 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
       await route.fulfill({ json: { ok: true } });
       return;
     }
-    await route.continue();
+    // Same ROUND 5C AUDIT (Section 4) fix as the bare /api/studio route above -- never forward an
+    // unexpected method to the real network.
+    await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
   });
 
   await page.route(`**/api/studio/${PROJECT_ID}/freeze`, async (route) => {
@@ -170,7 +181,12 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
   // PROJECT_ID over to REVISED_PROJECT_ID so the "existing design, new quantity" claim is real,
   // not just a fresh empty project reappearing.
   await page.route(`**/api/studio/${PROJECT_ID}/revise`, async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    // Same ROUND 5C AUDIT (Section 4) fix as above -- never forward an unexpected method to the
+    // real network.
+    if (route.request().method() !== "POST") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     const body = route.request().postDataJSON() as { totalQuantity: number; sizeBreakdown: { size: string; qty: number }[] };
     savedObjectsBySide[`${opts.sideType}::revised`] = savedObjectsBySide[opts.sideType] ?? [];
     revisedQuantity = body.totalQuantity;
@@ -197,7 +213,9 @@ export async function installStudioMocks(page: Page, opts: MockProjectOptions): 
       await route.fulfill({ json: { ok: true } });
       return;
     }
-    await route.continue();
+    // Same ROUND 5C AUDIT (Section 4) fix as above -- never forward an unexpected method to the
+    // real network.
+    await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
   });
 
   await page.route(`**/api/studio/${REVISED_PROJECT_ID}/freeze`, async (route) => {

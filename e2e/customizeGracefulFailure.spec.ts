@@ -23,7 +23,12 @@ import { BUSINESS } from "../src/lib/constants";
 test("Customize failure: missing-config 500 shows the branded recovery panel, not a raw error", async ({ page }) => {
   let studioCallCount = 0;
   await page.route("**/api/studio", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    // ROUND 5C AUDIT (Section 4): never forward an unexpected method to the real network -- see
+    // studioMocks.ts's identical fix for the full reasoning.
+    if (route.request().method() !== "POST") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     studioCallCount++;
     // Exactly reproduces the real incident: a 5xx with a completely empty body, which is what
     // Next.js produces for an uncaught synchronous throw inside a route handler (e.g.
@@ -73,7 +78,12 @@ test("Customize failure: missing-config 500 shows the branded recovery panel, no
   // handler again (not just resetting UI state), and that a since-fixed backend recovers cleanly.
   await page.unroute("**/api/studio");
   await page.route("**/api/studio", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    // ROUND 5C AUDIT (Section 4): never forward an unexpected method to the real network -- see
+    // studioMocks.ts's identical fix for the full reasoning.
+    if (route.request().method() !== "POST") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     await route.fulfill({ json: { id: "e2e-recovered-project" } });
   });
   await tryAgainButton.click();
@@ -84,7 +94,12 @@ test("Customize failure: missing-config 500 shows the branded recovery panel, no
 
 test("Customize failure: Request Customization reaches the quote form with the product prefilled", async ({ page }) => {
   await page.route("**/api/studio", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    // ROUND 5C AUDIT (Section 4): never forward an unexpected method to the real network -- see
+    // studioMocks.ts's identical fix for the full reasoning.
+    if (route.request().method() !== "POST") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     await route.fulfill({ status: 500, body: "" });
   });
 

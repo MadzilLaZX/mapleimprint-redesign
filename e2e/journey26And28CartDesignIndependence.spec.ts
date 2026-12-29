@@ -100,7 +100,11 @@ async function createTwoIndependentDesignsInCart(page: Page): Promise<void> {
       await route.fulfill({ json: { ok: true } });
       return;
     }
-    await route.continue();
+    // ROUND 5C AUDIT (Section 4): never forward an unexpected method to the real network -- see
+    // studioMocks.ts's identical fix for the full reasoning. Unlike the "**/api/studio" handler
+    // above (deliberately chained via route.fallback()), this route has no second handler beneath
+    // it to fall through to, so there is nothing legitimate for a fallback/continue to reach.
+    await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
   });
 
   await page.route(`**/api/studio/${SECOND_PROJECT_ID}/freeze`, async (route) => {

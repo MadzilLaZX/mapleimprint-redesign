@@ -7,7 +7,12 @@ import { test, expect } from "@playwright/test";
 
 test("no saved designs on this browser shows an honest empty state, not a broken/blank panel", async ({ page }) => {
   await page.route("**/api/studio", async (route) => {
-    if (route.request().method() !== "GET") return route.continue();
+    // ROUND 5C AUDIT (Section 4): never forward an unexpected method to the real network -- see
+    // studioMocks.ts's identical fix for the full reasoning.
+    if (route.request().method() !== "GET") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     await route.fulfill({ json: { projects: [] } });
   });
   await page.goto("/account");
@@ -16,7 +21,12 @@ test("no saved designs on this browser shows an honest empty state, not a broken
 
 test("a real saved design renders with its product name and links to the real /studio/[id] editor", async ({ page }) => {
   await page.route("**/api/studio", async (route) => {
-    if (route.request().method() !== "GET") return route.continue();
+    // ROUND 5C AUDIT (Section 4): never forward an unexpected method to the real network -- see
+    // studioMocks.ts's identical fix for the full reasoning.
+    if (route.request().method() !== "GET") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     await route.fulfill({
       json: {
         projects: [
@@ -42,7 +52,12 @@ test("a real saved design renders with its product name and links to the real /s
 
 test("the other three account panels (Orders, Quotes & proofs, Invoices) remain disabled placeholders -- they genuinely need a real account system, unlike Saved designs", async ({ page }) => {
   await page.route("**/api/studio", async (route) => {
-    if (route.request().method() !== "GET") return route.continue();
+    // ROUND 5C AUDIT (Section 4): never forward an unexpected method to the real network -- see
+    // studioMocks.ts's identical fix for the full reasoning.
+    if (route.request().method() !== "GET") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     await route.fulfill({ json: { projects: [] } });
   });
   await page.goto("/account");

@@ -7,7 +7,12 @@ import type { Page } from "@playwright/test";
  *  while the real QuoteWizard UI (every field, step, and validation rule) still runs for real. */
 export async function installQuoteMocks(page: Page, opts: { unattachedDesignLines?: string[] } = {}): Promise<void> {
   await page.route("**/api/quote", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    // ROUND 5C AUDIT (Section 4): never forward an unexpected method to the real network -- see
+    // studioMocks.ts's identical fix for the full reasoning.
+    if (route.request().method() !== "POST") {
+      await route.fulfill({ status: 405, json: { error: "unexpected method in e2e mock" } });
+      return;
+    }
     await route.fulfill({
       json: {
         reference: "MI-E2ETEST-MOCK01",

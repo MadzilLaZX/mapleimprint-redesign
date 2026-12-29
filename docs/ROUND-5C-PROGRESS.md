@@ -126,6 +126,30 @@ Supabase project CI's secret actually names can't be read from here to rule it o
 certainty. Fixed in the very next commit (`route.fallback()`); every run since has stayed fully
 mocked.
 
+**`route.continue()` vs `route.fallback()` suite-wide audit (additional directive Section 4) --
+DONE this round.** Grepped every `route.continue()` call across the whole `e2e/` directory, not
+just the one file already known to have had the bug. Found 12 more instances, all the same shape:
+a defensive guard-clause (`if (method !== "POST") return route.continue();`) on a mocked
+Supabase-backed route, meant only to handle a method the real app never actually sends -- but
+`route.continue()` means "send this to the real network," so had the app ever sent an unexpected
+method to one of these intercepted paths, it would have escaped mocking and hit the real backend,
+with no safety net anywhere in the suite to catch it (confirmed: no global catch-all network block
+exists). Fixed all 12 (`e2e/studioMocks.ts` x4, `e2e/quoteMocks.ts` x1, `e2e/customizeGracefulFailure.spec.ts`
+x3, `e2e/journey26And28CartDesignIndependence.spec.ts` x1 -- `e2e/savedDesigns.spec.ts`'s 3
+instances were a GET-only variant of the identical pattern) by replacing every one with an
+explicit `route.fulfill({ status: 405, ... })`, so no
+request matching these mocked patterns can ever reach a real backend regardless of method,
+instead of relying on "the app happens to never send that method" staying true forever. Two
+remaining `route.continue()` calls left untouched, both deliberately correct: one test
+(`studioMockupImageResilience.spec.ts`) genuinely needs a real request to reach the real
+`cdn.ssactivewear.com` CDN to test actual image-loading resilience against a live third-party
+host, and `journey26And28CartDesignIndependence.spec.ts`'s own `route.fallback()` usage (the
+original fix from the prior bug) was reviewed and confirmed still correct. No global catch-all
+network-blocking safety net exists in this suite; adding one was considered but not pursued this
+round (would need to allowlist every legitimate third-party host the suite deliberately
+exercises, e.g. the supplier CDN tests above -- a real follow-up, not attempted here since the
+per-route fix above already closes every currently-known escape path).
+
 **Disclosed CI-methodology gap, found and closed this round:** `e2e-playwright.yml`'s
 `workflow_dispatch` `project` input defaults to `"Desktop Chrome"` only (not `"all"`) -- every
 `gh workflow run e2e-playwright.yml` call this session (and, per the prior segment's summary,
