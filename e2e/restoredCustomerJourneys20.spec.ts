@@ -655,6 +655,11 @@ test("JOURNEY 23 -- customize multiple decoration locations on one apparel produ
   });
 
   await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  // "Customize This Product ->" stays disabled until a size is actually selected (ProductCustomizer
+  // gates it on quantity > 0 for a chosen size) -- every other apparel journey in this file clicks
+  // a quantity stepper first (see JOURNEY 16/16F/18 above); this one originally skipped it, which
+  // left the button permanently disabled and timed the whole test out at 30s waiting to click it.
+  await page.getByRole("button", { name: "Increase M quantity" }).click();
   await page.getByRole("button", { name: "Customize This Product →" }).click();
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
