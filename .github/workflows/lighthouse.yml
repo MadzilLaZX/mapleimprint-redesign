@@ -1,0 +1,165 @@
+name: Lighthouse performance baselines
+
+# Round 5C Final Completion Directive, Phase 7 ("Implement Lighthouse CI or an equivalent reliable
+# remote performance measurement workflow"). Prior rounds confirmed this was a genuine, total gap
+# (docs/ROUND-5B-OVERNIGHT-EXECUTION.md's Section 16: zero matches for "lighthouse" or
+# "web-vitals" anywhere in the repo) and deliberately deferred building it, citing the risk of
+# several failed remote round-trips for unfamiliar new infrastructure with no way to iterate
+# locally (standing laptop-protection rules prohibit Lighthouse, `next build`, and `next dev` on
+# the developer's own machine -- see docs/LOW-MEMORY-DEVELOPMENT.md). This workflow runs entirely
+# on a GitHub-hosted runner, never the developer's laptop, same as validation.yml/e2e-playwright.yml.
+#
+# This is a MEASUREMENT workflow, not a merge gate: it reports real Lighthouse scores for real
+# pages against a real production build running in this runner, and never fails the job on a low
+# score (the Directive explicitly says not to fabricate scores or chase artificial numbers by
+# removing functionality -- a workflow that fails CI over a score invites exactly that). Read the
+# "Lighthouse scores" step's own output, or download the html-reports artifact, to see results.
+#
+# Covers 7 of the Directive's 10 named surfaces: Homepage, Shop, a real Category page, a real
+# Product page, Search, Cart, and Checkout (safely testable with CHECKOUT_DISABLED=true, which is
+# force-set below and not overridable by any input -- same pattern as e2e-playwright.yml). The
+# other 3 (Apparel Studio, Drinkware Studio, Canvas Studio) are NOT measured by this workflow: shunt
+# every real entry point into Studio is a client-side fetch() that creates a brand-new DesignProject
+# row via a real POST to /api/studio/*, which would mean this workflow writing real rows to
+# whatever Supabase project NEXT_PUBLIC_SUPABASE_URL points at every time it runs (unlike
+# e2e-playwright.yml, which intercepts every such call at the browser network layer before it
+# reaches the server at all). Measuring Studio performance this way is a disclosed, deliberate
+# scope decision for this first pass, not an oversight -- see docs/ROUND-5C-PROGRESS.md's Phase 7
+# section for the real tradeoff and what it would take to close this gap safely (a seeded,
+# owner-approved read-only template DesignProject row, or an owner decision that staging writes
+# from this workflow are acceptable).
+#
+# Required repo secrets: same two already configured for e2e-playwright.yml/validation.yml
+# (NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY).
+#
+# Same branch-scoped push-trigger bootstrap rationale as e2e-playwright.yml/validation.yml:
+# workflow_dispatch only runs a workflow already registered on the repo's default branch, which
+# this repo's standing restrictions forbid merging to just to register a new workflow. The `push`
+# trigger below is scoped to this exact feature branch ONLY, specifically so the first supervised
+# run of this brand-new workflow can happen without touching master. Once merged to master through
+# normal review, workflow_dispatch becomes usable for arbitrary on-demand runs and this
+# branch-scoped push trigger should be removed (it's a bootstrap, not the long-term trigger).
+
+on:
+  push:
+    branches:
+      - round5/functional-completion-and-pricing-integrity
+    paths:
+      - ".github/workflows/lighthouse.yml"
+      - "scripts/pickLighthouseUrls.mjs"
+  workflow_dispatch:
+
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check required secrets are set
+        run: |
+          if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "::error::NEXT_PUBLIC_SUPABASE_URL and/or NEXT_PUBLIC_SUPABASE_ANON_KEY repo secrets are not set."
+            exit 1
+          fi
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - uses: actions/checkout@v4
+
+      - name: Write .env.local (gitignored, destroyed with the runner)
+        run: |
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          } > .env.local
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (production bundle, this runner only -- never deployed anywhere)
+        run: npm run build
+        env:
+          # VERCEL_ENV is intentionally unset, so this is never treated as a real Production
+          # build by scripts/check-production-env-gate.mjs's prebuild hook.
+          CHECKOUT_DISABLED: "true"
+
+      - name: Start the server in the background
+        run: |
+          npx next start -p 3000 > next-start.log 2>&1 &
+          echo $! > next-start.pid
+        env:
+          CHECKOUT_DISABLED: "true"
+
+      - name: Wait for the server to respond
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:3000/ > /dev/null; then
+              echo "Server is up after ${i}s."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Server never became ready within 60s."
+          cat next-start.log
+          exit 1
+
+      - name: Pick real catalogue URLs to measure
+        run: node --experimental-test-module-mocks --import ./scripts/register-test-alias-loader.mjs scripts/pickLighthouseUrls.mjs > lighthouse-urls.txt
+
+      - name: Run Lighthouse (desktop + mobile) for every picked URL
+        run: |
+          mkdir -p lighthouse-reports
+          summary="lighthouse-reports/summary.md"
+          echo "| URL | Form factor | Performance | Accessibility | Best Practices | SEO | LCP | CLS | TBT |" > "$summary"
+          echo "|---|---|---|---|---|---|---|---|---|" >> "$summary"
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            safe_name=$(echo "$path" | tr -c 'a-zA-Z0-9' '_')
+            for formfactor in mobile desktop; do
+              report="lighthouse-reports/${safe_name}_${formfactor}"
+              if [ "$formfactor" = "desktop" ]; then
+                preset_flag="--preset=desktop"
+              else
+                preset_flag=""
+              fi
+              npx lighthouse "http://localhost:3000${path}" \
+                --output=json --output=html \
+                --output-path="$report" \
+                --chrome-flags="--headless=new --no-sandbox" \
+                $preset_flag \
+                --quiet || echo "::warning::Lighthouse run failed for ${path} (${formfactor}) -- see job log above."
+              if [ -f "${report}.report.json" ]; then
+                node -e "
+                  const r = require('./${report}.report.json');
+                  const c = r.categories;
+                  const a = r.audits;
+                  const pct = (x) => x ? Math.round(x.score * 100) : 'n/a';
+                  console.log('| ${path} | ${formfactor} | ' + pct(c.performance) + ' | ' + pct(c.accessibility) + ' | ' + pct(c['best-practices']) + ' | ' + pct(c.seo) + ' | ' + (a['largest-contentful-paint']?.displayValue ?? 'n/a') + ' | ' + (a['cumulative-layout-shift']?.displayValue ?? 'n/a') + ' | ' + (a['total-blocking-time']?.displayValue ?? 'n/a') + ' |');
+                " >> "$summary"
+              else
+                echo "| ${path} | ${formfactor} | FAILED | FAILED | FAILED | FAILED | - | - | - |" >> "$summary"
+              fi
+            done
+          done < lighthouse-urls.txt
+          echo "## Lighthouse performance baselines" >> "$GITHUB_STEP_SUMMARY"
+          cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop the server
+        if: always()
+        run: kill "$(cat next-start.pid)" 2>/dev/null || true
+
+      - name: Upload full Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-reports
+          path: lighthouse-reports/
+          retention-days: 30
