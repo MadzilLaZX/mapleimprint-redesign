@@ -54,10 +54,22 @@ name: Isolated checkout payment tests
 #     CHECKOUT_DISABLED's Production value (and Preview's) is controlled entirely by Vercel's own
 #     project environment variables, never by anything in this repo's CI config.
 #
-# workflow_dispatch only -- deliberately no push trigger, so this never runs automatically on
-# every commit (the directive's own "avoid unnecessary CI usage" instruction). Trigger with:
+# Same bootstrap rationale as e2e-playwright.yml's own header comment: workflow_dispatch can only
+# run a workflow that already exists on the repo's default branch -- a GitHub platform
+# limitation, confirmed directly against this exact file (404 "workflow checkout-isolated.yml
+# not found on the default branch" on the very first `gh workflow run` attempt) -- so a brand-new
+# workflow file on a feature branch needs one push-triggered run to register before
+# workflow_dispatch becomes usable. The push trigger below is scoped to this exact branch ONLY,
+# for that one bootstrap run; remove it once this workflow is merged to master through normal
+# review (workflow_dispatch becomes usable everywhere at that point, same as e2e-playwright.yml).
+# Until then, re-trigger with:
 #   gh workflow run checkout-isolated.yml --ref round5/functional-completion-and-pricing-integrity
 on:
+  push:
+    branches:
+      - round5/functional-completion-and-pricing-integrity
+    paths:
+      - ".github/workflows/checkout-isolated.yml"
   workflow_dispatch:
 
 jobs:
