@@ -54,7 +54,7 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 23 | Customize multiple decoration locations | Candidate | `studioModeClassification.spec.ts:11` drives front/sleeve/upper-back on one real product (framed around Mode A/B/C badges, not a dedicated "multiple locations" purchase flow -- a reasonable but imperfect match) |
 | 24 | Select multiple garment sizes | Candidate (confirmed this round, was previously unlocated) | `customerJourneysA_I.spec.ts:21` "JOURNEY A" -- increases TWO different size buttons before purchase, deliberately not hardcoding which letters (different products have different real size ranges) |
 | 25 | Select multiple colours where supported | Confirmed genuinely missing this round (not just unlocated) | `studioMockupImageResilience.spec.ts:95`'s misleadingly-titled test admits in its own comment "deliberately fixed to one colour (no live colour-switch UI wired)" and actually tests something else entirely (stable image element on unrelated re-render); `studioFixtureJourney.spec.ts` uses a single fixed colour from a mock fixture, never an actual customer colour-switch click. No real colour-switch e2e test exists |
-| 26 | Create two independent designs for one product | Not yet located | — |
+| 26 | Create two independent designs for one product | Built and CI-confirmed this round (was genuinely missing) | `journey26TwoIndependentDesigns.spec.ts` -- real product page -> Studio -> Approve, twice, confirms two separate cart lines, each "Test Colour · One size ×24", never a merged ×48 line |
 | 27 | Reopen and edit a cart design | Possibly `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F -- Edit design reopens the SAME design" | — |
 | 28 | Remove one design without affecting another | Possibly `restoredCustomerJourneys20.spec.ts:294` "JOURNEY 16C" (revising one design leaves another untouched -- same mechanism, not yet confirmed it covers *removal* specifically) | — |
 | 29 | Restore an abandoned cart | Candidate | `customerJourneysA_I.spec.ts:79` "JOURNEY G -- cart survives reload and navigating away and back" |
@@ -70,15 +70,33 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 39 | Search for a product and customize it | Not yet located | — |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
-**Honest summary**: ~28 of 40 have at least a real candidate test (40 overlaps 19/27, each already
-counted); 8 (26, 28, 30, 33, 34, 37, 39) have no located coverage at all; journey 25 was confirmed
-this round as a genuine, real gap (its apparent candidate test's own comment admits it tests
-something else) rather than just unlocated. Journeys 12, 19 and 24 were re-read in full this round
-and their evidence corrected/confirmed (12 upgraded; 19 given a materially better, more precise
-citation after finding its original one tested something adjacent but different; 24 found and
-confirmed). The remaining "Candidate" rows have NOT yet had their test bodies re-read to this same
-depth -- that confirmation pass, plus building real coverage for the missing journeys, is the real
-remaining work for this phase.
+**Honest summary**: ~29 of 40 have at least a real candidate test (40 overlaps 19/27, each already
+counted); 6 (28, 30, 33, 34, 37, 39) still have no located coverage; journey 25 was confirmed this
+round as a genuine, real gap (its apparent candidate test's own comment admits it tests something
+else) rather than just unlocated. Journeys 12, 19 and 24 were re-read in full this round and their
+evidence corrected/confirmed (12 upgraded; 19 given a materially better, more precise citation
+after finding its original one tested something adjacent but different; 24 found and confirmed).
+Journey 26 (genuinely missing, confirmed by a real negative search) got a brand-new test built and
+CI-confirmed this round. Writing that test also surfaced a real, previously-undetected bug: an
+established, pre-existing test (`studioToCartToQuote.spec.ts`) was asserting stale cart-UI text
+("Qty 24" / "CUSTOM DESIGN") that a later CartView feature (the per-size revisable stepper) had
+already made impossible to match -- confirmed failing on a real CI run, fixed to match the actual
+rendered markup, re-confirmed passing. The remaining "Candidate" rows have NOT yet had their test
+bodies re-read to this same depth -- that confirmation pass, plus building real coverage for the
+still-missing journeys, is the real remaining work for this phase.
+
+**Disclosed mocking mistake while building the journey 26 test (self-caught, not user-reported):**
+an early version of `journey26TwoIndependentDesigns.spec.ts` used `route.continue()` where
+`route.fallback()` was intended, for one POST `/api/studio` call, in one failed CI run (`gh run
+52581877043`) only -- `continue()` sends a request straight to the real network rather than
+chaining to another mock handler, so that one call briefly escaped mocking and hit the real
+`/api/studio` route against whatever Supabase project CI's secrets point to. Checked directly
+(`maple-imprint-catalogue`, the only staging-looking Supabase project reachable from this session)
+for a `DesignProject` row matching the real UUID that run navigated to, or anything created in the
+prior two hours: found nothing. No confirmed real database side effect, though which exact
+Supabase project CI's secret actually names can't be read from here to rule it out with full
+certainty. Fixed in the very next commit (`route.fallback()`); every run since has stayed fully
+mocked.
 
 ## Phase 3 — 10-step fulfillment simulation
 
