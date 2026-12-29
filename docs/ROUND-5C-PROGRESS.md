@@ -214,6 +214,21 @@ per location and reaching cart doesn't exist yet; journey 32 could call `complet
 for full-submission parity with 14/30; journey 40 has no single continuous test, one could be
 assembled by chaining the existing fixtures for its two already-proven halves.
 
+**Attempted and reverted (real finding, not yet root-caused):** tried exactly the 6/7/32 fixes
+above (commit `97f315d`). A real CI run (`52612877253`) showed clicking "Approve" on a REAL,
+unmocked engraving product (journeys 6/7) never navigates to `/quote` or `/contact` at all
+(`toHaveURL` times out); the price-list "sheet" family's own pre-existing Approve-click assertion
+still passed, but the newly-added `completeQuoteWizard()` call after it failed on a locator never
+becoming visible (journey 32). The console's `"[studio] export trigger failed: ... SUPABASE_
+SERVICE_ROLE_KEY is not set"` line that appears at the same moment is a known, harmless,
+fire-and-forget async side effect -- `freeze/route.ts` only `await`s `freezeDesignProject()`;
+`triggerDesignExport()` is fired-and-forgotten with its own `.catch()` on the next line -- so it is
+NOT the actual cause, a red herring worth recording so it isn't re-chased. Reverted (commit
+`0126f8e`) rather than leave a broken test in the suite; all three journeys stay "Partially
+verified." Properly root-causing the real failure needs a browser trace (`trace.zip` from the
+failing run, downloadable via `gh run download 52612877253 -n e2e-report-0`), not attempted this
+round to avoid burning more CI cycles chasing it blind.
+
 **Honest summary**: every one of the 40 journeys now has at least a real candidate test. Journey
 39's underlying PRODUCT gap (no search feature existed anywhere on the live site) was closed this
 round by building a complete global search feature (engine, API, results page, header dialog --
