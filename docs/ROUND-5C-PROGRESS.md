@@ -19,13 +19,62 @@ Status: **Standing constraint, not a task.** Re-affirmed, no violation this roun
 
 ## Phase 2 — 40 customer journeys
 
-Status: **NOT STARTED this round.** Evidence table to be built incrementally below as each
-journey is actually checked. Nothing in this table yet is a guess — a journey not listed below
-has not been checked yet, not "implicitly passing."
+Status: **First-pass inventory done this round -- cross-referencing the 40 journeys against real,
+already-existing e2e spec files by reading actual test titles (not guessed from filenames).** This
+is NOT the same as "Verified end-to-end" -- a title match is a strong candidate, not proof the test
+asserts the real outcome per the directive's own anti-patterns (entering Studio isn't a design,
+a visible button isn't a quotation, reaching cart isn't a purchase). Each "Candidate" row below
+still needs the test's actual body read and, where thin, strengthened -- not done for all 40 yet,
+a genuine scope limit this round. Nothing below is a guess: a row not listed has not been checked.
 
 | # | Journey | Status | Evidence |
 |---|---|---|---|
-| 01–40 | (see requirements doc) | Not yet assessed | — |
+| 01 | Purchase one blank 11oz mug | Candidate | `restoredCustomerJourneys20.spec.ts:10` "JOURNEY 1" |
+| 02 | Purchase two blank mugs | Candidate | `restoredCustomerJourneys20.spec.ts:22` "JOURNEY 2" |
+| 03 | Customize one mug | Candidate | `restoredCustomerJourneys20.spec.ts:37` "JOURNEY 3" |
+| 04 | Customize two tumblers | Candidate | `restoredCustomerJourneys20.spec.ts:64` "JOURNEY 4" |
+| 05 | Customize one canvas tote bag | Candidate | `restoredCustomerJourneys20.spec.ts:87` "JOURNEY 5" |
+| 06 | Engrave one passport holder | Candidate | `restoredCustomerJourneys20.spec.ts:121` "JOURNEY 6" |
+| 07 | Engrave one bamboo cutting board | Candidate | `restoredCustomerJourneys20.spec.ts:135` "JOURNEY 7" |
+| 08 | Customize an irregular product using blank Studio | Candidate | `restoredCustomerJourneys20.spec.ts:154` "JOURNEY 8" |
+| 09 | Create a personalized canvas print | Candidate | `canvasCollageTemplates.spec.ts:39` "Round 5 journey 9" |
+| 10 | Upload a photograph and change canvas size | Candidate | `restoredCustomerJourneys20.spec.ts:530` "JOURNEY 10" |
+| 11 | Change canvas orientation | Candidate | `restoredCustomerJourneys20.spec.ts:555` "JOURNEY 11" |
+| 12 | Change a supported frame configuration | Weak candidate | `canvasFrameDepthPreview.spec.ts:13` tests the 3D preview reflecting a frame choice -- not yet confirmed this exercises an actual in-Studio frame-switch UI action |
+| 13 | Review a multi-photo canvas layout | Candidate | `canvasCollageTemplates.spec.ts:14`, `canvasCollagePersistenceAndQuote.spec.ts:11` |
+| 14 | Submit a design-only quotation | Candidate | `studioCanvasPrintJourney.spec.ts:15` "Approve routes to Request a Quote" |
+| 15 | Add a customized product to cart | Candidate | `studioToCartToQuote.spec.ts:12` "apparel: Studio design -> real cart" |
+| 16 | Change quantities after customization | Candidate (strong -- 6 variants) | `restoredCustomerJourneys20.spec.ts:164,247,294,343,377,436` "JOURNEY 16/16B-16F" |
+| 17 | Cross a real volume discount threshold | Candidate | `restoredCustomerJourneys20.spec.ts:488` "JOURNEY 17" |
+| 18 | Create a mixed-product cart | Candidate | `restoredCustomerJourneys20.spec.ts:508` "JOURNEY 18"; also `cartMultipleProducts.spec.ts:8` |
+| 19 | Restore saved designs after refreshing | Weak candidate | `savedDesigns.spec.ts:17` renders a saved design and links to `/studio/[id]` -- not yet confirmed this specifically tests a REFRESH, vs. just a fresh navigation to the panel |
+| 20 | Recover from an unavailable product photograph | Candidate | `studioMockupImageResilience.spec.ts:68` "a blocked S&S garment photo shows the clear failure state and Retry" |
+| 21 | Purchase blank apparel | Candidate | `customerJourneysA_I.spec.ts:21` "JOURNEY A" |
+| 22 | Customize the Aquatic Gildan hoodie with front/back QR codes | Candidate (exact match) | `studioQrCodeJourney.spec.ts:25` |
+| 23 | Customize multiple decoration locations | Not yet located | — |
+| 24 | Select multiple garment sizes | Not yet located as a standalone test (may be incidental inside other apparel journeys) | — |
+| 25 | Select multiple colours where supported | Not yet located | — |
+| 26 | Create two independent designs for one product | Not yet located | — |
+| 27 | Reopen and edit a cart design | Possibly `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F -- Edit design reopens the SAME design" | — |
+| 28 | Remove one design without affecting another | Possibly `restoredCustomerJourneys20.spec.ts:294` "JOURNEY 16C" (revising one design leaves another untouched -- same mechanism, not yet confirmed it covers *removal* specifically) | — |
+| 29 | Restore an abandoned cart | Candidate | `customerJourneysA_I.spec.ts:79` "JOURNEY G -- cart survives reload and navigating away and back" |
+| 30 | Submit a guest design quotation | Not yet located | — |
+| 31 | Submit a Mystery Design request | Candidate | `customerJourneysA_I.spec.ts:60` "JOURNEY E" |
+| 32 | Submit a quote-only business printing request | Not yet located (distinct from `priceListStudioAccess.spec.ts`'s Studio-entry proof) | — |
+| 33 | Complete a mobile homepage-to-checkout journey | Not yet located as one continuous journey (`visualResponsiveSweep.spec.ts` covers viewport sweeps, not a full mobile checkout flow) | — |
+| 34 | Recover from an interrupted artwork upload | Not yet located | — |
+| 35 | Recover from a failed Sandbox payment | Candidate (mocked, not genuine Sandbox) | `squarePaymentMock.spec.ts` (this round's new Phase 9 work) -- genuine Sandbox failure recovery not yet separately proven |
+| 36 | Complete an isolated Sandbox order | Candidate (genuine Sandbox) | `e2e/uat/liveAcceptance.spec.ts` -- real Preview + real Sandbox, already exists |
+| 37 | Recover from unavailable shipping rates | Not yet located as a dedicated e2e test (server-side `ShippingRateUnavailableError` handling exists in `route.ts`, not yet confirmed exercised end-to-end) | — |
+| 38 | Complete an Ottawa pickup journey | Candidate | `squarePaymentMock.spec.ts`'s `addBlankItemAndReachCheckout` helper already drives the real pickup path (this round's new work, not built FOR this journey specifically) |
+| 39 | Search for a product and customize it | Not yet located | — |
+| 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | — |
+
+**Honest summary**: ~24 of 40 have at least a real candidate test; ~16 have no located coverage at
+all and may be genuinely missing, not just unverified. None of the "Candidate" rows above have had
+their test body re-read this round to confirm they avoid the directive's own named anti-patterns --
+that confirmation pass, plus building real coverage for the "Not yet located" rows, is the real
+remaining work for this phase.
 
 ## Phase 3 — 10-step fulfillment simulation
 
