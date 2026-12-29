@@ -27,8 +27,7 @@ import { PRINT_AREAS } from "@/lib/studio/printAreas";
 import { QRInspector, type QrPatchChanges } from "@/components/studio/shell/QRInspector";
 import type { QrStylePresetId } from "@/lib/studio/qr";
 import { FontPicker } from "./FontPicker";
-
-const MIN_PRINT_PPI = 150;
+import { effectivePrintPpi, meetsMinPrintQuality } from "@/lib/studio/printQuality";
 
 export interface BgRemovalState {
   forObjectId: string | null;
@@ -69,9 +68,12 @@ function QualityFeedback({
   const natural = useNaturalImageSize(obj.assetUrl);
   if (!natural) return null;
   const widthIn = printAreaOverrideIn?.widthIn ?? PRINT_AREAS[location].widthIn;
-  const printedWidthIn = obj.normalizedWidth * widthIn;
-  const ppi = printedWidthIn > 0 ? natural.w / printedWidthIn : 0;
-  const looksGood = ppi >= MIN_PRINT_PPI;
+  // Round 5B Section 04-F: effectivePrintPpi now factors in the actual visible crop (see its own
+  // doc comment) -- this used to divide the FULL source image's pixel width by the printed width
+  // regardless of crop, so a customer cropping in tight on a small region of a large photo got a
+  // falsely optimistic "looks good."
+  const ppi = effectivePrintPpi(natural.w, obj.normalizedWidth, widthIn, obj.cropWidth);
+  const looksGood = meetsMinPrintQuality(ppi);
 
   return (
     <div className={cn("mt-2 rounded-lg px-3 py-2 text-xs leading-relaxed", looksGood ? "bg-canvas text-ink-900/70" : "bg-orange/10 text-ink-900")}>
