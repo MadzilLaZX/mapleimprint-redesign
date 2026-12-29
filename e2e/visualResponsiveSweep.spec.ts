@@ -1,5 +1,29 @@
 import { test, expect } from "@playwright/test";
 import { installStudioMocks } from "./studioMocks";
+import type { CartItem } from "@/components/cart/CartProvider";
+
+/** Mirrors cartFreeShippingThreshold.spec.ts's seeding pattern -- same "mi-cart" key, written via
+ *  addInitScript before navigation so CartProvider's one-time mount read picks it up. Used below
+ *  to reach the cart/checkout surfaces the Final Completion Directive's Phase 8 visual sweep
+ *  names ("Cart", "Checkout") with real content in them, not just their empty states. */
+const CART_STORAGE_KEY = "mi-cart";
+const SYNTHETIC_CART: CartItem[] = [
+  {
+    id: "visual-sweep-synthetic-item",
+    name: "Visual Sweep Synthetic Test Item",
+    image: "",
+    categorySlug: "custom-apparel",
+    categoryName: "Custom Apparel",
+    quantity: 2,
+    startingPrice: 24.99,
+  },
+];
+async function seedCart(page: import("@playwright/test").Page) {
+  await page.addInitScript(
+    ([key, items]) => window.localStorage.setItem(key as string, JSON.stringify(items)),
+    [CART_STORAGE_KEY, SYNTHETIC_CART],
+  );
+}
 
 /** Round 4B Phase 10 — visual/responsive sweep across the 8 breakpoints the owner specified
  *  (375/390/430/768/1024/1366/1440/1920px) and a representative set of real, already-confirmed-
@@ -108,6 +132,22 @@ const SURFACES: Surface[] = [
     path: "/cart",
     readySelector: async (page) => {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  {
+    name: "cart-with-items",
+    path: "/cart",
+    beforeGoto: seedCart,
+    readySelector: async (page) => {
+      await expect(page.getByText("Visual Sweep Synthetic Test Item")).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  {
+    name: "checkout-with-items",
+    path: "/checkout",
+    beforeGoto: seedCart,
+    readySelector: async (page) => {
+      await expect(page.getByRole("heading", { level: 1, name: "Checkout" })).toBeVisible({ timeout: 15_000 });
     },
   },
   {
