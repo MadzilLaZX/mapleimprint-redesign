@@ -169,12 +169,31 @@ mirroring failure never fails the underlying upload.
 
 Round 5B's `buildZipArchive.test.ts` (5 tests) remains the existing foundation for the ZIP layer
 itself — manifest accuracy, folder naming, null-URL/fetch-failure handling, no-collision-by-
-lineIndex. Still remaining from this phase's asks: a dedicated pass confirming the admin order/quote
-detail UI actually renders every field `LineFileInventory` already exposes (variant, decoration
-location, customer instructions, quantity/size), and re-confirming unauthorized-access protection
-at the six real call sites that consume `buildFileInventory` (its own doc comment states it trusts
-the caller completely and applies no check of its own — Round 5B established the proxy.ts admin
-session gate and reference-scoped lookups enforce this, not yet re-verified this round).
+lineIndex.
+
+**Re-verified (not assumed) that unauthorized users cannot reach `buildFileInventory`'s output** at
+all 6 real call sites, by reading the actual gating code directly:
+- The 2 admin pages + 2 admin zip API routes are all covered by `src/proxy.ts`'s
+  `matcher: ["/admin/:path*", "/api/admin/:path*"]` — every request is 401'd/redirected unless
+  `isValidSessionCookie()` passes, which already has 6 real passing tests
+  (`src/lib/admin/session.test.ts`: rejects expired/malformed/wrong-secret cookies).
+- The 2 customer-facing pages (`/quote/[reference]/status`, `/order/[reference]/confirmation`)
+  have no session gate — the reference token itself IS the access control, by design (documented in
+  both generator files). Confirmed both are real random tokens, not enumerable:
+  `generateOrderReference.ts` — 8 chars from a 32-symbol alphabet, ~40 bits of entropy;
+  `generateQuoteReference.ts` — a 6-char random suffix (the date prefix is deliberately NOT the
+  secret part) plus a real unique-constraint retry loop, confirmed via its own code comment this
+  was a genuine security fix (2026-11-18) replacing a previously-enumerable sequential counter.
+
+**Confirmed (by reading the real component, not assumed) that the admin UI already renders every
+field `LineFileInventory` exposes:** `LineFileCard.tsx` shows productName/colourName/quantity, every
+size/qty pair, the customizationType badge, the full Designer's Choice `assistanceBrief` (raw JSON
+-- nothing in it is hidden, just not reformatted), a per-file explicit "couldn't generate a link --
+try reloading" state for any asset/production/preview file that failed to sign (never a silent
+omission), the design.json download link, and export status/error text when a production export
+failed. The only gap found is cosmetic (the assistanceBrief is shown as raw JSON, not a prettified
+summary) -- not a functional/correctness gap, so left as a disclosed polish item rather than a code
+change this phase.
 
 ## Phase 8 — performance testing infrastructure
 
