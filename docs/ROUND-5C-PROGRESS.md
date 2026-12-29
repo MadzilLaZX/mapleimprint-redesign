@@ -158,8 +158,8 @@ used "Candidate" throughout, which this supersedes).
 | 03 | Customize one mug | Verified w/ disclosed mocks | Studio backend mocked (disclosed); real edit→Review→Approve→quote/contact |
 | 04 | Customize two tumblers | Verified w/ disclosed mocks | same pattern, quantity carries through |
 | 05 | Customize canvas tote bag | Verified w/ disclosed mocks | quote-only path, same pattern |
-| 06 | Engrave passport holder | Partially verified | **stops once Approve/Request-a-Quote button is merely visible -- never clicked** |
-| 07 | Engrave bamboo cutting board | Partially verified | same stop-short pattern; the file's own comment overstates its coverage |
+| 06 | Engrave passport holder | Verified w/ disclosed mocks | clicks Approve and asserts the real `/contact?type=quote` destination; CI run `52628456645`, both platforms -- see Directive Phase 2's engraving-quote-routing section for the real fix this needed |
+| 07 | Engrave bamboo cutting board | Verified w/ disclosed mocks | same, now carried the rest of the way; CI run `52628456645`, both platforms |
 | 08 | Irregular product via Blank Studio | Partially verified | only confirms "Design Only" text visible; no design added, no quote reached |
 | 09 | Personalized canvas print | Verified w/ disclosed mocks | real upload into real Konva slot; only the upload network call mocked |
 | 10 | Upload photo + change canvas size | Verified end-to-end | fully real, no mocks |
@@ -184,7 +184,7 @@ used "Candidate" throughout, which this supersedes).
 | 29 | Restore abandoned cart | Verified end-to-end | fully real, reload + navigate-away-and-back |
 | 30 | Submit guest design quotation | Verified w/ disclosed mocks | legitimate dual citation with #14 -- this site has no login concept at all |
 | 31 | Mystery Design request | Verified end-to-end | zero mocks registered, fully real dialog→cart flow |
-| 32 | Business printing quote-only | Partially verified | real/unmocked up to `/contact?type=quote`, but stops there (no `completeQuoteWizard()`) |
+| 32 | Business printing quote-only | Verified w/ disclosed mocks | now completes the real quote wizard (`completeQuoteWizard()`, POST /api/quote mocked); CI run `52628706488`, both platforms |
 | 33 | Mobile homepage-to-checkout | Partially verified | confirmed running on Mobile Chrome (122/122 pass both platforms, CI run `52607023014`); none of those three completes a real payment |
 | 34 | Interrupted artwork upload | Verified w/ disclosed mocks | real retry-recovery UI, only upload endpoint mocked |
 | 35 | Recover from failed Sandbox payment | Verified w/ disclosed mocks | `checkout-isolated.yml` now genuinely executes this and is confirmed green (run `52616913712`, 7/7 both platforms); see Directive Phase 1 section for the bugs found/fixed |
@@ -195,8 +195,8 @@ used "Candidate" throughout, which this supersedes).
 | 40 | Reopen/edit/resubmit saved design | Verified w/ disclosed mocks | new single continuous test chains reopen → edit → resubmit, confirms both the original and newly-added artwork survive into the resubmitted freeze snapshot with no duplicate cart line; CI run `52622109820`, both platforms |
 
 **Exact counts (sum = 40):** Verified end-to-end: **13** (10, 11, 12, 17, 19, 20, 22, 24, 29, 31,
-36, 38, 39) · Verified with disclosed mocks or fixtures: **17** (3, 4, 5, 9, 13, 14, 15, 16, 23, 26,
-27, 28, 30, 34, 35, 37, 40) · Partially verified: **9** (1, 2, 6, 7, 8, 18, 21, 32, 33) ·
+36, 38, 39) · Verified with disclosed mocks or fixtures: **20** (3, 4, 5, 6, 7, 9, 13, 14, 15, 16,
+23, 26, 27, 28, 30, 32, 34, 35, 37, 40) · Partially verified: **6** (1, 2, 8, 18, 21, 33) ·
 Incomplete: **1** (25) · Implemented but unverified: **0** · Externally blocked: **0**.
 
 **Failure-mode checks (directive's named list):** skipped tests -- only `squarePaymentMock.spec.ts`
@@ -204,32 +204,45 @@ in `e2e-playwright.yml`, by disclosed design (genuinely runs in `checkout-isolat
 other skip found. Desktop-only tests -- none; `playwright.config.ts` runs the whole `e2e/` directory
 on both projects unconditionally, confirmed directly by the 122/122-pass full-suite run on both
 Desktop and Mobile Chrome (CI run `52607023014`). Tests stopping before completing the stated
-journey -- journeys 6, 7, 8, 32 (each stops at a button being visible or a URL reached, without
-clicking through or submitting). Mocked responses hiding a genuine defect -- none found. Stale
-assertions -- none newly found beyond the one already caught and fixed this round
-(`studioToCartToQuote.spec.ts`'s old "Qty 24"/"CUSTOM DESIGN" text).
+journey -- journey 8 only now (6, 7, 32 closed this round -- see below). Mocked responses hiding a
+genuine defect -- none found. Stale assertions -- none newly found beyond the one already caught
+and fixed this round (`studioToCartToQuote.spec.ts`'s old "Qty 24"/"CUSTOM DESIGN" text).
 
-**Genuinely-fixable gaps identified, not yet fixed (real remaining work for this phase):**
-journeys 6 and 7 could cheaply be strengthened to actually click Approve and assert the real
-`/quote`/`/contact` URL, matching 3/4/5's pattern; journey 32 could call `completeQuoteWizard()`
-for full-submission parity with 14/30. (Journeys 23 and 40, previously listed here, are now closed
--- see their table rows above.)
+**Genuinely-fixable gaps identified, not yet fixed (real remaining work for this phase):** journey
+8 still only confirms "Design Only" text visible, no design added, no quote reached. (Journeys 6,
+7, 23, 32, and 40, previously listed here, are now closed -- see their table rows above.)
 
-**Attempted and reverted once, real root cause still undiagnosed:** a first attempt at exactly the
-6/7/32 fixes above (commit `97f315d`) was reverted (commit `0126f8e`) after a real CI run
+**Journeys 6/7/32 -- real root cause found and fixed, not a flaky test (Directive Phase 2):** a
+first attempt at these three (commit `97f315d`) was reverted (commit `0126f8e`) after a real CI run
 (`52612877253`) showed clicking "Approve" on a REAL, unmocked engraving product (journeys 6/7)
-never navigates to `/quote` or `/contact` at all (`toHaveURL` times out); the price-list "sheet"
-family's own pre-existing Approve-click assertion still passed, but the newly-added
-`completeQuoteWizard()` call after it failed on a locator never becoming visible (journey 32). The
-console's `"[studio] export trigger failed: ... SUPABASE_SERVICE_ROLE_KEY is not set"` line that
-appears at the same moment is a known, harmless, fire-and-forget async side effect --
-`freeze/route.ts` only `await`s `freezeDesignProject()`; `triggerDesignExport()` is
-fired-and-forgotten with its own `.catch()` on the next line -- so it is NOT the actual cause, a
-red herring worth recording so it isn't re-chased. All three journeys stay "Partially verified."
-Properly root-causing the real failure needs a browser trace (`trace.zip` from the failing run,
-downloadable via `gh run download 52612877253 -n e2e-report-0`), not attempted yet -- the Journey
-23/40 trace-reading technique used successfully elsewhere this round (direct `test.trace`
-JSON/`error-context.md` inspection, not guessing) is the template to apply here next.
+never navigating to `/quote` or `/contact` at all. The real cause, found this round via the same
+trace/error-context-reading technique used for journeys 23/40 (not guessed): engraving's
+`EngravingCustomizationConfig.requiresQuote` was hardcoded `false` and `engravingConfigFor()` was
+never wired into `StudioClient.tsx`'s own `requiresQuote` computation at all -- so Approve silently
+added the design to the cart and never navigated anywhere, exactly matching the observed timeout.
+This directly contradicted the owner's own original requirement
+(`docs/ROUND-5C-REQUIREMENTS.md`: "personalized engraving quotation") -- the owner was asked and
+explicitly confirmed engraving should route to quote (not stay instant-checkout), consistent with
+a pre-existing comment in `BundleConfigurator.tsx` describing the SAME intended "always-quote flow
+... drinkware/sublimation gifts already use below," which the StudioClient gap had been silently
+defeating. Fixed by flipping `requiresQuote` to `true` and wiring `engravingConfigFor()` into
+`StudioClient.tsx` (client-side) and `priceCartItem.ts` (server-side rejection) -- see
+`docs/ROUND-5C-ENGRAVING-PRICING-REVIEW.md` for the private pricing snapshot this produced for
+owner review. Verifying this ALSO surfaced a real, separate, pre-existing security gap: the
+server-side engraving pricing guard in `priceCartItem.ts` matched on
+`houseProductKind === "engraving"`, a field none of the 18 currently-LIVE engraving-slug products
+actually set (only the 28 still-draft ones do) -- so for the entire live catalogue that guard was
+unreachable dead code, and a CUSTOM engraving checkout fell through to the final
+browser-controlled-`pricingSnapshot` fallback (RLS lets a session PATCH its own DesignProject),
+a real price-tampering gap independent of the quote-routing question. Fixed by switching detection
+to `isEngravingProduct()`'s categorySlug check, the same authoritative convention
+`engravingCustomization.ts`'s own header comment already establishes. The quote-routing fix was
+confirmed via CI run `52628456645` (journeys 6/7, 7/7 both platforms) and `52628706488` (journey
+32, both platforms); the security fix via a new unit test in `priceCartItem.test.ts` (local run,
+all passing) plus `validation.yml` run `52629963099` (unit tests + typecheck + build, all green).
+A typecheck regression this same round's earlier journey 23/40 fix had introduced in
+`e2e/studioMocks.ts` (a widened `sideType` string not assignable to the real `DesignSideType`
+union) was also caught and fixed here, via two follow-up commits, before this final green run.
 
 **Honest summary**: every one of the 40 journeys now has at least a real candidate test. Journey
 39's underlying PRODUCT gap (no search feature existed anywhere on the live site) was closed this
