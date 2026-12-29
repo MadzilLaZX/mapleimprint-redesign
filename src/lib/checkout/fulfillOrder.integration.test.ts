@@ -94,27 +94,40 @@ async function makeAttempt(orderId: string, idempotencyKey: string, status: "CRE
     .insert({ orderId, idempotencyKey, status, sourceType: "CARD", failureReason: failureReason ?? null });
 }
 
-test("decline followed by a successful retry: both tables end up consistent", { skip: !hasCredentials }, async () => {
+test("decline followed by a successful retry: the failed attempt stays failed, the retry's own attempt becomes SUCCEEDED", { skip: !hasCredentials }, async () => {
+  // Real route.ts inserts a BRAND NEW PaymentAttempt row (its own fresh idempotencyKey) on every
+  // POST to /api/checkout/pay -- a retry after a decline is never the SAME row updated in place,
+  // and markOrderPaidAndNotify is always called with that retry's own idempotencyKey (route.ts,
+  // the synchronous /pay success path). A single-attempt-row version of this scenario (no
+  // idempotencyKey passed) does not match how this is ever actually called for a synchronous
+  // retry -- it only matches the webhook path's "any still-CREATED attempt" fallback, a different
+  // scenario. This was the original, never-executed version of this test's mistaken premise,
+  // caught and corrected via its real-Postgres twin, markOrderPaidAtomic.pglite.test.ts (Round 5C
+  // Final Completion Directive, Phase 1/3).
   const orderId = await makeSyntheticOrder(`MO-TEST-INTEGRATION-DECLINE-${Date.now()}`);
-  await makeAttempt(orderId, "test-idem-decline", "FAILED", "Card declined (synthetic)");
+  await makeAttempt(orderId, "test-idem-decline-1", "FAILED", "Card declined (synthetic)");
+  await makeAttempt(orderId, "test-idem-decline-2", "CREATED");
 
   await markOrderPaidAndNotify(supabaseAdmin, {
     orderId,
     squareOrderId: "sq-order-itest-1",
     squarePaymentId: "sq-payment-itest-1",
     rawResponse: { test: "retry success" },
+    idempotencyKey: "test-idem-decline-2",
   });
 
   const { data: order } = await supabaseAdmin.from("MapleOrder").select("status").eq("id", orderId).single();
-  const { data: attempt } = await supabaseAdmin
+  const { data: attempts } = await supabaseAdmin
     .from("PaymentAttempt")
-    .select("status, failureReason")
-    .eq("orderId", orderId)
-    .single();
+    .select("idempotencyKey, status, failureReason")
+    .eq("orderId", orderId);
 
   assert.equal(order?.status, "PAID");
-  assert.equal(attempt?.status, "SUCCEEDED");
-  assert.equal(attempt?.failureReason, null, "a stale decline reason must not survive onto a succeeded attempt");
+  const failedAttempt = attempts?.find((a) => a.idempotencyKey === "test-idem-decline-1");
+  const retryAttempt = attempts?.find((a) => a.idempotencyKey === "test-idem-decline-2");
+  assert.equal(failedAttempt?.status, "FAILED", "the original declined attempt must stay FAILED, not get swept up by the retry's success");
+  assert.equal(retryAttempt?.status, "SUCCEEDED");
+  assert.equal(retryAttempt?.failureReason, null, "a stale decline reason must not survive onto a succeeded attempt");
 });
 
 test("duplicate webhook delivery for an already-PAID order is a safe no-op", { skip: !hasCredentials }, async () => {

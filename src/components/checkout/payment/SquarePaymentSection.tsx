@@ -45,6 +45,13 @@ export function SquarePaymentSection({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cardRef = useRef<SquareCard | null>(null);
+  // Mirrors `submitting` but updates synchronously, unlike React state (which only takes effect
+  // after a render commit -- too late to stop a second click dispatched in the same browser task,
+  // before React has re-rendered the disabled button). This is the actual double-submit guard;
+  // `submitting` state remains purely for UI (disabling the button, loading copy). Found via a
+  // real CI run of squarePaymentMock.spec.ts's double-click test still timing out even after
+  // moving setSubmitting(true) earlier (Round 5C Directive Phase 1, checkout-isolated.yml).
+  const submittingRef = useRef(false);
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
   // Stable for this whole checkout session -- unlike idempotencyKeyRef above, deliberately NEVER
   // reassigned on failure/retry (see docs/payment-idempotency-design.md). This is what lets the
@@ -114,6 +121,7 @@ export function SquarePaymentSection({
   // which method produced the token, it only ever sees a sourceId + sourceType.
   const submitToken = useCallback(
     async (token: string, sourceType: "CARD" | "APPLE_PAY" | "GOOGLE_PAY") => {
+      submittingRef.current = true;
       setSubmitting(true);
       setError(null);
       try {
@@ -134,6 +142,7 @@ export function SquarePaymentSection({
           // request would conflict with Square's idempotency contract on retry.
           idempotencyKeyRef.current = crypto.randomUUID();
           setError(data.error ?? "Your payment didn't go through. Please try again.");
+          submittingRef.current = false;
           setSubmitting(false);
           return;
         }
@@ -141,6 +150,7 @@ export function SquarePaymentSection({
       } catch {
         idempotencyKeyRef.current = crypto.randomUUID();
         setError("Couldn't reach the payment server. Check your connection and try again.");
+        submittingRef.current = false;
         setSubmitting(false);
       }
     },
@@ -148,13 +158,14 @@ export function SquarePaymentSection({
   );
 
   async function handleCardPay() {
-    if (!cardRef.current || submitting) return;
-    // Set BEFORE the tokenize() call, not inside submitToken() -- a rapid second click fired
-    // while tokenize() is still in flight would otherwise still read the stale `submitting ===
-    // false` from this render's closure (submitToken only flips it after tokenize() resolves),
-    // letting both clicks call tokenize() concurrently. Found via a real CI run of
-    // squarePaymentMock.spec.ts's double-click test genuinely timing out (Round 5C Directive
-    // Phase 1, checkout-isolated.yml's first run).
+    // submittingRef (not the `submitting` state) is the real guard -- a ref mutation is visible
+    // immediately to any handler invoked afterward, even within the same browser task, before
+    // React has re-rendered the disabled button. `submitting` state only updates on the next
+    // render and was proven insufficient by a real CI run of squarePaymentMock.spec.ts's
+    // double-click test still timing out even after moving setSubmitting(true) earlier (Round 5C
+    // Directive Phase 1, checkout-isolated.yml).
+    if (!cardRef.current || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     const [givenName, ...familyNameParts] = payload.contact.fullName.trim().split(/\s+/);
     const tokenResult = await cardRef.current.tokenize({
@@ -185,6 +196,7 @@ export function SquarePaymentSection({
     });
     if (tokenResult.status !== "OK" || !tokenResult.token) {
       setError(tokenResult.errors?.[0]?.message ?? "Couldn't process your card. Check the details and try again.");
+      submittingRef.current = false;
       setSubmitting(false);
       return;
     }
