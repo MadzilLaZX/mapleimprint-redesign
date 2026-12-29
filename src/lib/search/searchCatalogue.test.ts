@@ -129,6 +129,25 @@ test("a nonsense query returns zero results, not false positives", () => {
   assert.equal(response.categories.length, 0);
 });
 
+// Round 5C: caught by a real CI run of the Journey 39 e2e test (not found locally) -- a nonsense
+// query that happens to CONTAIN a short real catalogue word as a coincidental substring ("non" is
+// embedded in "nonexistent") was falsely matching every "Non-Woven"/"Non-Iron" product, because
+// queryToken.includes(targetToken) had no bound on how much longer an arbitrary customer-typed
+// string can be than the real word it coincidentally contains.
+test("a nonsense query containing a short real word as a coincidental substring still returns zero results", () => {
+  const response = searchCatalogue("xyzzyxnonexistentquery123");
+  assert.equal(response.products.length, 0, `expected zero results, got: ${response.products.map((p) => p.name).join(", ")}`);
+  assert.equal(response.categories.length, 0);
+});
+
+test("a query that happens to start with a real short word, followed by garbage, still returns zero results", () => {
+  // The other half of the same risk class: "nonexistentquery123xyz".startsWith("non") is also
+  // coincidentally true, via the startsWith direction rather than includes -- confirms both
+  // directions are fixed, not just the one the CI run happened to catch.
+  const response = searchCatalogue("nonexistentquery123xyz");
+  assert.equal(response.products.length, 0, `expected zero results, got: ${response.products.map((p) => p.name).join(", ")}`);
+});
+
 test("results never expose a wholesale/supplier field -- only the documented display shape", () => {
   const response = searchCatalogue("mug");
   for (const p of response.products) {

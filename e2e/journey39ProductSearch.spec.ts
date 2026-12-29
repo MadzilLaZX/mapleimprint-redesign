@@ -61,7 +61,12 @@ test("JOURNEY 39 -- search for a product (by a real acceptance-list term), disco
   // T-shirts, and clicking "whichever one happens to rank first" would make this test's Studio
   // step flaky against catalogue changes.
   await input.fill("pro-lock");
-  const targetOption = dialog.getByRole("option").filter({ hasText: "Men's Pro-Lock Performance T-Shirt" });
+  // Anchored regex, not a plain hasText filter: this exact catalogue genuinely has Men's/Women's/
+  // Youth/Unisex "Pro-Lock Performance" variants, several of which rank in the top results for
+  // this query -- a loose substring filter resolved ambiguously against more than one of them in
+  // a real CI run. Anchoring at the start of the accessible name matches only the one variant
+  // this test's Studio mocks are actually configured for.
+  const targetOption = dialog.getByRole("option", { name: /^Men's Pro-Lock Performance T-Shirt/ });
   await expect(targetOption).toBeVisible({ timeout: 10_000 });
   await targetOption.click();
 

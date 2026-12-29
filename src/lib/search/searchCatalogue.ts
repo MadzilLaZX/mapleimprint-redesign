@@ -112,8 +112,18 @@ function tokenMatchScore(queryToken: string, targetToken: string): number {
   // and "xyzzyxqqqqqqq123".includes("12") is true), silently matching unrelated products. Both
   // tokens need at least 3 characters before prefix/substring matching is meaningful.
   if (queryToken.length >= 3 && targetToken.length >= 3) {
-    if (targetToken.startsWith(queryToken) || queryToken.startsWith(targetToken)) return 70;
-    if (targetToken.includes(queryToken) || queryToken.includes(targetToken)) return 50;
+    // Deliberately only ONE direction each for prefix/substring: does the real, bounded catalogue
+    // word (targetToken) start with or contain the query? X.startsWith(Y)/X.includes(Y) can only
+    // be true when Y.length <= X.length, so this is naturally bounded by how long real product/
+    // brand/category text actually is -- a customer's partial, prefix-typed query safely narrows
+    // down to real words. The REVERSE direction (does the arbitrary, unbounded query start with
+    // or contain a short real word?) has no such bound and is NOT safe: two real bugs this caught
+    // confirmed it -- "coffee".startsWith("c") and "xyzzyxnonexistentquery123".includes("non") are
+    // both true purely by coincidence, falsely matching unrelated products against nonsense input.
+    // No acceptance-list term actually needs that direction (every real multi-word term, e.g.
+    // "Tote bag"/"Coffee mug", already matches via its own separate, real tokens).
+    if (targetToken.startsWith(queryToken)) return 70;
+    if (targetToken.includes(queryToken)) return 50;
   }
   // Typo tolerance: only for tokens long enough that a small edit distance is still meaningfully
   // "the same word" rather than a coincidental near-match of two short, unrelated words.
