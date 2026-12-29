@@ -129,6 +129,9 @@ test("JOURNEY 26 -- customize the same product twice: two independent designs, t
   await expect(page.getByText("Men's Pro-Lock Performance T-Shirt")).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(2);
   // Each line keeps its OWN quantity (24), never a combined 48 -- proof the two designs occupy
-  // genuinely separate lines, not one merged line with summed quantities.
-  await expect(page.getByText("Qty 24")).toHaveCount(2);
+  // genuinely separate lines, not one merged line with summed quantities. A CUSTOM line with a
+  // designProjectId and a single-size breakdown renders "<colour> · <size> ×<qty>" (CartView.tsx),
+  // never the plain "Qty N" badge that only applies to legacy items with no designProjectId at
+  // all -- confirmed directly against a real CI run's DOM snapshot before writing this assertion.
+  await expect(page.getByText("Test Colour \u00b7 One size \u00d724")).toHaveCount(2);
 });
