@@ -38,9 +38,13 @@ test("JOURNEY 34 -- an interrupted artwork upload shows a real error and recover
   await expect(page.getByRole("button", { name: "Text" })).toBeVisible({ timeout: 15_000 });
 
   // --- First attempt: the mocked failure ---
+  // uploadError renders in two real places at once (the Uploads panel's own inline message, and
+  // a toast over the canvas) -- both legitimate simultaneous surfaces, not a bug, so .first() avoids
+  // a strict-mode violation without hiding either.
+  const errorText = page.getByText("Upload interrupted. Please try again.").first();
   await page.getByRole("button", { name: "Uploads" }).click();
   await page.locator('input[type="file"]').first().setInputFiles(SYNTHETIC_TEST_IMAGE);
-  await expect(page.getByText("Upload interrupted. Please try again.")).toBeVisible({ timeout: 10_000 });
+  await expect(errorText).toBeVisible({ timeout: 10_000 });
   // Never a stuck "Fill print area" control from a half-applied upload -- confirms the failed
   // attempt genuinely added nothing, not a partially-broken object.
   await expect(page.getByRole("button", { name: "Fill print area" })).not.toBeVisible();
@@ -49,5 +53,5 @@ test("JOURNEY 34 -- an interrupted artwork upload shows a real error and recover
   await page.locator('input[type="file"]').first().setInputFiles(SYNTHETIC_TEST_IMAGE);
   await expect(page.getByRole("button", { name: "Fill print area" })).toBeVisible({ timeout: 10_000 });
   // The stale error from the first attempt must not linger once the retry succeeds.
-  await expect(page.getByText("Upload interrupted. Please try again.")).not.toBeVisible();
+  await expect(errorText).not.toBeVisible();
 });
