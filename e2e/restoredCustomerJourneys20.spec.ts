@@ -526,11 +526,17 @@ test("JOURNEY 40 -- reopen, edit and resubmit a saved design in one continuous f
   await expect(page.getByRole("button", { name: "ORIGINAL" }), "the original artwork must carry into the reopened session").toBeVisible();
 
   // Step 3 -- genuinely EDIT the reopened design: add a second, distinct object (not a replacement).
+  // Real CI (run 52618108957) showed "ORIGINAL" vanish from the Layers list right here -- root
+  // cause: the Layers panel was already opened above and (same documented behavior as studio.
+  // spec.ts's own comment on this) "stays open across tool switches", so clicking its header
+  // again toggles it CLOSED instead of re-opening it, and the panel falls back to the inspector
+  // for whichever object just got auto-selected (the newly-added text) -- confirmed directly in
+  // the failing run's error-context.md snapshot (the sidebar showed the Text inspector, not the
+  // Layers list, after this second click). No second click needed -- it's already open.
   await page.getByRole("button", { name: "Text" }).click();
   await page.getByRole("button", { name: /add heading/i }).click();
   await page.getByLabel("Edit text").fill("ADDED ON REOPEN");
   await page.getByLabel("Edit text").press("Enter");
-  await page.getByRole("button", { name: "Layers" }).click();
   await expect(page.getByRole("button", { name: "ORIGINAL" })).toBeVisible();
   await expect(page.getByRole("button", { name: "ADDED ON REOPEN" })).toBeVisible();
 
@@ -675,12 +681,15 @@ test("JOURNEY 23 -- customize multiple decoration locations on one apparel produ
   // Location 2 -- Left Sleeve, a genuinely different real sideType (not a second object on the
   // same side). LocationSelector's own pill switches `activeSide`; the newly-added text below
   // lands on the sleeve's own objects array, not Front's.
+  // No second "Layers" click here -- real CI (run 52618108957) showed it toggles the ALREADY-OPEN
+  // panel CLOSED (same documented behavior as studio.spec.ts's own comment: it "stays open across
+  // tool switches"), falling back to the newly-selected object's own inspector instead of the
+  // Layers list, so "SLEEVE DESIGN" was never found. It's already open from the click above.
   await page.getByRole("button", { name: "Left Sleeve" }).click();
   await page.getByRole("button", { name: "Text" }).click();
   await page.getByRole("button", { name: /add heading/i }).click();
   await page.getByLabel("Edit text").fill("SLEEVE DESIGN");
   await page.getByLabel("Edit text").press("Enter");
-  await page.getByRole("button", { name: "Layers" }).click();
   await expect(page.getByRole("button", { name: "SLEEVE DESIGN" })).toBeVisible();
   // Front's own layer must NOT appear here -- confirms the two sides' objects are genuinely
   // separate, not one shared list that just happens to render under whichever tab is active.
