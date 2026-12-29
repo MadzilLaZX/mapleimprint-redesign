@@ -37,10 +37,66 @@ Status: **NOT STARTED this round.**
 
 ## Phase 4 — the 52 products without Studio
 
-Status: **NOT STARTED this round.** Round 5B's own exception report
-(`docs/ROUND-5B-SECTION-05-CATALOGUE-EXCEPTION-REPORT.md`) is the starting point — it identified
-the 52 products by category but did not individually classify each against the "missing
-pricing/photo/dimensions is not itself disqualifying" rule this phase introduces.
+Status: **IN PROGRESS — substantial real implementation landed, not yet fully closed.**
+
+**What was actually found (not what was assumed):** auditing all 52 products directly against the
+catalogue showed 49 of 52 have a real photo AND a real price already (`hasImage: true`,
+`startingPrice` non-null) — the "missing pricing/photo/dimensions" framing from the prior round's
+report doesn't describe why they lack Studio access. The real reason: `PriceListConfigurator.tsx`
+(50 products) and `QuoteOnlyConfigurator.tsx` (2 products) simply never called Studio at all — a
+pure missing-feature gap, not a data gap.
+
+**What was implemented (commit `7e1b2a2` + follow-up):**
+- New generic `"sheet"` Studio family (`productDecorationProfile.ts`) for the 8 price-list
+  subcategories that had no `familyFor()` branch at all and would have silently rendered t-shirt
+  templates (restaurant-menus, stationery, marketing-cards-handouts, invitations,
+  wedding-stationery, greeting-cards, tickets, certificates-awards) — gated on categorySlug so it
+  doesn't shadow gifts-promo's own "stationery" subcategory (promotional pens/notebooks).
+- `parsePrintSpecsSizeIn()` parses the catalogue's own real printSpecs.size strings — confirmed via
+  a real-catalogue-audit test that every price-list product needing it has a parseable size.
+- **Real pre-existing bug found and fixed along the way:** `sticker-face`, `card-front/back`,
+  `postcard-front/back`, `flyer-front/back`, and `poster-front` were never in
+  `VARIABLE_SIZE_LOCATIONS`, so `StickerConfigurator`'s real per-order sticker size override (already
+  shipping) was silently ignored by every rendering call site, and any price-list product whose
+  real size differs from its family's fixed default (e.g. `tri-fold-brochures` at 11×8.5 landscape
+  vs. the flyer family's 8.5×11 portrait default) would have shown the wrong-aspect print box.
+  Fixed by extending `VARIABLE_SIZE_LOCATIONS`; confirmed via test this reproduces the OLD hand-tuned
+  geometry almost exactly for already-correctly-sized products, so it's a pure bug fix, not a
+  behavior change for the matching cases.
+- Added `counterpartSizeFor()` so the "More locations" add-location flow gives a newly-added
+  double-sided back the SAME real size as its already-open front, instead of silently reverting to
+  the family's generic fixed default.
+- `PriceListConfigurator.tsx`/`QuoteOnlyConfigurator.tsx` now offer a real "Design Your [Product] →"
+  Studio entry point (primary CTA) alongside a "Skip the editor — request a quote" secondary action
+  (matching `ApparelCustomizer`'s established convention). Routes with `pricingSnapshot: null` —
+  `StudioClient`'s already-generalized `requiresQuote` then correctly sends the approved design to
+  Request a Quote, never a fabricated checkout price.
+- New e2e spec `e2e/priceListStudioAccess.spec.ts` (5 tests): sheet-family entry point visible +
+  real Studio navigation, business-card-family entry point, quote-only product entry point, and a
+  full design → Review → "Approve & Request a Quote" → `/contact?type=quote` journey. **Not yet
+  confirmed green on the real CI runner** — written against the actual TopBar/ReviewPanel button
+  labels and the same add-text sequence `restoredCustomerJourneys20.spec.ts`'s JOURNEY 3/4 already
+  use, but this is new code path combination; needs a real `gh workflow run` confirmation before
+  being trusted.
+- New unit tests: `productDecorationProfile.test.ts` (+9 tests, including a real-catalogue audit)
+  and `printAreas.test.ts` (+6 tests). All 41 targeted unit tests pass locally.
+
+**Before-and-after counts:** 0 of 52 previously-excluded products had any Studio entry point. All
+52 now have one as of this commit (50 via the generic `PriceListConfigurator` fix across every
+already-mapped or newly-mapped family; 2 via `QuoteOnlyConfigurator`).
+
+**Remaining open items:**
+- The new e2e spec needs a real CI confirmation run — not yet triggered.
+- No visual/manual check of what the new "sheet" family's generic schematic actually looks like on
+  a real Preview deployment for any of the 8 newly-mapped subcategories.
+- `retractable-banners`/`yard-signs`/`foam-board-signs` (signs-banners, real "banner" family) and
+  `custom-cotton-t-shirts`/`custom-ceramic-mugs` (tee/mug families) were deliberately NOT given a
+  parsed-size override (no parseable printSpecs.size exists for them) — they rely on their
+  family's existing fixed/customer-chosen-size default, same as before this phase. Not re-verified
+  end-to-end this pass beyond confirming the Studio entry button itself appears.
+- Phase 4's own "exact before-and-after counts, explain every remaining exception" report deliverable
+  (a dedicated Phase-4 report document) has not yet been written as a standalone file — this
+  progress-doc section is that record for now.
 
 ## Phase 5 — final professional Canvas Studio
 

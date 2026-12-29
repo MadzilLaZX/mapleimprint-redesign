@@ -153,8 +153,17 @@ test("parsePrintSpecsSizeIn returns null (never a guess) for missing or unrecogn
   assert.equal(parsePrintSpecsSizeIn("0\" × 5\""), null);
 });
 
-test("REAL CATALOGUE AUDIT: every live price-list product's printSpecs.size parses successfully -- if this ever fails, the Studio entry point must fall back honestly, never guess a wrong size", () => {
-  const priceListProducts = PRODUCTS.filter((p) => p.status !== "draft" && p.houseProductKind === "price-list");
+test("REAL CATALOGUE AUDIT: every live price-list product whose family actually NEEDS a parsed size (card/postcard/flyer/poster/sticker/sheet) has one -- if this ever fails, the Studio entry point must fall back honestly, never guess a wrong size", () => {
+  // Deliberately excluded -- these map to families with their own fixed, non-printSpecs-driven
+  // size (real apparel print area / real mug wrap / customer-chosen-on-the-page banner size), so
+  // they never call parsePrintSpecsSizeIn at all. Confirmed: none of these five has a
+  // printSpecs.size in the catalogue (signs-banners' own size varies by the option the customer
+  // picks, not a fixed catalogue spec; the two "custom-*" entries are the client's own generic
+  // bulk apparel/mug service listings, not flat sheets).
+  const exemptFamilies = new Set(["retractable-banners", "yard-signs", "foam-board-signs", "custom-cotton-t-shirts", "custom-ceramic-mugs"]);
+  const priceListProducts = PRODUCTS.filter(
+    (p) => p.status !== "draft" && p.houseProductKind === "price-list" && !exemptFamilies.has(p.slug),
+  );
   assert.ok(priceListProducts.length > 0);
   for (const p of priceListProducts) {
     const parsed = parsePrintSpecsSizeIn(p.printSpecs?.size);

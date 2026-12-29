@@ -2,11 +2,16 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Minus, Plus } from "@phosphor-icons/react/dist/ssr";
+import { Minus, Plus, SpinnerGap } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/cn";
 import { QUOTE_PREFILL_KEY } from "@/components/cart/CartProvider";
 import { formatUnitPrice } from "@/lib/pricing/formatUnitPrice";
 import type { CatalogueProduct, ProductPriceTier } from "@/lib/products";
+import { getOrCreateClientSessionToken } from "@/lib/studio/session";
+import { decorationProfileFor, parsePrintSpecsSizeIn } from "@/lib/studio/productDecorationProfile";
+import { heroImageFor } from "@/lib/productVariant";
+import { friendlyErrorMessage } from "@/lib/friendlyErrorMessage";
+import { CustomizeFailurePanel } from "@/components/studio/CustomizeFailurePanel";
 
 const MONEY = new Intl.NumberFormat("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -21,9 +26,12 @@ function tierFor(tiers: ProductPriceTier[], qty: number): ProductPriceTier | nul
 }
 
 /** For the client's own price-listed print catalogue (src/lib/houseProducts/printCatalogue.ts):
- *  shows the list's specs and quantity tiers verbatim (MOQ, order total, per-unit price) and sends
- *  the chosen quantity into the quote flow — there's no Studio template or server-side checkout
- *  pricing for these yet, so they're ordered by quote, same handoff QuoteOnlyConfigurator uses. */
+ *  shows the list's specs and quantity tiers verbatim (MOQ, order total, per-unit price) and lets
+ *  the customer either design their order in Studio (Round 5C Phase 4 -- see
+ *  productDecorationProfile.ts's "sheet" family and the other already-mapped flat-piece families
+ *  this reuses) or skip straight to a quote request, same handoff QuoteOnlyConfigurator uses.
+ *  There's still no server-side checkout pricing for these -- every design here routes to Request
+ *  a Quote (pricingSnapshot: null => StudioClient's requiresQuote), never fabricating a price. */
 export function PriceListConfigurator({ product }: { product: CatalogueProduct }) {
   const router = useRouter();
   const tiers = product.priceTiers;
@@ -32,6 +40,8 @@ export function PriceListConfigurator({ product }: { product: CatalogueProduct }
   const [qtyText, setQtyText] = useState(String(moq));
   const qty = Math.max(moq, Math.floor(Number(qtyText)) || moq);
   const setQty = (next: number) => setQtyText(String(Math.max(moq, next)));
+  const [startingStudio, setStartingStudio] = useState(false);
+  const [studioError, setStudioError] = useState<string | null>(null);
 
   const tier = tiers ? tierFor(tiers, qty) : null;
   const total = tier ? tier.pricePerUnit * qty : null;
@@ -48,6 +58,60 @@ export function PriceListConfigurator({ product }: { product: CatalogueProduct }
         : `${product.name}${id} — ${qty} units, price on request`;
     window.sessionStorage.setItem(QUOTE_PREFILL_KEY, summary);
     router.push("/contact?type=quote");
+  }
+
+  async function handleDesign() {
+    if (startingStudio) return;
+    setStartingStudio(true);
+    setStudioError(null);
+    try {
+      getOrCreateClientSessionToken();
+      // decorationProfileFor's own family mapping (card/postcard/flyer/poster/banner/sticker/mug/
+      // sheet/tee) already resolves the right single location for this product -- see
+      // productDecorationProfile.ts. Always the first entry: every one of these families lists its
+      // one primary flat face / front first.
+      const profile = decorationProfileFor(product.categorySlug, product.subcategorySlug, false, product.slug);
+      const primary = profile.locations[0];
+      // Real catalogue data only -- never a guessed size. Locations with no real per-product size
+      // (e.g. the fixed apparel/mug print areas) simply don't get an override and keep their
+      // family default, same as every other Studio entry point.
+      const parsedSize = parsePrintSpecsSizeIn(product.printSpecs?.size);
+      // A location with usesPlacementPreview: false (only "front"/"back" on the rare price-list
+      // product that's actually apparel, e.g. custom-cotton-t-shirts) needs a REAL photo or Studio
+      // renders a blank background -- every other location here always draws its own schematic
+      // regardless of mockupImages, so {} is correct for them.
+      const frontUrl = primary.usesPlacementPreview ? undefined : heroImageFor(product, "", primary.id)?.url;
+      const mockupImages = frontUrl ? { [primary.id]: frontUrl } : {};
+
+      const res = await fetch("/api/studio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          productSlug: product.slug,
+          categorySlug: product.categorySlug,
+          subcategorySlug: product.subcategorySlug,
+          productName: product.name,
+          brandName: product.brandName,
+          colourName: product.printSpecs?.material ?? "Standard",
+          sizeBreakdown: [{ size: product.printSpecs?.size ?? "Standard", qty }],
+          totalQuantity: qty,
+          // No automated price exists for this catalogue yet -- null here is exactly what makes
+          // StudioClient's requiresQuote true and routes the approved design to Request a Quote,
+          // never a fabricated checkout price.
+          pricingSnapshot: null,
+          mockupImages,
+          sides: [{ type: primary.id, ...(parsedSize ?? {}) }],
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Couldn't start your design.");
+      router.push(`/studio/${data.id}`);
+    } catch (err) {
+      setStudioError(friendlyErrorMessage(err, "Couldn't start your design. Please try again."));
+      setStartingStudio(false);
+    }
   }
 
   const specs = product.printSpecs;
@@ -159,16 +223,35 @@ export function PriceListConfigurator({ product }: { product: CatalogueProduct }
 
       <div className="mt-6 rounded-2xl bg-white p-4">
         <p className="text-sm text-ink-900/80">
-          Send us your order and artwork — we&apos;ll confirm your proof and final price within one
-          business day.
+          Design your artwork here, or send us your files directly — either way we&apos;ll confirm
+          your proof and final price within one business day.
         </p>
       </div>
+
+      {studioError && (
+        <CustomizeFailurePanel
+          message={studioError}
+          onRetry={handleDesign}
+          quoteSummary={`${product.name} — ${qty} units`}
+        />
+      )}
+
+      <button
+        type="button"
+        onClick={handleDesign}
+        disabled={startingStudio}
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3.5 text-sm font-semibold text-ink-950 transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {startingStudio ? <SpinnerGap className="size-4 animate-spin" weight="bold" /> : `Design Your ${product.name} →`}
+      </button>
+      <p className="mt-2 text-center text-xs text-muted">Add your logo, text or artwork in Maple Studio.</p>
+
       <button
         type="button"
         onClick={handleRequest}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-maple-gradient px-6 py-3.5 text-sm font-semibold text-ink-950"
+        className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-ink-950/20 px-6 py-3 text-sm font-semibold text-ink-900 transition-colors hover:bg-canvas"
       >
-        {tiers ? "Request this order" : "Request a quote"}
+        Skip the editor — {tiers ? "request this order" : "request a quote"}
       </button>
     </div>
   );
