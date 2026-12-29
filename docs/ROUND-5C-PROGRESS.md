@@ -201,9 +201,29 @@ Status: **NOT STARTED this round.** Confirmed zero existing tooling (Round 5B fi
 
 ## Phase 9 — Square SDK and checkout testing
 
-Status: **NOT STARTED this round.** Confirmed zero existing `window.Square` mock (Round 5B
-finding). The empty-cart-flash fix this is meant to help verify: `CheckoutClient.tsx`'s
-`justCompletedCheckout` state, commit `c2778c9`.
+Status: **Substantial new coverage added this round.** Discovered `e2e/uat/liveAcceptance.spec.ts`
+already exercises GENUINE Square Sandbox payment (real deployed Preview, real staging Supabase,
+real `4111 1111 1111 1111` test card typed into the real Square iframe) -- this already satisfies
+the directive's "genuine Sandbox testing only under strict conditions" ask; it was not built this
+round, just confirmed to exist and correctly kept separate from the new deterministic mock below.
+
+Added the deterministic test-only mock the directive separately asks for: `mockSquareSdk`/
+`mockSquareSdkUnavailable` (`e2e/helpers.ts`) fake `window.Square` entirely, and a new spec
+(`e2e/squarePaymentMock.spec.ts`, 6 tests, not yet confirmed green on CI) covers: SDK load failure
+shows the real "Payment isn't available right now" message rather than a blank/crashed section; a
+declined/errored `tokenize()` result shows the real inline error and never clears the cart or
+navigates away; a server-side decline (mocked `/api/checkout/pay` 402) behaves the same; an
+interrupted/network-failed request (`route.abort()`) shows the client's own connection error with
+the Pay button re-enabled so the customer can retry, never a crash; a fully successful payment
+clears the cart (reloads `/checkout` fresh afterward and confirms "Your cart is empty" -- proves
+`clearCart()` actually ran, not just that the confirmation page rendered) and redirects to the real
+`/order/[reference]/confirmation` route; rapid double-clicking the Pay button is confirmed to
+tokenize and submit exactly once. Price-change disclosure was already covered pre-existing
+(`checkoutPriceChangeDisclosure.spec.ts`, Round 3 Phase 3) -- confirmed, not re-built. The
+empty-cart-flash fix this new suite also exercises: `CheckoutClient.tsx`'s `justCompletedCheckout`
+state, commit `c2778c9`.
+
+Still remaining: confirmed-green CI run for the new spec.
 
 ## Phase 10 — administrative workflow
 

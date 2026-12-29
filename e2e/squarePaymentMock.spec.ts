@@ -79,6 +79,21 @@ test("a fully successful payment clears the cart and redirects to the real order
   expect(await square.tokenizeCallCount()).toBe(1);
 });
 
+test("an interrupted/network-failed payment request shows the client's own connection error, never crashes, and the customer can retry", async ({ page }) => {
+  await mockSquareSdk(page);
+  await page.route("**/api/checkout/pay", (route) => route.abort("failed"));
+  await addBlankItemAndReachCheckout(page);
+
+  const payButton = page.getByRole("button", { name: /^Pay \$/ });
+  await expect(payButton).toBeEnabled({ timeout: 15_000 });
+  await payButton.click();
+
+  await expect(page.getByText("Couldn't reach the payment server. Check your connection and try again.")).toBeVisible({ timeout: 10_000 });
+  // Recoverable, not stuck -- the Pay button is re-enabled so the customer can actually retry.
+  await expect(payButton).toBeEnabled();
+  await expect(page).toHaveURL(/\/checkout/);
+});
+
 test("double-click prevention -- clicking Pay repeatedly while a request is in flight never tokenizes/submits twice", async ({ page }) => {
   const square = await mockSquareSdk(page);
   let payCalls = 0;
