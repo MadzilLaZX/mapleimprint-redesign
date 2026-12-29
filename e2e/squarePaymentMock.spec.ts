@@ -144,9 +144,16 @@ test("double-click prevention -- clicking Pay repeatedly while a request is in f
   await payButton.click({ force: true }).catch(() => {});
   await payButton.click({ force: true }).catch(() => {});
 
-  await page.waitForURL(/\/order\/MO-TESTFAKE2\/confirmation/, { timeout: 15_000 });
-  expect(await square.tokenizeCallCount()).toBe(1);
+  // Deliberately NOT waitForURL(.../confirmation) -- the real confirmation page is a Server
+  // Component that needs SUPABASE_SERVICE_ROLE_KEY (createAdminClient()), which this isolated
+  // environment never sets (same disclosed, credentials-gated limitation as
+  // fulfillOrder.integration.test.ts; see checkout-isolated.yml's header comment). What THIS test
+  // needs to prove -- tokenize/submit is never duplicated -- doesn't require that page to render.
+  // Wait past the mocked endpoint's deliberate 500ms delay so a wrongly-fired second request has
+  // time to land before asserting the final counts.
+  await page.waitForTimeout(1000);
   expect(payCalls).toBe(1);
+  expect(await square.tokenizeCallCount()).toBe(1);
 });
 
 test("refresh during checkout -- a real page reload never loses the cart, never crashes, and the customer can still complete payment afterward", async ({ page }) => {
@@ -159,6 +166,14 @@ test("refresh during checkout -- a real page reload never loses the cart, never 
   // A real reload (not navigation) -- re-runs mockCheckoutQuote's route registration too, since
   // Playwright's page.route() handlers are per-page, not per-navigation, so they survive this.
   await page.reload();
+
+  // On narrow viewports, OrderSummary.tsx renders the line items inside a collapsed-by-default
+  // accordion (the desktop copy is always in the DOM but display:none at this width) -- expand it
+  // first, same pattern as priceListStudioAccess.spec.ts's openLayersIfMobile().
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width < 1024) {
+    await page.getByRole("button", { name: /^Order Summary/ }).click();
+  }
 
   // The cart itself (localStorage-backed, CartProvider) must survive the reload -- confirmed by
   // the order summary re-rendering the same real product, not an empty-cart redirect/crash.
@@ -177,6 +192,14 @@ test("refresh during checkout -- a real page reload never loses the cart, never 
   await expect(payButton).toBeEnabled({ timeout: 15_000 });
   await payButton.click();
 
-  await page.waitForURL(/\/order\/MO-TESTFAKE-REFRESH\/confirmation/, { timeout: 15_000 });
-  expect(await square.tokenizeCallCount()).toBe(1);
+  // Deliberately NOT waitForURL(.../confirmation) here either -- see the double-click test's
+  // comment above for why (the real confirmation page needs SUPABASE_SERVICE_ROLE_KEY, which this
+  // isolated environment never sets). clearCart() runs synchronously in onSuccess() before the
+  // router.push() this test doesn't wait for, so confirming the cart is genuinely empty (like the
+  // "fully successful payment" test above) is equally strong proof payment actually completed.
+  await expect
+    .poll(async () => square.tokenizeCallCount(), { timeout: 15_000 })
+    .toBe(1);
+  await page.goto("/checkout");
+  await expect(page.getByText("Your cart is empty")).toBeVisible({ timeout: 10_000 });
 });
