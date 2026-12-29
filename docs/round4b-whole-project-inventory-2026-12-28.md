@@ -155,6 +155,16 @@ safely become `false` in Production:
    is a single correctly-set environment variable, with no independent, redundant guard. Worth the
    owner's explicit awareness before go-live, even though changing this is a real design decision
    (not an autonomous one to make without discussion).
+2. **CORRECTION (Round 5B, 2026-12-29): this claim was wrong when checked live.** This item
+   said the Production `design-uploads` bucket was still public, based on reading a SQL script's
+   own comment and a readiness-check script — not a live query against the real bucket. Round 5's
+   own Phase 11 work (same day as this doc) and Round 5B both independently queried
+   `storage.buckets` directly against the real `maple-imprint-catalogue` project
+   (`ovqkwedpwmuusnijbxro`) and found `design-uploads` is `public: false`, with RLS enabled and
+   exactly one policy (session-scoped INSERT only, no public/broad SELECT) — i.e. the cutover
+   this item describes as "prepared, not executed" had, in fact, already happened by this date.
+   Left the original paragraph below for the historical record, but do not trust it over a fresh
+   live check.
 2. **Production `design-uploads` storage bucket is still public** (confirmed this round via
    `supabase/staging-baseline/002_storage_bucket.sql`'s own comment and
    `scripts/production-readiness-checks.sql`'s dedicated check). Staging's equivalent bucket is

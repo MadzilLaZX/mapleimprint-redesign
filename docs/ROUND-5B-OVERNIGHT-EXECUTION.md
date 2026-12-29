@@ -448,8 +448,17 @@ see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) bef
   `priceBreakdown` edits to the same file. No new work needed here.
 - **Section 16** — Performance baselines.
 - **Section 17** — SEO/accessibility.
-- **Section 18** — Database/migration readiness, including the Production bucket reconciliation
-  noted above.
+- **Section 18** — Database/migration readiness. **The Production bucket reconciliation is
+  done, confirmed with a fresh live query this phase** (not inferred from either doc): queried
+  `storage.buckets` on the real `maple-imprint-catalogue` project (`ovqkwedpwmuusnijbxro`)
+  directly — `design-uploads` is `public: false`, `product-images` is `public: true` (correctly
+  public — it's catalogue imagery, not customer uploads). Confirms Round 5's own Phase 11
+  re-check was right and `round4b-whole-project-inventory-2026-12-28.md`'s "still public" claim
+  is the stale one. Also checked `storage.objects`' RLS: enabled, exactly one policy
+  (`session_scoped_insert_design_uploads`, INSERT only) — no public or broad SELECT policy exists,
+  so reads only ever happen through the service-role-signed-URL path (`signedStorageUrl.ts`),
+  never a raw public URL. The broader "database/migration readiness" scope beyond this one bucket
+  question is still open.
 - **Section 19** — Final integration/remote validation milestone, including the PGlite
   resource-contention investigation.
 - **Section 20** — The four final report files (`ROUND-5B-OVERNIGHT-REPORT.md`,
