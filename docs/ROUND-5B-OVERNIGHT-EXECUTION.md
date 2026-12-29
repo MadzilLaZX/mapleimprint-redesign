@@ -410,8 +410,13 @@ see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) bef
   just a visual-only check) and is called live from `StudioClient.tsx`, with an automatic "Fix QR"
   fallback to the known-safest configuration when it fails; `QRInspector.tsx`'s destination field
   is a normal non-destructive object patch, editable on reopen the same way every other object
-  property already is (per Phase 04-G's design-persistence findings). Still open: a new
-  catalogue-wide exception report for Section 05 (not yet generated).
+  property already is (per Phase 04-G's design-persistence findings). The catalogue-wide
+  exception report is **done**: `docs/ROUND-5B-SECTION-05-CATALOGUE-EXCEPTION-REPORT.md` —
+  headline finding: 52 live products (50 `price-list` + 2 `quote-only` `houseProductKind`) have
+  zero in-browser Studio access, by deliberate pre-existing design (own code comments confirm
+  "not yet"/"that's the whole reason this component exists"), never surfaced catalogue-wide as a
+  single consolidated count before. Every other `houseProductKind` confirmed to have real Studio
+  access by direct code check.
 - **Section 06** — Professional design studio quality (text/artwork/QR editing, apparel
   decoration locations) — largely covered by Round 5's Phase 6/7, needs confirmation against the
   specific new asks (QR scannability after export, editable-after-reopen).
