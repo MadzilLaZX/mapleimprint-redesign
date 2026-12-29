@@ -100,8 +100,20 @@ full text (preserved in the prior conversation summary) for the complete verbati
   (see below).
 
 **Remaining work:**
-1. Design persistence (04-G) — not yet verified this phase.
-2. Mobile-specific Canvas Studio fixes (04-H) — not yet verified this phase.
+1. Design persistence (04-G) — **reviewed this phase, substantially already covered, no new gap
+   found for the parts checked.** `e2e/canvasCollagePersistenceAndQuote.spec.ts` proves a real
+   reload survives a multi-slot collage layout (waits for the real debounced autosave PATCH to
+   land first, not a Playwright-bypassed reload); `revise.test.ts`/`freeze.test.ts` cover
+   revision/quote-submission persistence separately. **One real, narrower gap confirmed absent**:
+   no test exercises genuine BROWSER BACK-BUTTON navigation away from and back into Studio
+   (searched every e2e spec for "back"/"popstate" — only garment front/back-SIDE switching exists,
+   which is a different thing) — a real, disclosed test-coverage gap, not confirmed as a product
+   defect (autosave + revisit-by-URL should cover it by the same mechanism the reload test already
+   proves, but that's an inference, not a direct test).
+2. Mobile-specific Canvas Studio fixes (04-H) — not yet verified this phase; `e2e/
+   studioTouchGestures.spec.ts` already covers pinch/pan/touchcancel recovery (confirmed earlier
+   this session), but keyboard obstruction, bottom-nav overlap, and off-viewport controls haven't
+   been specifically re-checked against the directive's exact wording this phase.
 3. Multiple room environments (04-E) — owner action (new approved photography), not engineering.
 
 **3D/angled/room visualization reconciliation (04-D/E):** confirmed by reading
