@@ -52,8 +52,8 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 21 | Purchase blank apparel | Candidate | `customerJourneysA_I.spec.ts:21` "JOURNEY A" |
 | 22 | Customize the Aquatic Gildan hoodie with front/back QR codes | Candidate (exact match) | `studioQrCodeJourney.spec.ts:25` |
 | 23 | Customize multiple decoration locations | Candidate | `studioModeClassification.spec.ts:11` drives front/sleeve/upper-back on one real product (framed around Mode A/B/C badges, not a dedicated "multiple locations" purchase flow -- a reasonable but imperfect match) |
-| 24 | Select multiple garment sizes | Not yet located as a standalone test (may be incidental inside other apparel journeys) | — |
-| 25 | Select multiple colours where supported | Not yet located | — |
+| 24 | Select multiple garment sizes | Candidate (confirmed this round, was previously unlocated) | `customerJourneysA_I.spec.ts:21` "JOURNEY A" -- increases TWO different size buttons before purchase, deliberately not hardcoding which letters (different products have different real size ranges) |
+| 25 | Select multiple colours where supported | Confirmed genuinely missing this round (not just unlocated) | `studioMockupImageResilience.spec.ts:95`'s misleadingly-titled test admits in its own comment "deliberately fixed to one colour (no live colour-switch UI wired)" and actually tests something else entirely (stable image element on unrelated re-render); `studioFixtureJourney.spec.ts` uses a single fixed colour from a mock fixture, never an actual customer colour-switch click. No real colour-switch e2e test exists |
 | 26 | Create two independent designs for one product | Not yet located | — |
 | 27 | Reopen and edit a cart design | Possibly `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F -- Edit design reopens the SAME design" | — |
 | 28 | Remove one design without affecting another | Possibly `restoredCustomerJourneys20.spec.ts:294` "JOURNEY 16C" (revising one design leaves another untouched -- same mechanism, not yet confirmed it covers *removal* specifically) | — |
@@ -70,13 +70,15 @@ a genuine scope limit this round. Nothing below is a guess: a row not listed has
 | 39 | Search for a product and customize it | Not yet located | — |
 | 40 | Reopen, edit and resubmit a saved design | Overlaps 19/27 | `studio.spec.ts:60-93` (reopen/persist half); `restoredCustomerJourneys20.spec.ts:436` "JOURNEY 16F" (edit half); resubmit-after-edit specifically not yet confirmed as one continuous test |
 
-**Honest summary**: ~27 of 40 have at least a real candidate test (40 overlaps 19/27, each already
-counted); ~9 (24, 25, 26, 28, 30, 33, 34, 37, 39) have no located coverage at all and may be
-genuinely missing, not just unverified. Journeys 12 and 19 were re-read in full this round and
-their evidence corrected (12 upgraded; 19 given a materially better, more precise citation after
-finding its original one tested something adjacent but different). The remaining "Candidate" rows
-have NOT yet had their test bodies re-read to the same depth -- that confirmation pass, plus
-building real coverage for the unlocated journeys, is the real remaining work for this phase.
+**Honest summary**: ~28 of 40 have at least a real candidate test (40 overlaps 19/27, each already
+counted); 8 (26, 28, 30, 33, 34, 37, 39) have no located coverage at all; journey 25 was confirmed
+this round as a genuine, real gap (its apparent candidate test's own comment admits it tests
+something else) rather than just unlocated. Journeys 12, 19 and 24 were re-read in full this round
+and their evidence corrected/confirmed (12 upgraded; 19 given a materially better, more precise
+citation after finding its original one tested something adjacent but different; 24 found and
+confirmed). The remaining "Candidate" rows have NOT yet had their test bodies re-read to this same
+depth -- that confirmation pass, plus building real coverage for the missing journeys, is the real
+remaining work for this phase.
 
 ## Phase 3 — 10-step fulfillment simulation
 
