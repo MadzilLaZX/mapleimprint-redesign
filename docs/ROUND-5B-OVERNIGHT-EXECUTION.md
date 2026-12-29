@@ -481,7 +481,10 @@ see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) bef
   `package.json`'s `test` script is now two sequential `node --test` invocations — the 94
   non-pglite files at default concurrency, then the 11 `.pglite.test.ts` files with
   `--test-concurrency=1` — verified the split carries over all 105 files exactly (none dropped or
-  duplicated) and smoke-tested the flag locally. The broader "final integration/remote validation
+  duplicated) and smoke-tested the flag locally. Confirmed on the real runner too: fresh
+  `validation.yml` run `52567373371` (against `4023d58`) — **success**, `unit-tests` job
+  completed in ~2m24s, no timeout or meaningful slowdown from the added serialization. The
+  broader "final integration/remote validation
   milestone" scope beyond this specific flakiness fix is still open.
 - **Section 20** — The four final report files (`ROUND-5B-OVERNIGHT-REPORT.md`,
   `ROUND-5B-REMAINING-WORK.md`, `ROUND-5B-OWNER-ACTIONS.md`, `ROUND-5B-LAUNCH-CHECKLIST.md`) — not
