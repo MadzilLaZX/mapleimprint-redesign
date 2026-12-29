@@ -129,7 +129,15 @@ test("JOURNEY 6 -- engrave one passport holder: product page -> Studio -> Approv
   await page.getByLabel("Edit text").press("Enter");
 
   await page.getByRole("button", { name: "Review", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Approve|Request a Quote/i })).toBeVisible({ timeout: 10_000 });
+  const approveButton6 = page.getByRole("button", { name: /Approve|Request a Quote/i });
+  await expect(approveButton6).toBeVisible({ timeout: 10_000 });
+  // Round 5C Final Completion Directive Phase 2: previously stopped here, proving a button was
+  // visible but never that it worked -- carried the rest of the way, same proven pattern as
+  // JOURNEY 3/4/5 and priceListStudioAccess.spec.ts's own quote-routed Approve click (no
+  // installStudioMocks needed -- a real freeze() call for this family genuinely succeeds in this
+  // environment, confirmed by that existing, already-passing test).
+  await approveButton6.click();
+  await expect(page).toHaveURL(/\/quote|\/contact/, { timeout: 15_000 });
 });
 
 test("JOURNEY 7 -- engrave one bamboo cutting board (a different live engraving product, same mechanism)", async ({ page }) => {
@@ -148,7 +156,13 @@ test("JOURNEY 7 -- engrave one bamboo cutting board (a different live engraving 
   await page.getByLabel("Edit text").press("Enter");
 
   await page.getByRole("button", { name: "Review", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Approve|Request a Quote/i })).toBeVisible({ timeout: 10_000 });
+  const approveButton7 = page.getByRole("button", { name: /Approve|Request a Quote/i });
+  await expect(approveButton7).toBeVisible({ timeout: 10_000 });
+  // Round 5C Final Completion Directive Phase 2: carried the rest of the way, same as JOURNEY 6
+  // above -- "same mechanism" now actually demonstrated end to end, not just asserted at the
+  // button-visible stage.
+  await approveButton7.click();
+  await expect(page).toHaveURL(/\/quote|\/contact/, { timeout: 15_000 });
 });
 
 test("JOURNEY 8 -- customize an irregular product using Blank Studio (a generic gifts-promo item, Mode C)", async ({ page }) => {
