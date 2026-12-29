@@ -100,10 +100,39 @@ already-mapped or newly-mapped family; 2 via `QuoteOnlyConfigurator`).
 
 ## Phase 5 — final professional Canvas Studio
 
-Status: **NOT STARTED this round.** Prior Round 5B state (already verified, to be preserved not
-rebuilt): Ctrl/Cmd wheel zoom, crop-aware resolution warnings, safe-area/bleed guides,
-non-destructive cropping, collage photo adjustment, distinct layer names, WebGL failure
-recovery, one room-preview backdrop with honest "illustrative" framing.
+Status: **Investigation started; one real finding needs CI confirmation before acting.**
+
+**E:\Maple-Round-4B confirmed already fully integrated, not a pending task.** Directly compared
+(SHA256) every asset in that handoff package against the live site: `studio-room.webp` is
+byte-identical to the live Canvas Studio 3D room plate
+(`public/images/products/subcategories/wall-arts/studio-room-plate.webp`), and
+`canvas-front/angled/framed/detail/black/collage.webp` are byte-identical to the 6 real images
+already listed in `custom-canvas-prints`' own catalogue entry (`wallArtsCatalog.ts`). This
+confirms: (a) no NEW room environment exists in that package beyond the one already live —
+`lake.webp` is source/test artwork, not a second room, so the "multiple distinct room
+environments" ask genuinely needs new owner-commissioned photography (already listed in
+`docs/ROUND-5B-OWNER-ACTIONS.md`, not a gap this session can close); (b) the package's own
+integration instructions (WebGL failure boundary, angled/depth consistency, PPI-matching) appear
+to already be reflected in the live `Flat3DPreview.tsx` and the Round 5B-confirmed "already fully
+built" 3D/room visualization — not independently re-verified line-by-line against the handoff's
+own 8-point checklist this pass.
+
+**Real open question, not yet resolved:** `custom-canvas-prints` has 7 real image entries in its
+catalogue data, and all 7 files exist on disk with real byte content — yet the existing e2e test
+`wallArtsQuoteOnlyPresentation.spec.ts`'s third test asserts `"Image coming soon"` IS visible on
+this exact product page, and `ProductGallery.tsx`'s own fallback logic
+(`shouldShowImageFallback()`) shouldn't trigger for a real local path under normal conditions.
+Traced the code; did not reach a conclusion from static reading alone. The CI run triggered this
+phase (validation + e2e, commit `180a626`) will show whether this test currently passes or fails
+on the real deployed Preview — that result is the next thing to check before touching anything
+here, rather than guessing further. If it still passes, that's real evidence of either a genuine
+rendering bug or an actual broken/placeholder image file despite looking valid, worth a focused
+follow-up; if it now fails, the test is simply stale (written before these images were added) and
+needs updating to reflect the real photos now showing.
+
+Prior Round 5B state (already verified, to be preserved not rebuilt): Ctrl/Cmd wheel zoom,
+crop-aware resolution warnings, safe-area/bleed guides, non-destructive cropping, collage photo
+adjustment, distinct layer names, WebGL failure recovery.
 
 ## Phase 6 — commercial pricing decision package
 
