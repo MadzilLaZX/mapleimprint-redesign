@@ -16,6 +16,17 @@ test("a price-list product in the NEW 'sheet' family (business-printing/statione
   await expect(page.getByRole("button", { name: /Skip the editor/ })).toBeVisible();
 });
 
+// ROUND 5C AUDIT: on a narrow viewport, Inspector (which holds the "Layers" toggle) lives inside
+// InspectorDock's bottom sheet, only reachable via the "Details" pill -- deliberate mobile design
+// (see StudioClient.tsx's own comment on that pill), not a bug. Confirmed missing here by a real
+// CI run (Mobile Chrome failed all three "Layers" assertions below) -- the same mobile-aware
+// pattern engravingDesignAccess.spec.ts already uses for this exact claim.
+async function openLayersIfMobile(page: import("@playwright/test").Page) {
+  if ((page.viewportSize()?.width ?? 0) < 1024) {
+    await page.getByRole("button", { name: /Details/ }).click();
+  }
+}
+
 test("starting a 'sheet' family design routes into Maple Studio and actually loads the editor", async ({ page }) => {
   await page.goto("/products/business-printing/stationery/loyalty-cards");
   await page.getByRole("button", { name: /Design Your Loyalty Cards/ }).click();
@@ -23,6 +34,7 @@ test("starting a 'sheet' family design routes into Maple Studio and actually loa
   await expect(page).toHaveURL(/\/studio\//);
   // Real editor UI actually rendered, not just a URL change -- same evidence bar
   // engravingDesignAccess.spec.ts already established for this exact claim.
+  await openLayersIfMobile(page);
   await expect(page.getByRole("button", { name: "Layers" })).toBeVisible({ timeout: 15_000 });
 });
 
@@ -30,6 +42,7 @@ test("a business-card-family price-list product (business-cards subcategory) off
   await page.goto("/products/business-printing/business-cards/standard-business-cards");
   await page.getByRole("button", { name: /Design Your Standard Business Cards/ }).click();
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await openLayersIfMobile(page);
   await expect(page.getByRole("button", { name: "Layers" })).toBeVisible({ timeout: 15_000 });
 });
 
@@ -38,6 +51,7 @@ test("a quote-only product (product-labels-sheets) also offers a real Studio ent
   await expect(page.getByRole("button", { name: /Design Your Product Labels/ })).toBeVisible();
   await page.getByRole("button", { name: /Design Your Product Labels/ }).click();
   await page.waitForURL(/\/studio\//, { timeout: 15_000 });
+  await openLayersIfMobile(page);
   await expect(page.getByRole("button", { name: "Layers" })).toBeVisible({ timeout: 15_000 });
 });
 
