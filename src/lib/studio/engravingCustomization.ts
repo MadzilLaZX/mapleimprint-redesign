@@ -26,6 +26,22 @@ export function isEngravingProduct(product: EngravingProductLike): boolean {
   return product.categorySlug === "personalized-engraving";
 }
 
+/** Round 5B Section 05: the 18 real, LIVE engraving/sublimation gift products (slug prefix
+ *  `engraving-`, same convention BundleConfigurator.tsx's own `isLaserEngravingGift()` already
+ *  uses -- duplicated here, not imported, since that function lives in a client component and
+ *  this needs to be callable from DesignProjectRecord-shaped data that has no CatalogueProduct at
+ *  all) reuse the generic "accessory" family's `front`/`back` DesignSideType -- a REAL, confirmed
+ *  12x16in print area for genuine apparel, but an arbitrary placeholder box for a passport holder
+ *  or a cutting board, which has no verified physical engraving-zone dimension on file at all.
+ *  Any UI that presents a specific physical-scale claim derived from that box (a PPI/resolution
+ *  warning, a bleed measurement) would be presenting a fabricated production spec for these 18
+ *  products specifically -- this flag lets such UI fall back to an honest "design-only, staff
+ *  will confirm placement" message instead, without touching the box's real, correct meaning for
+ *  every other product that actually uses it. */
+export function isUnverifiedEngravingDimensionProduct(productSlug: string): boolean {
+  return productSlug.startsWith("engraving-");
+}
+
 export function engravingConfigFor(product: EngravingProductLike): EngravingCustomizationConfig | null {
   if (!isEngravingProduct(product)) return null;
   return { locations: ["engraving-face"], requiresQuote: false };

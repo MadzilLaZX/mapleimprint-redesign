@@ -28,6 +28,7 @@ import { QRInspector, type QrPatchChanges } from "@/components/studio/shell/QRIn
 import type { QrStylePresetId } from "@/lib/studio/qr";
 import { FontPicker } from "./FontPicker";
 import { effectivePrintPpi, meetsMinPrintQuality } from "@/lib/studio/printQuality";
+import { isUnverifiedEngravingDimensionProduct } from "@/lib/studio/engravingCustomization";
 
 export interface BgRemovalState {
   forObjectId: string | null;
@@ -60,13 +61,31 @@ function QualityFeedback({
   obj,
   location,
   printAreaOverrideIn,
+  productSlug,
 }: {
   obj: DesignObjectRecord;
   location: DesignSideType;
   printAreaOverrideIn?: { widthIn: number; heightIn: number };
+  productSlug: string;
 }) {
   const natural = useNaturalImageSize(obj.assetUrl);
   if (!natural) return null;
+
+  // Round 5B Section 05: the 18 live engraving/sublimation gift products reuse the generic
+  // accessory front/back box (12x16in, real and confirmed for genuine apparel) as an arbitrary
+  // design-canvas placeholder -- there is no verified physical engraving-zone dimension for these
+  // specific products. A PPI number computed against that unverified box would be a fabricated
+  // production-scale claim, not real resolution feedback, so this shows an honest design-only
+  // message instead of a specific (and meaningless) quality percentage for exactly these products.
+  if (isUnverifiedEngravingDimensionProduct(productSlug)) {
+    return (
+      <div className="mt-2 rounded-lg bg-canvas px-3 py-2 text-xs leading-relaxed text-ink-900/70">
+        Design-only preview — our team will confirm placement, scale and image quality before
+        production.
+      </div>
+    );
+  }
+
   const widthIn = printAreaOverrideIn?.widthIn ?? PRINT_AREAS[location].widthIn;
   // Round 5B Section 04-F: effectivePrintPpi now factors in the actual visible crop (see its own
   // doc comment) -- this used to divide the FULL source image's pixel width by the printed width
@@ -122,6 +141,7 @@ export function Inspector({
   onDeleteLayer,
   onRenameLayer,
   productName,
+  productSlug,
   brandName,
   colourName,
   sizeBreakdown,
@@ -163,6 +183,7 @@ export function Inspector({
   onDeleteLayer: (id: string) => void;
   onRenameLayer: (id: string, name: string) => void;
   productName: string;
+  productSlug: string;
   brandName: string;
   colourName: string;
   sizeBreakdown: SizeQty[];
@@ -194,6 +215,7 @@ export function Inspector({
               obj={selectedObject}
               activeSide={activeSide}
               printAreaOverrideIn={printAreaOverrideIn}
+              productSlug={productSlug}
               onPatch={(patch) => onPatch(selectedObject.id, patch)}
               onOpenCrop={onOpenCrop}
               bgRemoval={bgRemoval}
@@ -607,6 +629,7 @@ function ImageInspector({
   obj,
   activeSide,
   printAreaOverrideIn,
+  productSlug,
   onPatch,
   onOpenCrop,
   bgRemoval,
@@ -617,6 +640,7 @@ function ImageInspector({
   obj: DesignObjectRecord;
   activeSide: DesignSideType;
   printAreaOverrideIn?: { widthIn: number; heightIn: number };
+  productSlug: string;
   onPatch: (patch: Partial<DesignObjectRecord>) => void;
   onOpenCrop: () => void;
   bgRemoval: BgRemovalState;
@@ -630,7 +654,7 @@ function ImageInspector({
 
   return (
     <div>
-      <QualityFeedback obj={obj} location={activeSide} printAreaOverrideIn={printAreaOverrideIn} />
+      <QualityFeedback obj={obj} location={activeSide} printAreaOverrideIn={printAreaOverrideIn} productSlug={productSlug} />
 
       <div className="mt-3 flex gap-2">
         <button type="button" onClick={onOpenCrop} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-sand py-2 text-xs font-semibold text-ink-900 hover:bg-canvas">

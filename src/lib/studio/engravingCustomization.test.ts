@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isEngravingProduct, engravingConfigFor, calculateEngravingTotalCents } from "./engravingCustomization.ts";
+import { isEngravingProduct, engravingConfigFor, calculateEngravingTotalCents, isUnverifiedEngravingDimensionProduct } from "./engravingCustomization.ts";
 import { ENGRAVING_CATALOGUE_DRAFT } from "../houseProducts/engravingCatalogDraft.ts";
+import { PRODUCTS } from "@/lib/products.ts";
 
 test("isEngravingProduct: true for categorySlug 'personalized-engraving'", () => {
   assert.equal(isEngravingProduct({ categorySlug: "personalized-engraving" }), true);
@@ -31,6 +32,26 @@ test("calculateEngravingTotalCents: flat price times quantity, in cents, no othe
 
 test("calculateEngravingTotalCents: rounds to the nearest cent (floating point safety)", () => {
   assert.equal(calculateEngravingTotalCents(16.95, 3), 5085);
+});
+
+// Round 5B Section 05: these 18 live products reuse the generic apparel-sized "front"/"back"
+// print area as an arbitrary design canvas -- there is no verified per-product engraving-zone
+// dimension on file for any of them, matching round4b-acceptance-requirements.md's own finding.
+test("isUnverifiedEngravingDimensionProduct: true for the engraving- slug prefix, matching BundleConfigurator's own isLaserEngravingGift convention", () => {
+  assert.equal(isUnverifiedEngravingDimensionProduct("engraving-passport-holder"), true);
+  assert.equal(isUnverifiedEngravingDimensionProduct("engraving-bamboo-cutting-board"), true);
+});
+
+test("isUnverifiedEngravingDimensionProduct: false for a real catalogue product with its own confirmed print-area geometry (ordinary apparel)", () => {
+  assert.equal(isUnverifiedEngravingDimensionProduct("allpro-men-s-pro-lock-performance-t-shirt"), false);
+});
+
+test("REAL CATALOGUE AUDIT: every live product whose slug starts with 'engraving-' is flagged by isUnverifiedEngravingDimensionProduct -- the 18 products this fix is actually about", () => {
+  const liveEngravingProducts = PRODUCTS.filter((p) => p.slug.startsWith("engraving-") && p.status !== "draft");
+  assert.ok(liveEngravingProducts.length > 0, "sanity-check: the real catalogue must have at least one live engraving- product for this test to mean anything");
+  for (const product of liveEngravingProducts) {
+    assert.ok(isUnverifiedEngravingDimensionProduct(product.slug), `${product.slug}: expected to be flagged as an unverified-dimension product`);
+  }
 });
 
 test("REAL CATALOGUE AUDIT: every draft engraving product has houseProductKind 'engraving' and a real positive startingPrice", () => {

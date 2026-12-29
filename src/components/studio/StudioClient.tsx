@@ -2252,6 +2252,7 @@ export function StudioClient({ projectId }: { projectId: string }) {
               onDeleteLayer={deleteLayer}
               onRenameLayer={renameLayer}
               productName={project.productName}
+              productSlug={project.productSlug}
               brandName={project.brandName}
               colourName={project.colourName}
               sizeBreakdown={project.sizeBreakdown}
