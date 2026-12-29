@@ -242,16 +242,95 @@ priority order.
 
 ---
 
+## Phase 05 — Universal Studio completion: unverified engraving dimensions (Section 05)
+
+**Original requirement:** "For the 18 live engraving products with unknown physical engraving
+dimensions: do not display misleading production-scale/resolution info based on a generic
+12×16in workspace — use clearly-identified design-only behavior until dimensions are verified."
+
+**Findings:** confirmed by direct code reading that the 18 real, live engraving/sublimation
+gift products (`slug.startsWith("engraving-")`, the same convention `BundleConfigurator.tsx`'s
+own `isLaserEngravingGift()` already uses — confirmed exactly 18 such live, non-draft products in
+the real catalogue via a new audit test) reuse the generic accessory family's `front`/`back`
+print area, `{widthIn: 12, heightIn: 16, confirmed: true}` — a real, confirmed dimension for
+genuine apparel, but an arbitrary placeholder for a passport holder, cutting board, slate
+ornament, etc. `Inspector.tsx`'s print-quality (PPI) warning was computing and displaying a
+specific percentage/pass-fail claim against that unverified box for these 18 products too,
+which is exactly the misleading "production-scale info" the directive names.
+
+**Fix:** added `isUnverifiedEngravingDimensionProduct(productSlug)` (`src/lib/studio/
+engravingCustomization.ts`) and short-circuited `QualityFeedback` (inside `ImageInspector`, in
+`Inspector.tsx`) to an honest "Design-only preview — our team will confirm placement, scale and
+image quality before production" message for exactly these 18 products, before it ever reaches
+the PPI calculation. Every other product's real PPI check is untouched.
+
+**Caught and fixed a real bug while wiring this through, not just a lint nuisance:**
+`QualityFeedback` is rendered by `ImageInspector`, a separate component from the outer
+`Inspector` — not a nested closure inside it. The first attempt threaded `productSlug` through
+`Inspector`'s own props and called it from the `<QualityFeedback>` JSX, but that JSX actually
+lives inside `ImageInspector`'s own, separate scope, which had no `productSlug` binding of its
+own at all. ESLint's `no-unused-vars` on `Inspector`'s own (genuinely unused) `productSlug`
+flagged this correctly — it was not a tooling quirk, it was pointing at a real out-of-scope
+reference that would have been a TypeScript compile error. Root-cause fixed by adding
+`productSlug` to `ImageInspector`'s own prop list and threading it from `Inspector`'s existing
+`<ImageInspector ... />` call site. **Lesson for future phases: when ESLint flags an "unused"
+binding that looks obviously used nearby, check which function's scope that usage is textually
+inside before dismissing the warning — a large file with multiple sibling sub-components makes
+this easy to get wrong by matching on proximity instead of actual lexical scope.**
+
+**Deliberately out of scope:** `CanvasStage.tsx`'s safe-margin dashed-guide rendering for these
+same 18 products was NOT touched — the guide is a usability aid, not a literal resolution/PPI
+claim, and the directive's wording targets "production-scale/resolution info" specifically. Left
+as-is to avoid touching the shared core render path (used by every product) without local visual
+verification, for a change the directive's own wording doesn't require.
+
+**Files changed:** `src/lib/studio/engravingCustomization.ts` (new export), `src/lib/studio/
+engravingCustomization.test.ts` (4 new tests, including a real-catalogue audit asserting all 18
+live `engraving-` products are flagged), `src/components/studio/shell/Inspector.tsx`
+(`ImageInspector` now takes `productSlug`, short-circuits to the design-only message),
+`src/components/studio/StudioClient.tsx` (passes `productSlug={project.productSlug}` to
+`Inspector`).
+
+**Verification:** `npx eslint` clean on all four files. `node --test` on `engravingCustomization.
+test.ts` — 10/10 pass, including the real-catalogue audit confirming exactly 18 live products are
+flagged. Combined with `pricing.test.ts`/`printQuality.test.ts`/`templates.test.ts` — 58/58 pass.
+
+**Commit references:** `de67935`.
+
+**CI run references:** fresh `validation.yml`/`e2e-playwright.yml` triggered against `de67935`
+(runs `52561156330`/`52561163348`) — pending at time of writing.
+
+**⚠ Unrelated e2e failure surfaced while checking the PRIOR CI run (against `a52a246`, run
+`52415564933`):** `restoredCustomerJourneys20.spec.ts` "JOURNEY 16" (Revise-replaces-cart-line,
+a pre-existing Round 5 Phase 1/5 feature, not touched this phase) failed on
+`expect(main.getByText("$400.00")).toBeVisible()`. This test uses a flat mocked $16/unit price
+(`installStudioMocks`), completely independent of any pricing-chart code touched this session —
+not a regression from the Section 09 floor work or the Section 04-F print-quality fix. Re-running
+fresh CI against `de67935` to see if this reproduces deterministically (a real bug in the
+revise/re-price flow) or was a one-off (consistent with Section 19's "recurring PGlite
+resource-contention failures" category) — see Next safe action.
+
+**External blockers:** none.
+
+**Next safe action:** read the fresh CI results (`52561156330`/`52561163348`). If JOURNEY 16
+fails again, investigate it as a real Section 08/04-G-adjacent bug (cart-revise pricing race),
+not file it under Section 19 flakiness. If it passes, treat the prior failure as a one-off and
+fold the observation into the Section 19 write-up. Either way, then move to the 92-bag
+reconciliation re-confirmation and the Section 05 catalogue-wide exception report, or to Section
+08's "empty-cart flash" investigation per Section 21's priority order.
+
+---
+
 ## Phases not yet started this round
 
 Tracked here by directive section number so none are lost to a future compaction. Each needs its
 own "current implementation" pass (much may already be covered by Round 5's own 15/16-DONE work —
 see `docs/ROUND-5-MASTER-EXECUTION.md` for what that round already verified) before any new work:
 
-- **Section 05** — Universal Studio completion (92-bag reconciliation likely already satisfied by
-  Round 5 Phase 2's commit `778d7cd` — needs re-confirmation, not rebuilding; 18 live engraving
-  products' unverified physical dimensions still needs a design-only-labeling fix; new
-  catalogue-wide exception report not yet generated).
+- **Section 05** — Universal Studio completion. The 18 live engraving products' unverified
+  physical-dimension fix is **done, see Phase 05 above**. Still open: 92-bag reconciliation
+  (likely already satisfied by Round 5 Phase 2's commit `778d7cd` — needs re-confirmation, not
+  rebuilding) and a new catalogue-wide exception report (not yet generated).
 - **Section 06** — Professional design studio quality (text/artwork/QR editing, apparel
   decoration locations) — largely covered by Round 5's Phase 6/7, needs confirmation against the
   specific new asks (QR scannability after export, editable-after-reopen).
