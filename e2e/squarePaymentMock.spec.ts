@@ -129,12 +129,20 @@ test("an interrupted/network-failed payment request shows the client's own conne
 test("double-click prevention -- clicking Pay repeatedly while a request is in flight never tokenizes/submits twice", async ({ page }) => {
   const square = await mockSquareSdk(page);
   let payCalls = 0;
+  // Deliberately a DECLINE, not a success -- a successful response triggers clearCart() +
+  // router.push() to the real order confirmation page, a Server Component that needs
+  // SUPABASE_SERVICE_ROLE_KEY (createAdminClient()), which this isolated environment never sets
+  // (same disclosed, credentials-gated limitation as fulfillOrder.integration.test.ts; see
+  // checkout-isolated.yml's header comment). Reaching it from this test reliably left the whole
+  // page/context torn down ("Target page, context or browser has been closed") on every real CI
+  // attempt so far. What THIS test needs to prove -- tokenize/submit is never duplicated by a
+  // double-click -- doesn't require a successful payment or that page at all.
   await page.route("**/api/checkout/pay", async (route) => {
     payCalls++;
     // A deliberately slow response -- gives a rapid double-click a real window to misfire in if
     // the button's own disabled-while-submitting guard didn't work.
     await new Promise((r) => setTimeout(r, 500));
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, orderReference: "MO-TESTFAKE2" }) });
+    await route.fulfill({ status: 402, contentType: "application/json", body: JSON.stringify({ error: "Card declined (test fake)." }) });
   });
   await addBlankItemAndReachCheckout(page);
 
@@ -144,14 +152,7 @@ test("double-click prevention -- clicking Pay repeatedly while a request is in f
   await payButton.click({ force: true }).catch(() => {});
   await payButton.click({ force: true }).catch(() => {});
 
-  // Deliberately NOT waitForURL(.../confirmation) -- the real confirmation page is a Server
-  // Component that needs SUPABASE_SERVICE_ROLE_KEY (createAdminClient()), which this isolated
-  // environment never sets (same disclosed, credentials-gated limitation as
-  // fulfillOrder.integration.test.ts; see checkout-isolated.yml's header comment). What THIS test
-  // needs to prove -- tokenize/submit is never duplicated -- doesn't require that page to render.
-  // Wait past the mocked endpoint's deliberate 500ms delay so a wrongly-fired second request has
-  // time to land before asserting the final counts.
-  await page.waitForTimeout(1000);
+  await expect(page.getByText("Card declined (test fake).")).toBeVisible({ timeout: 10_000 });
   expect(payCalls).toBe(1);
   expect(await square.tokenizeCallCount()).toBe(1);
 });
@@ -177,7 +178,11 @@ test("refresh during checkout -- a real page reload never loses the cart, never 
 
   // The cart itself (localStorage-backed, CartProvider) must survive the reload -- confirmed by
   // the order summary re-rendering the same real product, not an empty-cart redirect/crash.
-  await expect(page.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false })).toBeVisible({ timeout: 10_000 });
+  // OrderSummary.tsx renders BOTH a desktop copy (always in the DOM, CSS-hidden below lg) and a
+  // mobile copy -- on a narrow viewport with the accordion now open, both match this text, so
+  // .last() (the mobile copy, which is the one actually visible here) avoids the strict-mode
+  // violation `.getByText()` alone hits once there are two matches.
+  await expect(page.getByText("Men's Pro-Lock Performance T-Shirt", { exact: false }).last()).toBeVisible({ timeout: 10_000 });
 
   // The contact form and fulfillment selection are plain React state, not persisted across a
   // reload -- that's ordinary checkout UX, not a bug -- so the customer re-enters them exactly
