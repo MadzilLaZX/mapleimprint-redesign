@@ -17,6 +17,30 @@ integrated validation, 22-item final deliverable). Its phase numbering is SEPARA
 directive) -- every reference below to "Directive Phase N" means this new directive; a bare
 "Phase N" means the original one.
 
+**All 10 Directive phases are now closed or substantially closed**, and the Directive's own
+22-item "FINAL DELIVERABLE" has been written up in full in `docs/ROUND-5C-FINAL-REPORT.md` —
+read that file for the owner-facing summary; this file remains the detailed technical log it
+points back to. Index of where each phase's detail actually lives (most are subsections buried
+inside the OLD "Phase N" headings below, not a clean "Directive Phase N" heading like this one —
+grep for "Final Completion Directive Phase" to jump to each):
+
+- Directive Phase 1 (payment testing gap): this section, directly below.
+- Directive Phase 2 (all 40 journeys): "## Phase 2" below.
+- Directive Phase 3 (fulfillment simulation): "## Phase 3 — 10-step fulfillment simulation" below.
+- Directive Phase 4 (customization audit): "## Phase 4" below, plus the stale-items correction
+  earlier this round.
+- Directive Phase 5 (Canvas Studio): "## Phase 5 — final professional Canvas Studio" below.
+- Directive Phase 6 (pricing integrity): "### Final Completion Directive Phase 6" subsection,
+  under "## Phase 6 — commercial pricing decision package" below.
+- Directive Phase 7 (performance): "## Phase 8 — performance testing infrastructure" below (the
+  ORIGINAL numbering's Phase 8 is the same topic as the Directive's Phase 7).
+- Directive Phase 8 (customer experience sweep): "### Final Completion Directive Phase 8"
+  subsection, just above "## Phase 7 — quote and artwork management" below.
+- Directive Phase 9 (production readiness): "### Final Completion Directive Phase 9" subsection,
+  just above "## Phase 14 — final handover" below.
+- Directive Phase 10 (final integrated validation): "### Final Completion Directive Phase 10"
+  subsection, immediately above this file's "## Phase 14" heading.
+
 ### Directive Phase 1 -- resolve the payment testing gap
 
 Status: **Substantially done.** Builds directly on the original directive's Phase 9 (Square SDK
