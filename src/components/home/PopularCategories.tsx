@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
 import { Reveal } from "@/components/ui/Reveal";
+import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
 
 const picks = [
   {
@@ -109,7 +109,7 @@ export function PopularCategories() {
                   className="group relative w-[76%] shrink-0 snap-start overflow-hidden rounded-[24px] sm:w-[45%] lg:w-[29%]"
                 >
                   <div className="relative aspect-[4/5] w-full">
-                    <Image
+                    <ResponsiveImage
                       src={pick.image}
                       alt=""
                       fill

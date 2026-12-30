@@ -1,8 +1,8 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
 import { Reveal } from "@/components/ui/Reveal";
+import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
 import { PRODUCT_CATEGORIES } from "@/lib/constants";
 
 const spans: Record<string, string> = {
@@ -30,7 +30,7 @@ export function ShopByNeed() {
                 href={`/products/${cat.slug}`}
                 className="group relative flex h-56 w-full flex-col justify-end overflow-hidden rounded-[28px] md:h-full"
               >
-                <Image
+                <ResponsiveImage
                   src={cat.cover}
                   alt=""
                   fill

@@ -1,7 +1,7 @@
-import Image from "next/image";
 import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/ui/Reveal";
+import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
 
 const shots = [
   { key: "laser-engraving-action", src: "/images/our-work/laser-engraving-action.jpg", h: 420 },
@@ -36,7 +36,7 @@ export function OurWorkPreview() {
           <div className="mt-12 columns-2 gap-4 lg:columns-3">
             {shots.map((shot) => (
               <div key={shot.key} className="relative mb-4 break-inside-avoid overflow-hidden rounded-3xl">
-                <Image
+                <ResponsiveImage
                   src={shot.src}
                   alt=""
                   width={700}

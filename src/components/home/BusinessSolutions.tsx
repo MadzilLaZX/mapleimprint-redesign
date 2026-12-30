@@ -1,8 +1,8 @@
-import Image from "next/image";
 import { CheckCircle } from "@phosphor-icons/react/dist/ssr";
 import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/ui/Reveal";
+import { ResponsiveImage } from "@/components/ui/ResponsiveImage";
 
 const points = [
   "One account for recurring uniform and merchandise orders",
@@ -17,7 +17,7 @@ export function BusinessSolutions() {
       <Container>
         <div className="grid items-center gap-12 lg:grid-cols-2 lg:gap-20">
           <Reveal className="relative order-2 aspect-[4/3] overflow-hidden rounded-[28px] lg:order-1">
-            <Image
+            <ResponsiveImage
               src="/images/solutions/business-solutions.jpg"
               alt="Maple Imprint branded apparel, drinkware and print materials laid out in the shop"
               fill

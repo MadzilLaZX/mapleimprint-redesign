@@ -1,0 +1,58 @@
+name: Generate responsive homepage images
+
+# Round 6 Phase 4 (homepage performance): runs scripts/generateResponsiveHomepageImages.mjs on a
+# GitHub-hosted runner -- this machine's standing 16GB-ceiling rule requires all heavy image
+# processing to happen remotely, never on the developer's own machine. This workflow does NOT
+# commit anything itself; it uploads the generated WebP variants as an artifact so they can be
+# reviewed before being committed normally, same pattern as every other CI artifact this round.
+#
+# Bootstrap push trigger scoped to this exact feature branch, same rationale as the other
+# feature-branch workflows added this round (lighthouse.yml, checkout-isolated.yml): workflow_dispatch
+# only runs a workflow already registered on the repo's default branch, which this repo's standing
+# restrictions forbid merging to just to register a new workflow.
+
+on:
+  push:
+    branches:
+      - round5/functional-completion-and-pricing-integrity
+    paths:
+      - ".github/workflows/generate-responsive-images.yml"
+      - "scripts/generateResponsiveHomepageImages.mjs"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Regenerate every variant even if it already exists (otherwise existing files are left untouched)."
+        type: boolean
+        default: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate responsive WebP variants
+        run: |
+          ARGS=""
+          if [ "${{ inputs.force }}" = "true" ]; then ARGS="--force"; fi
+          node --import ./scripts/register-test-alias-loader.mjs scripts/generateResponsiveHomepageImages.mjs $ARGS
+
+      - name: Upload generated variants
+        uses: actions/upload-artifact@v4
+        with:
+          name: responsive-homepage-images
+          path: |
+            public/images/popular/*-*w.webp
+            public/images/products/*-*w.webp
+            public/images/solutions/*-*w.webp
+            public/images/our-work/*-*w.webp
+          retention-days: 7
