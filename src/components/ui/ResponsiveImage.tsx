@@ -2,7 +2,14 @@ import { CANDIDATE_WIDTHS } from "@/lib/images/responsiveWidths";
 
 const WIDTHS: readonly number[] = CANDIDATE_WIDTHS;
 
-function variantSrcSet(src: string): string {
+/** Undefined for anything other than a local `/images/...` path -- an absolute URL (e.g. one of
+ *  PopularCategories.tsx's picsum.photos placeholder picks, still awaiting real photography) has
+ *  no pre-generated local variants, and naively slicing at its last "." mangles the URL itself
+ *  (picsum.photos's own domain dot gets mistaken for a file extension). Those render with plain
+ *  `src`, exactly as they did before this component existed -- no regression, just no responsive
+ *  savings for a placeholder that was never going to get sharp-generated variants anyway. */
+function variantSrcSet(src: string): string | undefined {
+  if (!src.startsWith("/")) return undefined;
   const ext = src.slice(src.lastIndexOf("."));
   const base = src.slice(0, -ext.length);
   return WIDTHS.map((w) => `${base}-${w}w.webp ${w}w`).join(", ");
