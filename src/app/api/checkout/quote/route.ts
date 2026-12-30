@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { computeQuote, type QuoteRequestBody } from "@/lib/checkout/computeQuote";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
+import { buildServiceUnavailableResult } from "@/lib/checkout/checkoutServiceError";
 
 /**
  * Display-only recompute of the checkout total — never trusts any price the browser sends,
@@ -14,7 +15,13 @@ export async function POST(request: Request) {
   // Phase 13 finding: this route had no rate limiting at all. Limit is high (CHECKOUT_QUOTE) since
   // a genuine customer's own checkout form fires this automatically, debounced, several times per
   // visit -- this only meaningfully slows a scripted flood, never a real customer filling in a form.
-  const supabaseAdmin = createAdminClient();
+  let supabaseAdmin: ReturnType<typeof createAdminClient>;
+  try {
+    supabaseAdmin = createAdminClient();
+  } catch (err) {
+    const result = buildServiceUnavailableResult("checkout/quote", err);
+    return NextResponse.json(result.body, { status: result.status });
+  }
   const rateLimit = await checkRateLimit(
     supabaseAdmin,
     `checkout-quote:${getClientIp(request)}`,

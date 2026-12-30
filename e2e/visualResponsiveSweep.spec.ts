@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { installStudioMocks } from "./studioMocks";
+import { installSuccessfulCheckoutQuoteMock } from "./checkoutQuoteMocks";
 import type { CartItem } from "@/components/cart/CartProvider";
 
 /** Mirrors cartFreeShippingThreshold.spec.ts's seeding pattern -- same "mi-cart" key, written via
@@ -150,32 +151,35 @@ const SURFACES: Surface[] = [
   {
     name: "checkout-with-items",
     path: "/checkout",
-    beforeGoto: seedCart,
+    // Round 6 Phase 1 fix: this surface used to hit the REAL, unmocked /api/checkout/quote, which
+    // can never actually succeed in this workflow (no SUPABASE_SERVICE_ROLE_KEY configured here,
+    // matching local dev -- e2e-playwright.yml's own header comment) -- it used to crash with an
+    // unhandled 500, allow-listed below as a known gap. That underlying bug is now fixed
+    // (computeQuote()/the route both fail safely with a structured 503 instead -- see
+    // src/lib/checkout/checkoutServiceError.ts), but this environment still genuinely can't
+    // compute a real quote, so the RIGHT fix per the directive is to exercise a genuinely
+    // FUNCTIONING quote path via an isolated mock (checkoutQuoteMocks.ts, the same
+    // page.route()-at-the-network-layer pattern studioMocks.ts/quoteMocks.ts already use) rather
+    // than tolerate a known-broken one. No allow-list needed any more: a real success response
+    // means zero console errors are expected here, same as every other surface.
+    beforeGoto: async (page) => {
+      await seedCart(page);
+      await installSuccessfulCheckoutQuoteMock(page);
+    },
     readySelector: async (page) => {
       await expect(page.getByRole("heading", { level: 1, name: "Checkout" })).toBeVisible({ timeout: 15_000 });
+      // Below lg, OrderSummary (OrderSummary.tsx) only mounts its SummaryLines (the actual
+      // Subtotal/$ breakdown) once its own collapsed accordion is expanded -- expand it first, on
+      // every breakpoint this runs at, before looking for the real resolved subtotal below.
+      const mobileToggle = page.getByRole("button", { name: /Order Summary/ });
+      if (await mobileToggle.isVisible().catch(() => false)) await mobileToggle.click();
+      // Confirms the mocked quote actually resolved and rendered, not just that the page shell
+      // loaded -- the real subtotal for the seeded synthetic cart line (2 x $24.99).
+      // filter({ visible: true }) -- the desktop panel's own copy of this text stays mounted
+      // (CSS-hidden, not unmounted) below lg, same dual-mount caveat
+      // checkoutOrderSummaryQuoteFailed.spec.ts documents for this same component.
+      await expect(page.getByText("$49.98").filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 });
     },
-    // GENUINE FINDING (Final Completion Directive Phase 8, 2026-12-30): this first-ever automated
-    // visual load of /checkout with a non-empty cart exposed that /api/checkout/quote's handler
-    // (route.ts) and computeQuote() both call createAdminClient() unconditionally, with no
-    // try/catch -- unlike its sibling shippingProvider.ts, which is explicitly documented to "fail
-    // soft, never hard" for this exact missing-key case. This CI workflow deliberately runs with
-    // no SUPABASE_SERVICE_ROLE_KEY (e2e-playwright.yml's own header comment, matching local dev),
-    // so the live (unmocked -- e2e/README.md lists /api/checkout/quote as NOT one of the mocked
-    // routes) quote fetch 500s every time, logged here as a console resource-load error. This is
-    // NOT a Production defect -- Preview/Production always have the key configured -- but it does
-    // mean computeQuote() doesn't actually have the graceful degradation its own sibling does; see
-    // docs/ROUND-5C-PROGRESS.md's Phase 8 section for the full writeup. Allow-listed here (not
-    // silently ignored) so this one disclosed, pre-existing, environment-only gap doesn't block
-    // the screenshot/overflow checks that are this surface's actual purpose.
-    // "eval() is not supported" is a cascading symptom of the same root cause, not a separate
-    // defect: the 500 above triggers React dev-mode's own error-overlay stack-trace reconstruction,
-    // which needs eval() and is (correctly, by design) blocked by this app's CSP -- dev mode only,
-    // never present in a Production build.
-    allowedConsoleErrorSubstrings: [
-      "SUPABASE_SERVICE_ROLE_KEY is not set",
-      "500 (Internal Server Error)",
-      "eval() is not supported",
-    ],
   },
   {
     name: "contact-quote-wizard",

@@ -19,6 +19,15 @@ QuoteWizard validation) runs for real, unmocked, in an actual Chromium browser.
 Mocked: `POST /api/studio`, `GET/PATCH /api/studio/[id]`, `POST /api/studio/[id]/freeze`,
 `POST /api/studio/[id]/locations`, `POST /api/studio/upload`, `POST /api/quote`.
 
+`POST /api/checkout/quote` is mocked (`checkoutQuoteMocks.ts`) specifically in
+`visualResponsiveSweep.spec.ts`'s "checkout-with-items" surface and in
+`checkoutQuoteServiceUnavailable.spec.ts` — same reason (no Supabase credential here, so the real
+route can never actually succeed), and the same pattern lets both a genuine success response and a
+genuine 503-service-unavailable response be exercised deliberately (Round 6 Phase 1). Every other
+checkout spec hits the real, unmocked route and either relies on it failing closed (e.g.
+`checkoutOrderSummaryQuoteFailed.spec.ts`, which mocks it differently for its own regression) or
+doesn't depend on a quote resolving at all.
+
 Not mocked (real, unmocked network requests to the local dev server): every page navigation,
 `/api/studio/upload`'s actual request/response contract shape (only its Supabase-writing side is
 replaced), cart (`localStorage`, no network at all).

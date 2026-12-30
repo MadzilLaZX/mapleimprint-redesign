@@ -5,6 +5,7 @@ import { taxBreakdownWithPercent } from "@/lib/checkout/canadianTaxRates";
 import { shippingProvider as defaultShippingProvider, type ShippingQuoteProvider } from "@/lib/checkout/shippingProvider";
 import { ShippingRateUnavailableError, OTTAWA_PICKUP_OPTION } from "@/lib/checkout/canadaPostShippingProvider";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
+import { buildServiceUnavailableResult } from "@/lib/checkout/checkoutServiceError";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export interface QuoteRequestBody {
@@ -92,7 +93,18 @@ export async function computeQuote(
     taxProvider?: TaxProvider;
   } = {},
 ): Promise<QuoteComputationResult> {
-  const supabaseAdmin = deps.supabaseAdmin ?? createAdminClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let supabaseAdmin: SupabaseClient<any, any, any>;
+  try {
+    // The one construction step that can throw here (a missing SUPABASE_SERVICE_ROLE_KEY/
+    // NEXT_PUBLIC_SUPABASE_URL) — caught narrowly, right at the source, rather than wrapping this
+    // whole function in a catch-all that would also swallow a genuine downstream bug (pricing,
+    // tax, shipping) as a misleading "service unavailable," making a real defect harder to find.
+    supabaseAdmin = deps.supabaseAdmin ?? createAdminClient();
+  } catch (err) {
+    const result = buildServiceUnavailableResult("computeQuote", err);
+    return { ok: false, status: result.status, body: result.body };
+  }
   const shippingProvider = deps.shippingProvider ?? defaultShippingProvider;
   const taxProvider = deps.taxProvider ?? defaultTaxProvider;
 

@@ -276,3 +276,40 @@ test("CUSTOM items: a frozen design snapshot prices correctly through the same p
   // The fixture's fake $140.00 ((10 + 4) * 10) must NOT be what the quote shows.
   assert.notEqual(result.body.lines[0].lineTotalCents, 14000);
 });
+
+// Round 6 Phase 1: a missing SUPABASE_SERVICE_ROLE_KEY/NEXT_PUBLIC_SUPABASE_URL used to crash this
+// whole function with an unhandled exception (createAdminClient() threw, with nothing catching
+// it) -- every test above injects a fake supabaseAdmin via `deps`, which bypasses that code path
+// entirely, so none of them would ever have caught this. This test deliberately does NOT inject
+// one, so the real (uncached, lazy) createAdminClient() call actually runs -- exercising the exact
+// same condition this sandbox already has today (no real Supabase credentials configured; see this
+// file's own header comment) rather than a contrived one.
+test("computeQuote: a missing Supabase credential fails safely (503, structured, no credential details leaked) instead of crashing", async () => {
+  const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    const body: QuoteRequestBody = {
+      items: [
+        { id: "a", name: "Blank mug", categorySlug: "drinkware", categoryName: "Drinkware", quantity: 1, startingPrice: 12.99 },
+      ],
+      fulfillmentMethod: "pickup",
+    };
+    // Deliberately no `deps` at all -- forces the real createAdminClient() path.
+    const result = await computeQuote(body);
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.status, 503);
+    assert.equal(result.body.code, "SERVICE_UNAVAILABLE");
+    assert.ok(typeof result.body.error === "string" && result.body.error.length > 0);
+    // The customer-facing message must never name the missing env var or any other configuration
+    // detail -- that belongs in the server-side console.error only, never the HTTP response body.
+    const message = String(result.body.error);
+    assert.ok(!message.includes("SUPABASE"), `error message leaked a config detail: ${message}`);
+    assert.ok(!message.includes("env"), `error message leaked a config detail: ${message}`);
+  } finally {
+    if (originalUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
+    if (originalKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = originalKey;
+  }
+});

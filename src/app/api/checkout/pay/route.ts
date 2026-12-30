@@ -11,6 +11,7 @@ import { humanPaymentError } from "@/lib/checkout/errorMessages";
 import { isCheckoutDisabled, CHECKOUT_DISABLED_MESSAGE } from "@/lib/checkout/checkoutKillSwitch";
 import { checkRateLimit, getClientIp, RATE_LIMITS } from "@/lib/server/rateLimit";
 import { markOrderPaidAndNotify } from "@/lib/checkout/fulfillOrder";
+import { buildServiceUnavailableResult } from "@/lib/checkout/checkoutServiceError";
 import { validatePostalCode, validateEmail, validatePhone, validateOrderNotes } from "@/lib/checkout/validation";
 import { PICKUP_LOCATION } from "@/lib/checkout/pickupLocation";
 import {
@@ -110,7 +111,13 @@ export async function POST(request: Request) {
     return badRequest("Missing payment information.");
   }
 
-  const supabaseAdmin = createAdminClient();
+  let supabaseAdmin: ReturnType<typeof createAdminClient>;
+  try {
+    supabaseAdmin = createAdminClient();
+  } catch (err) {
+    const result = buildServiceUnavailableResult("checkout/pay (admin client)", err);
+    return NextResponse.json(result.body, { status: result.status });
+  }
 
   // Phase 13 finding: this route had no rate limiting at all -- it's the one that actually calls
   // Square's Payments API with a customer-supplied sourceId, so it's the single highest-value
@@ -386,8 +393,25 @@ export async function POST(request: Request) {
     );
   }
 
-  const square = createSquareClient();
-  const locationId = squareLocationId();
+  let square: ReturnType<typeof createSquareClient>;
+  let locationId: string;
+  try {
+    square = createSquareClient();
+    locationId = squareLocationId();
+  } catch (err) {
+    const result = buildServiceUnavailableResult("checkout/pay (Square client)", err);
+    // The PaymentAttempt row for this request already exists by this point (created above, either
+    // fresh or reused) -- mark it FAILED so it never sits in "CREATED" limbo forever. Deliberately
+    // NOT deleting the MapleOrder here: unlike the attempt-creation-failure cleanup above, this
+    // point can't safely tell a freshly-created order apart from a REUSE_ORDER_* retry of one that
+    // already existed before this request, and wrongly deleting the latter would be a real
+    // data-loss regression, worse than leaving the order in PENDING_PAYMENT for a later retry.
+    await supabaseAdmin
+      .from("PaymentAttempt")
+      .update({ status: "FAILED", failureReason: result.body.error })
+      .eq("idempotencyKey", body.idempotencyKey);
+    return NextResponse.json(result.body, { status: result.status });
+  }
 
   try {
     // REUSE_ORDER_REUSE_SQUARE_ORDER already has a live Square Order from a prior attempt for
