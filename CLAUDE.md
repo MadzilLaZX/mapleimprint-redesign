@@ -39,5 +39,17 @@ The owner's own 10-phase "ROUND 5C FINAL COMPLETION DIRECTIVE" (payment testing 
 40 journeys, fulfillment simulation, product customization audit, Canvas Studio, pricing
 integrity, performance, customer experience sweep, production readiness prep, final integrated
 validation, plus the 22-item final deliverable) is saved verbatim in
-`docs/ROUND-5C-FINAL-DIRECTIVE.md`. This is the current governing directive — read it before
-claiming any phase of it is lost or before deciding what to work on next.
+`docs/ROUND-5C-FINAL-DIRECTIVE.md`. All 10 of its phases are closed — see
+`docs/ROUND-5C-FINAL-REPORT.md` for the final report this directive asked for.
+
+## Round 6 requirements (persistent — read this before claiming any requirement is lost)
+
+The owner's own 12-phase "ROUND 6 — FINAL ENGINEERING COMPLETION AND RELEASE ACCEPTANCE" directive
+(fix the checkout server error, complete 7 outstanding customer journeys, actually review the 120
+visual-sweep screenshots, homepage performance optimization, Studio performance/reliability,
+product photography and dimensions reconciliation, final pricing consistency, staff order/supplier
+handoff, final checkout and fulfillment acceptance rehearsal, correct the launch sequence, final
+release candidate, owner deliverables) is saved verbatim in `docs/ROUND-6-REQUIREMENTS.md`. This
+is the current governing directive, superseding none of the above — read it before claiming any
+phase of it is lost or before deciding what to work on next. Live status of every Round 6 item is
+tracked in `docs/ROUND-6-PROGRESS.md`.
