@@ -59,12 +59,16 @@ items found this session are marked **(new this session)**.
 
 ## Investment decisions for future engineering work
 
-10. **Whether to invest in building a `window.Square` SDK e2e-test mock.** Would let the empty-
-    cart-flash fix (and any future checkout-success behavior) be proven by an automated test
-    instead of code reasoning alone — real, reusable infrastructure, not a one-off script, but a
-    genuine piece of new work someone should deliberately schedule.
-11. **Whether to invest in Lighthouse CI / performance-baseline tooling.** Confirmed this session
-    that zero performance-measurement tooling exists in this repo at all. This is a real,
-    meaningful gap for a launch-readiness decision, and building it responsibly needs either a
-    dedicated session with local iteration ability, or careful incremental remote-only
-    development — the owner's call on priority relative to everything else still open.
+~~10. **Whether to invest in building a `window.Square` SDK e2e-test mock.**~~ **Done
+    (2026-12-29, Round 5C).** `e2e/squarePaymentMock.spec.ts` (6 tests) now covers SDK load
+    failure, declined/errored tokenize, a mocked server-side decline, an interrupted/aborted
+    request, a full successful payment (clears the cart, redirects to the real confirmation
+    route), and double-click protection. No owner decision needed — this was built, not just
+    scheduled.
+~~11. **Whether to invest in Lighthouse CI / performance-baseline tooling.**~~ **Done (2026-12-30,
+    Round 5C).** `.github/workflows/lighthouse.yml` now runs real desktop+mobile Lighthouse
+    audits (7 of the Directive's 10 named surfaces) on every push/dispatch, confirmed green via
+    real CI with real baseline numbers — see `docs/ROUND-5C-PROGRESS.md`'s Phase 8 (performance
+    infrastructure) section for the actual scores and the two findings worth the owner's
+    awareness (a measurement-environment-only SEO score artifact, and a genuine homepage mobile
+    performance weak spot not yet root-caused).

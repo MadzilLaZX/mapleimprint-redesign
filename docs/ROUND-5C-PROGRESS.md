@@ -898,6 +898,65 @@ page. This closes Phase 13's "fresh Vercel Preview with working links" ask for t
 specifically -- a full click-through of every OTHER page/link on this fresh Preview was not
 attempted this round (a genuine scope limit, not claimed done).
 
+### Final Completion Directive Phase 9 — production readiness preparation (2026-12-30)
+
+Status: **Reconciled against the existing pile of launch-readiness docs rather than rewritten —
+most of the 17 named items are already current and well-documented; did the handful of genuinely
+open Group A items directly, got one real, fresh, read-only confirmation against the actual
+Production Supabase project, and struck two owner-decision items that are now simply done.** A
+thorough audit this round found `docs/ROUND-5B-OWNER-ACTIONS.md` (2026-12-29) is the freshest
+single consolidated owner-facing list and still the right one to keep using — not replaced with a
+new doc, which would just go stale again within days the same way several older launch docs
+already have (flagged, not rewritten, in `docs/migration-status-reconciliation-2026-12-23.md`).
+
+**Branch vs. master**: 282 commits ahead, 0 behind (`git rev-list --count`) — nothing to
+reconcile, this branch is strictly ahead.
+
+**Outstanding migrations / migration dependencies**: got genuine NEW evidence this round, not
+just re-read old docs. This session's Supabase MCP connection turned out to be authenticated
+against an account that holds the real Production project (`ovqkwedpwmuusnijbxro` —
+independently confirmed as Production via Vercel's own live env var, not staging as one older doc
+assumed). Ran one read-only `list_migrations` call against it (no write, nothing applied) — see
+`docs/migration-status-reconciliation-2026-12-23.md`'s new "2026-12-30 addendum" for the full
+result. It **confirms** the existing 2026-12-20/2026-12-23 analysis is still accurate 10 days
+later (Production is at migration `008`, missing `007` and everything from `009` up) and adds one
+new fact: migration `028_order_notes.sql` (added to the repo since that doc was written) is also
+not yet applied, additive to the existing "strict sequential order" group. Staging's exact live
+state is still not confirmable this round — the staging project (`yqtkfogdcozqrvqblicn`) isn't in
+this session's accessible project list, a different Supabase account than the one connected here.
+
+**Rate limiting**: confirmed current and well-tested, no action needed. `src/lib/server/rateLimit.ts`
+(backed by migration `024`, 12 tests) is actually applied via `checkRateLimit()` on 10 real routes
+(admin login, the three lead-gen forms, both uploads, checkout quote/pay, search, track). One
+minor, disclosed, non-blocking observation: Studio's own mutation routes (create/patch/freeze/
+revise/export/locations/remove-background) aren't in this shared bucket. Most matter less since
+they're gated by session/freeze-state already; `remove-background` specifically has its own
+stronger guard for the realistic cost-abuse vector (a deterministic "already processed" cache path
+means re-requesting the same image never pays Photoroom twice) but nothing throttles a burst of
+*distinct* images from one session. Not fixed this pass — a real but low-urgency gap, surfaced for
+awareness.
+
+**Admin authentication**: confirmed current, no action needed — `src/lib/admin/session.ts` plus
+its own test coverage already implements real session-cookie auth guarding every admin route.
+
+**Everything else named** (backup/restoration, Supabase storage configuration, Square
+configuration, Square webhook delivery verification, tax configuration, customer notifications,
+Chit Chats integration, packaging measurements, shipping fallback, order fulfillment, supplier
+limitations, rollback procedures, post-launch monitoring): already reconciled in existing,
+current docs per this round's audit — `docs/backup-and-restore.md`, `docs/private-bucket-cutover.md`,
+`docs/chit-chats-production-readiness.md`, `docs/shipping-fulfillment-readiness-2026-12-22.md`,
+`docs/deployment-and-rollback-procedure-2026-12-22.md`, and `docs/ROUND-5B-OWNER-ACTIONS.md` for
+the B/C/D-grouped open items (Square sandbox test still not owner-executed, GST/HST registration
+decision, Resend test-recipient approval, Chit Chats return-address discrepancy, packaging
+measurements deliberately deferred, and the one genuine Group D item — Condé/Joto supplier scope
+is undecided). Not re-derived from scratch this pass; see those docs directly rather than this
+summary for procedure-level detail.
+
+**Struck as now-done in `docs/ROUND-5B-OWNER-ACTIONS.md`**: items #10 (`window.Square` SDK e2e
+mock) and #11 (Lighthouse CI) were still listed there as open owner decisions — both are now
+actually built (this round), so marked done with pointers to the real work instead of left as a
+stale pending decision.
+
 ## Phase 14 — final handover
 
 Status: **NOT STARTED this round.** Five new docs required:

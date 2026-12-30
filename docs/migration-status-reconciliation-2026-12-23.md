@@ -60,3 +60,34 @@ current state.
 
 No migration was applied to staging or Production. No Supabase project was queried (MCP
 unavailable this session). This is a documentation reconciliation only, per Phase 9.1's own scope.
+
+## 2026-12-30 addendum — real, direct confirmation against Production (Final Completion Directive Phase 9)
+
+This session's Supabase MCP connection IS authenticated, against an account that holds the real
+Production project (`ovqkwedpwmuusnijbxro`, "maple-imprint-catalogue" — independently confirmed as
+Production, not staging, by Vercel's own live `NEXT_PUBLIC_SUPABASE_URL` env var and its comment:
+"Real Production Supabase project... ref ovqkwedpwmuusnijbxro"). Ran a single **read-only**
+`list_migrations` call against it — no write, no apply, nothing changed.
+
+**Result: this confirms the 2026-12-20/2026-12-23 analysis above is still accurate 10 days later —
+nothing has silently drifted.** Production's real migration history tops out at a migration named
+`008_supplier_product_weight`, preceded by the early pre-numbering schema migrations
+(`init_catalogue_schema`, `enable_rls_deny_all_anon`, `add_design_studio_tables`, etc. — these are
+what "`001`–`006`, `008` already compatible" above refers to) and the quote/asset/export tables
+(`003_quote_requests` through `006_preview_export`, plus the `mark_order_paid_atomic_function`
+trio and its service-role restriction). **Migration `007` is confirmed absent**, matching this
+doc's existing "confirmed missing, strict sequential order required" list. Nothing numbered `009`
+and above has been applied.
+
+**New fact to fold into the existing count**: the repo now has a **`028_order_notes.sql`**
+migration that didn't exist when this doc's "27 files, 001–027" ground truth was written on
+2026-12-23 — also not yet applied to Production, additive to the same "strict sequential order"
+group as `026`/`027` (it's the next number after them).
+
+**Still unresolved**: the staging project (`yqtkfogdcozqrvqblicn`, "mapleimprint-staging" per
+Vercel's Preview-target env var) is NOT in this session's accessible Supabase project list — this
+MCP connection and the one that manages staging are evidently different Supabase accounts/orgs.
+Staging's exact live migration state (the question this doc's "genuine inconsistency" section
+above already flagged as unresolved) is still not independently confirmable this round. Whoever
+next has staging-scoped Supabase access should run the same read-only `list_migrations` call
+against `yqtkfogdcozqrvqblicn` specifically.
