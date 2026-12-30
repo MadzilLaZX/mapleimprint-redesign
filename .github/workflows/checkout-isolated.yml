@@ -12,12 +12,16 @@ name: Isolated checkout payment tests
 # can never exercise anything in that pipeline. That workflow is deliberately NOT touched by this
 # one: this file is a SEPARATE, narrowly-scoped workflow, not a modification of it.
 #
-# This workflow runs ONLY e2e/squarePaymentMock.spec.ts (hardcoded below, not an input -- there is
-# deliberately no way to point this workflow at any other spec file, so it can never become a
-# general-purpose "run anything with checkout enabled" runner by accident) against a real `next
-# dev` server with CHECKOUT_DISABLED left unset (its documented default is false --
-# checkoutKillSwitch.ts), so the real SquarePaymentSection genuinely renders. Every safety
-# guarantee the directive asked for:
+# This workflow runs ONLY e2e/squarePaymentMock.spec.ts and e2e/checkoutIsolatedJourneyCompletion.
+# spec.ts (both hardcoded below, not an input -- there is deliberately no way to point this
+# workflow at any other spec file, so it can never become a general-purpose "run anything with
+# checkout enabled" runner by accident) against a real `next dev` server with CHECKOUT_DISABLED
+# left unset (its documented default is false -- checkoutKillSwitch.ts), so the real
+# SquarePaymentSection genuinely renders. The second file (Round 6 Phase 2) extends customer
+# Journeys 1, 2, 8, 18 and 33 from "add to cart" through a full disclosed-mock payment to the real
+# order confirmation page, using the exact same mocking mechanism as the first file -- see that
+# file's own header comment for the full honesty disclosure. Every safety guarantee the directive
+# asked for:
 #
 #   - "Square SDK behavior is mocked" / "No real payment can occur": the spec file's own
 #     mockSquareSdk()/mockSquareSdkUnavailable() helpers (e2e/helpers.ts) replace window.Square
@@ -122,7 +126,7 @@ jobs:
           NEXT_PUBLIC_SQUARE_ENVIRONMENT: "sandbox"
           NEXT_PUBLIC_SQUARE_APPLICATION_ID: "sandbox-isolated-ci-fake-app-id"
           NEXT_PUBLIC_SQUARE_LOCATION_ID: "ISOLATED-CI-FAKE-LOCATION-ID"
-        run: npx playwright test e2e/squarePaymentMock.spec.ts --project "${{ matrix.project }}"
+        run: npx playwright test e2e/squarePaymentMock.spec.ts e2e/checkoutIsolatedJourneyCompletion.spec.ts --project "${{ matrix.project }}"
 
       - name: Upload Playwright report
         if: always()
