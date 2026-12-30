@@ -352,12 +352,22 @@ export function Flat3DPreview({
         tex.repeat.set(1, imageAspect);
         tex.offset.set(0, (1 - imageAspect) / 2);
       }
-      setRoomTexture(tex);
+      setRoomTexture((prev) => {
+        prev?.dispose();
+        return tex;
+      });
     });
     return () => {
       cancelled = true;
     };
   }, [kind, frameColor]);
+
+  // Round 6 Phase 5 (2026-12-30) -- the plate load above replaces roomTexture on every kind/
+  // frameColor change (a customer can cycle frame colors repeatedly while customizing a canvas
+  // print) but never disposed the GPU texture it was replacing, and never disposed the last one on
+  // unmount either -- a real leak, same shape as `texture`'s own dispose effect just below this
+  // component's other texture state, just missing for this one.
+  useEffect(() => () => roomTexture?.dispose(), [roomTexture]);
 
   useEffect(() => {
     let cancelled = false;
