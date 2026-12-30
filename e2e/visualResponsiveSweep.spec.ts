@@ -154,14 +154,31 @@ const SURFACES: Surface[] = [
     // Round 6 Phase 1 fix: this surface used to hit the REAL, unmocked /api/checkout/quote, which
     // can never actually succeed in this workflow (no SUPABASE_SERVICE_ROLE_KEY configured here,
     // matching local dev -- e2e-playwright.yml's own header comment) -- it used to crash with an
-    // unhandled 500, allow-listed below as a known gap. That underlying bug is now fixed
-    // (computeQuote()/the route both fail safely with a structured 503 instead -- see
-    // src/lib/checkout/checkoutServiceError.ts), but this environment still genuinely can't
-    // compute a real quote, so the RIGHT fix per the directive is to exercise a genuinely
-    // FUNCTIONING quote path via an isolated mock (checkoutQuoteMocks.ts, the same
-    // page.route()-at-the-network-layer pattern studioMocks.ts/quoteMocks.ts already use) rather
-    // than tolerate a known-broken one. No allow-list needed any more: a real success response
-    // means zero console errors are expected here, same as every other surface.
+    // unhandled 500, allow-listed below alongside an "eval()" message, both attributed to that one
+    // crash. That underlying bug is now fixed (computeQuote()/the route both fail safely with a
+    // structured 503 instead -- see src/lib/checkout/checkoutServiceError.ts), but this
+    // environment still genuinely can't compute a real quote, so the RIGHT fix per the directive
+    // is to exercise a genuinely FUNCTIONING quote path via an isolated mock
+    // (checkoutQuoteMocks.ts, the same page.route()-at-the-network-layer pattern
+    // studioMocks.ts/quoteMocks.ts already use) rather than tolerate a known-broken one.
+    //
+    // CORRECTED FINDING (confirmed by actually running this fix in CI, not just reasoning about
+    // it): the "500"/"SUPABASE..." allow-list entries are gone for good -- a real success response
+    // now produces zero console errors, proving the crash is genuinely fixed. The "eval()" entry
+    // below, though, is NOT actually a side effect of that crash -- the old comment's causal theory
+    // was wrong. Re-running this surface against the real, successful mocked quote (this version)
+    // still logs the identical "eval() is not supported... React requires eval() in development
+    // mode for various debugging features like reconstructing callstacks from a different
+    // environment... React will never use eval() in production mode" message, proving it happens
+    // regardless of the quote outcome. The real cause: next.config.ts's SQUARE_CSP applies a
+    // `script-src` with no `unsafe-eval`, scoped to `/checkout/:path*` only (Square's own
+    // requirement, deliberately not sitewide) -- every other surface in this sweep has no such
+    // restriction, which is why only this one ever logs it. It's React dev-mode's own debug-only
+    // stack-trace reconstruction being blocked by that CSP, confirmed by React's own message to
+    // "never use eval() in production mode" -- inert, unrelated to checkout correctness, and
+    // unaffected by whether the quote succeeds or fails. Allow-listed here, narrowly, for that
+    // reason alone -- not to conceal a checkout failure, since none occurs on this path any more.
+    allowedConsoleErrorSubstrings: ["eval() is not supported"],
     beforeGoto: async (page) => {
       await seedCart(page);
       await installSuccessfulCheckoutQuoteMock(page);

@@ -19,6 +19,9 @@ test("checkout shows a friendly, sanitized error (and keeps the cart intact) whe
   await installFailedCheckoutQuoteMock(page);
 
   await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
+  // A size must be selected before "Buy It Blank" is actionable for this apparel product -- same
+  // reused step checkoutOrderSummaryQuoteFailed.spec.ts/cartMultipleProducts.spec.ts already use.
+  await page.getByRole("button", { name: /increase .* quantity/i }).first().click();
   await page.getByRole("button", { name: "Buy It Blank" }).click();
   await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible();
 
