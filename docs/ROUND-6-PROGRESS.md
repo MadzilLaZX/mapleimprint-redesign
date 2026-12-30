@@ -330,11 +330,91 @@ run) back this finding with a second, independent, automated signal, not just ma
 
 ## Phase 4 — homepage performance optimization
 
-Status: NOT STARTED.
+Status: DONE.
+
+**Baseline** (Lighthouse, homepage-only, 3 runs, median; CI run 52847832348): mobile performance
+80, desktop 90, mobile LCP ~5.5-5.6s, desktop LCP 2.1s, accessibility 100 (already past the 95+
+target), CLS 0, TBT 0-70ms. Note: this measured baseline differs from the directive's stated
+baseline (mobile 63, desktop 93) -- disclosed, not reconciled away.
+
+**Root cause** (confirmed via `network-requests` in the mobile JSON report, not assumption): of
+1,676 KiB total page weight, images alone were 1,346 KiB (80%) across 15 requests; scripts were
+225 KiB; main-thread work was negligible. `next.config.ts`'s sitewide `images.unoptimized: true`
+(Vercel Image Optimization quota already exhausted -- a pre-existing, disclosed constraint) makes
+`next/image` emit a single full-size `src` with no `srcset` at all, silently stranding every
+`sizes` prop already written on the homepage's `PopularCategories`, `ShopByNeed`,
+`BusinessSolutions` and `OurWorkPreview` sections. Hero was separately confirmed already
+LCP-tuned from a prior round and needed no further work.
+
+**Fix**: pre-generate real responsive WebP variants (480/768/1080/1600w, `sharp`, quality 82,
+heavy processing done remotely via a new `generate-responsive-images.yml` workflow, never
+locally) for the 23 real local homepage images, and render them via a new `ResponsiveImage`
+component (`src/components/ui/ResponsiveImage.tsx`) using native `<img srcset/sizes>` instead of
+`next/image` -- no `next.config.ts` change, no Vercel Image Optimization usage, originals
+untouched. A custom Next.js `loader` prop was considered and rejected (requires function
+serialization across the Server/Client boundary for the 3 Server-Component sections; a global
+`loaderFile` would touch every image sitewide, including supplier CDN images, far past this
+phase's scope).
+
+**Regression found and fixed**: the first rollout (commit 110ebc5) broke `e2e-playwright.yml` on
+both platforms, reproduced twice (runs 52850324674, 52853506225) -- same failure both times,
+`home` only, all 8 breakpoints, `net::ERR_NAME_NOT_RESOLVED`. Root-caused from the actual
+Playwright trace network log (not guessed): `ResponsiveImage`'s `variantSrcSet()` sliced every
+`src` at its last `.` to build the local webp-variant path, and two of `PopularCategories.tsx`'s
+six rail picks are `https://picsum.photos/...` placeholder images (real photography still
+pending, pre-existing, out of scope to fix further here) -- slicing at `picsum.photos`'s own
+domain dot produced a mangled `https://picsum-480w.webp` URL that the browser genuinely tried
+and failed to resolve. Fixed (commit 4d642d6) by only building a srcset for a local `/images/...`
+path; any other `src` now renders plain, exactly as it did before this component existed.
+Re-verified via fresh CI after the fix: `validation.yml` (lint/typecheck/build + unit tests) and
+`e2e-playwright.yml` (full suite, both platforms) both succeeded (runs 52856721320, 52856726726).
+
+**After** (Lighthouse, homepage-only, 3 runs, median; CI run 52850330257, measured in parallel
+with the regression check above, same commit as the fix): mobile performance 91 (83, 91, 91),
+desktop 99 (99, 99, 99), mobile LCP ~3.5s, desktop LCP ~1.0s, accessibility 100, CLS 0.
+
+| Metric | Before | After | Target | Met? |
+|---|---|---|---|---|
+| Mobile performance | 80 | 91 | 90+ | Yes |
+| Desktop performance | 90 | 99 | 95+ | Yes |
+| Mobile LCP | ~5.5-5.6s | ~3.5s | meaningful improvement | Yes (~2s faster) |
+| Desktop LCP | 2.1s | 1.0s | meaningful improvement | Yes (~1.1s faster) |
+| Accessibility | 100 | 100 | 95+ | Yes (already met) |
+| CLS | 0 | 0 | minimal | Yes (already met) |
+
+Both stated targets (mobile 90+, desktop 95+) are met on real, repeated, median-of-3 measurements
+against the same homepage-only Lighthouse harness used for the baseline -- not a single run, and
+not a measurement taken under different conditions than the baseline.
+
+Secondary finding not pursued (out of this phase's scope, noted for Phase 5/later): 11 Next.js
+router-prefetch `_rsc=` requests observed on the homepage, likely from header/footer nav `Link`s.
 
 ## Phase 5 — Studio performance and reliability
 
-Status: NOT STARTED.
+Status: IN PROGRESS.
+
+Real resource leak found and fixed via static code review (no heavy local Studio runtime
+profiling attempted yet, per the laptop memory restrictions -- this was found by reading the
+actual texture-lifecycle code, not by running the app): `Flat3DPreview.tsx`'s `roomTexture`
+(the framed-canvas-print room backdrop, loaded whenever a customer views/changes a wall-art
+frame color) was replaced via `setRoomTexture(tex)` on every `kind`/`frameColor` change with no
+disposal of the texture being replaced, and no disposal on unmount -- unlike the sibling
+`texture` state a few lines below it in the same file, which already had both. A customer cycling
+frame colors repeatedly while customizing a canvas print would leak one GPU texture per cycle.
+Fixed (commit 6a302db) to mirror the existing correct dispose-on-replace + dispose-on-unmount
+pattern. Validation triggered: run 52859344793 (in progress at time of writing).
+
+Checked and found clean (no leak): `Mug3DPreview.tsx`'s own texture state (already disposes
+correctly, no separate room-plate texture exists there); `CanvasStage.tsx`'s transformer-ref
+effect; `StudioClient.tsx`'s and `Inspector.tsx`'s `new Image()` probe patterns (both correctly
+gated behind a `cancelled` flag, no DOM attachment, nothing left to dispose); no `createObjectURL`
+usage anywhere in the codebase (so "Object URL cleanup" has nothing to find -- the codebase
+simply doesn't use that API).
+
+Remaining Phase 5 items not yet investigated: initial editor load time, large artwork uploads,
+repeated Studio navigation, autosave frequency, unnecessary rerenders, mobile interaction
+responsiveness, slow-network recovery, and the disposable-test-project measurement approach
+itself for all 5 Studio modes (Apparel/Drinkware/Canvas/Engraving/Design Only).
 
 ## Phase 6 — product photography and dimensions
 
