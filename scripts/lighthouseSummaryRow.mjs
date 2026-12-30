@@ -6,7 +6,11 @@
 // break this the way it broke the original inline `node -e "...${path}..."` version.
 import { readFileSync } from "node:fs";
 
-const [, , path, formFactor, reportJsonPath] = process.argv;
+const [, , path, formFactor, reportJsonPath, runIndex] = process.argv;
+// runIndex is optional -- omitted entirely (not even an empty column) when a caller doesn't pass
+// it, so this script's output stays identical for any existing caller that predates the Round 6
+// Phase 4 multi-run/median support added to lighthouse.yml.
+const runLabel = runIndex ?? null;
 
 function pct(category) {
   return category ? Math.round(category.score * 100) : "n/a";
@@ -20,6 +24,7 @@ try {
   row = [
     path,
     formFactor,
+    ...(runLabel !== null ? [runLabel] : []),
     pct(c.performance),
     pct(c.accessibility),
     pct(c["best-practices"]),
@@ -29,7 +34,7 @@ try {
     a["total-blocking-time"]?.displayValue ?? "n/a",
   ];
 } catch {
-  row = [path, formFactor, "FAILED", "FAILED", "FAILED", "FAILED", "-", "-", "-"];
+  row = [path, formFactor, ...(runLabel !== null ? [runLabel] : []), "FAILED", "FAILED", "FAILED", "FAILED", "-", "-", "-"];
 }
 
 console.log(`| ${row.join(" | ")} |`);

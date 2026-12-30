@@ -48,6 +48,15 @@ on:
       - ".github/workflows/lighthouse.yml"
       - "scripts/pickLighthouseUrls.mjs"
   workflow_dispatch:
+    inputs:
+      homepage_only:
+        description: "Measure only the homepage (/) instead of the full 8-URL catalogue sweep -- for fast before/after iteration on a single-page optimization pass (Round 6 Phase 4)."
+        type: boolean
+        default: false
+      repeat:
+        description: "How many times to run Lighthouse per URL per form factor, so a median across comparable runs can be reported instead of a single noisy sample."
+        type: string
+        default: "1"
 
 jobs:
   lighthouse:
@@ -112,31 +121,40 @@ jobs:
           exit 1
 
       - name: Pick real catalogue URLs to measure
-        run: node --experimental-test-module-mocks --import ./scripts/register-test-alias-loader.mjs scripts/pickLighthouseUrls.mjs > lighthouse-urls.txt
+        run: |
+          if [ "${{ inputs.homepage_only }}" = "true" ]; then
+            echo "/" > lighthouse-urls.txt
+          else
+            node --experimental-test-module-mocks --import ./scripts/register-test-alias-loader.mjs scripts/pickLighthouseUrls.mjs > lighthouse-urls.txt
+          fi
 
       - name: Run Lighthouse (desktop + mobile) for every picked URL
         run: |
           mkdir -p lighthouse-reports
           summary="lighthouse-reports/summary.md"
-          echo "| URL | Form factor | Performance | Accessibility | Best Practices | SEO | LCP | CLS | TBT |" > "$summary"
-          echo "|---|---|---|---|---|---|---|---|---|" >> "$summary"
+          repeat="${{ inputs.repeat }}"
+          [ -z "$repeat" ] && repeat=1
+          echo "| URL | Form factor | Run | Performance | Accessibility | Best Practices | SEO | LCP | CLS | TBT |" > "$summary"
+          echo "|---|---|---|---|---|---|---|---|---|---|" >> "$summary"
           while IFS= read -r path; do
             [ -z "$path" ] && continue
             safe_name=$(echo "$path" | tr -c 'a-zA-Z0-9' '_')
             for formfactor in mobile desktop; do
-              report="lighthouse-reports/${safe_name}_${formfactor}"
               if [ "$formfactor" = "desktop" ]; then
                 preset_flag="--preset=desktop"
               else
                 preset_flag=""
               fi
-              npx lighthouse "http://localhost:3000${path}" \
-                --output=json --output=html \
-                --output-path="$report" \
-                --chrome-flags="--headless=new --no-sandbox" \
-                $preset_flag \
-                --quiet || echo "::warning::Lighthouse run failed for ${path} (${formfactor}) -- see job log above."
-              node scripts/lighthouseSummaryRow.mjs "$path" "$formfactor" "${report}.report.json" >> "$summary"
+              for run_index in $(seq 1 "$repeat"); do
+                report="lighthouse-reports/${safe_name}_${formfactor}_run${run_index}"
+                npx lighthouse "http://localhost:3000${path}" \
+                  --output=json --output=html \
+                  --output-path="$report" \
+                  --chrome-flags="--headless=new --no-sandbox" \
+                  $preset_flag \
+                  --quiet || echo "::warning::Lighthouse run failed for ${path} (${formfactor}, run ${run_index}) -- see job log above."
+                node scripts/lighthouseSummaryRow.mjs "$path" "$formfactor" "${report}.report.json" "$run_index" >> "$summary"
+              done
             done
           done < lighthouse-urls.txt
           echo "## Lighthouse performance baselines" >> "$GITHUB_STEP_SUMMARY"
