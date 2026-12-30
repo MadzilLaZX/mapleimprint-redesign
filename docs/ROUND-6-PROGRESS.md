@@ -252,7 +252,81 @@ and 38 without the staleness disclosure.
 
 ## Phase 3 — actually review the 120 screenshots
 
-Status: NOT STARTED.
+Status: **DONE.** Every one of the 15 surfaces × 8 breakpoints (120 combinations) genuinely
+visually inspected — not just generated — against the directive's full checklist. One real,
+confirmed, fixed defect found; one false alarm investigated and explained; no other checklist
+violations found.
+
+**Method:** regenerated all 120 screenshots fresh against this branch's current HEAD (CI run
+[52837341788](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52837341788),
+both Desktop and Mobile Chrome, both success) rather than reusing Round 5C's stale captures,
+downloaded the artifacts, and built masonry-packed contact sheets (one per breakpoint, all 15
+surfaces as true-aspect-ratio thumbnails with no padding-driven distortion) using Pillow, to
+review efficiently without a heavy local process. Full-resolution images were read directly for
+anything a thumbnail couldn't resolve. Desktop Chrome's capture set was treated as the primary
+reviewed set (same CSS viewport sizes as Mobile Chrome's, which only differs by device pixel
+ratio/touch emulation — spot-checked `home__390px.png` from the Mobile Chrome set directly and
+confirmed structurally identical layout, just higher-resolution output).
+
+**Breakpoints reviewed:** 375, 390, 430, 768, 1024, 1366, 1440, 1920 — all 8, each against the
+full checklist (misalignment, spacing, overlap, typography, text clipping, product-card balance,
+image cropping, missing photos, navigation, mobile menu, buttons, pricing clarity, customization
+clarity, loading states, checkout usability, mobile-keyboard interference, contrast, unexpected
+blank sections). All 120 combinations: **reviewed**, none pending/blocked.
+
+**Real defect found and fixed — text clipping in Studio's Designs-panel template cards:**
+at 768px, the `studio-editor-mug` surface's template-picker showed the generated "LET'S
+CELEBRATE" mug template's label clipped mid-word ("LET'S CELEBRAT") inside its own card, while
+a neighboring card's similarly-long text rendered in full. Root-caused in
+`src/components/studio/panels/DesignsPanel.tsx`'s shrink-to-fit logic (`TemplateThumbnail`): the
+available-width budget only ever compared the text's own estimated length against the object's
+declared box width (or a flat 90%-of-card fallback) and never accounted for where the text
+actually starts rendering (`tx`, its anchor x position) relative to the card's own clipped right
+edge. Traced further into `src/lib/studio/templates.ts`'s `mugPhraseTemplate()` "side" layout
+generator and confirmed algebraically that its icon-width term cancels out of the text box's
+`x + width` sum, leaving a structural ~5%-past-the-edge box for every phrase using that layout —
+by design meant to be caught by the card's own shrink-to-fit safety net (per that function's own
+comment: templates are authored against the real print area, "occasionally wider than what this
+compact card can show"), which is exactly the safety net that had this gap. Fixed by adding the
+real remaining room between the text's anchor point and the near clipped edge as a hard cap
+alongside the existing flat budget — verified by computing the exact pixel geometry for this
+template by hand (icon fraction 0.62 against the real `mug-wrap` print area's 8:3.3 aspect ratio)
+before touching code, confirming the fix would force a real ~19% font shrink that keeps the
+rendered text within the card. Commit `3dfda97`.
+- **Before:** `visual-sweep-0/studio-editor-mug__768px.png` (CI run `52837341788`) — "LET'S
+  CELEBRATE" renders as "LET'S CELEBRAT", final letter cut off by the card's clip path.
+- **After:** `visual-sweep-0/studio-editor-mug__768px.png` (CI run `52844568157`, same surface,
+  post-fix) — "LET'S CELEBRATE" renders in full within its card, confirmed by direct visual
+  re-inspection of the regenerated screenshot.
+- **Verification:** `validation.yml` run
+  [52844561567](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52844561567)
+  (lint, typecheck, unit tests, production build) and `e2e-playwright.yml` run
+  [52844568157](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52844568157)
+  (full Playwright suite including the visual sweep itself) both green, both platforms, after
+  the fix.
+
+**Investigated and explained (not a real defect):** a small black circular "N" badge appears in
+the bottom-left corner of every single screenshot across every surface — confirmed (by cropping
+the same screen-relative position on several unrelated surfaces) to be Next.js's own dev-mode
+route indicator, which only exists because CI runs `next dev` (this repo's own established,
+deliberate choice, documented in `e2e-playwright.yml`'s header, to avoid running `next dev` +
+Playwright locally on this machine's 16GB ceiling) — it never renders in a production build. On
+the `checkout-with-items` screenshot specifically, this badge expanded to show a red "1 Issue"
+pill; confirmed via the same CI run's raw logs that the only error logged anywhere in that run
+was the already-known, already-disclosed `SUPABASE_SERVICE_ROLE_KEY is not set` message from the
+`studio-editor-mug` surface's export-trigger call (same shared dev-server process across all 120
+screenshots in one run) — not a new or checkout-specific defect.
+
+**Everything else:** no misalignment, inconsistent spacing, overlapping elements, text clipping
+(elsewhere), unbalanced product cards, incorrect cropping, missing photographs, navigation
+problems, mobile menu defects, broken buttons, confusing pricing, unclear customization options,
+checkout usability problems, mobile-keyboard interference, inaccessible controls, poor contrast,
+or unexpected blank sections found across any of the remaining 119 combinations. Brand identity
+(premium black-led aesthetic, warm maple-yellow/orange/crimson accents, balanced off-white
+backgrounds, consistent typography, restrained interactions) held consistently across every
+breakpoint. The horizontal-overflow and console-error assertions already built into
+`visualResponsiveSweep.spec.ts` itself (checked on every one of the 120 combinations, every CI
+run) back this finding with a second, independent, automated signal, not just manual review.
 
 ## Phase 4 — homepage performance optimization
 
