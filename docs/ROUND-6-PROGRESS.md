@@ -416,9 +416,46 @@ repeated Studio navigation, autosave frequency, unnecessary rerenders, mobile in
 responsiveness, slow-network recovery, and the disposable-test-project measurement approach
 itself for all 5 Studio modes (Apparel/Drinkware/Canvas/Engraving/Design Only).
 
+Added a real, isolated measurement spec (`e2e/studioPerformance.spec.ts`, commit `e29b7a0`) --
+the "safe isolated measurement approach" the directive asks for, reusing the existing mocked,
+disposable-project pattern every other Studio e2e spec already uses (no real Supabase writes, no
+real customer records). Measures initial editor load time (smoke-level ceiling, not a strict
+target) and JS heap growth via CDP's Performance/HeapProfiler domains across two back-to-back
+batches of 5 image upload/delete cycles each, asserting the growth SHAPE plateaus rather than
+continuing at the same or a worse rate (the actual leak signature) -- not a fixed absolute memory
+number, which a single CI runner can't reliably support as a cross-run budget. Validation
+triggered: run 52860201188 (in progress at time of writing).
+
 ## Phase 6 — product photography and dimensions
 
-Status: NOT STARTED.
+Status: IN PROGRESS.
+
+**The five products using default template dimensions -- confirmed and named individually**, from
+the existing `docs/ROUND-5B-SECTION-05-CATALOGUE-EXCEPTION-REPORT.md`'s 2026-12-30 update (not
+re-derived from scratch -- that report already named them categorically as "3 sign types, cotton
+t-shirts, ceramic mugs"; this pins down the exact slugs): `retractable-banners`, `yard-signs`,
+`foam-board-signs` (all `signs-banners`, real "banner" Studio family), `custom-cotton-t-shirts`
+(`custom-apparel`), `custom-ceramic-mugs` (`drinkware`). None has a parseable `printSpecs.size` to
+derive a real per-product override from, so each falls back to its own family's existing
+fixed/customer-chosen-size default -- the same behavior these 5 had before Round 5C, not a new
+regression.
+
+**The three products without a real product photo -- investigated, not yet conclusively
+resolved.** The source claim (`docs/ROUND-5C-FINAL-REPORT.md` item 9: "3 of the 52 products...do
+not have a real product photo... confirmed this round: 49 of the 52 do") was never itself broken
+out by product name. Checked all 52 products' (the 50 `price-list` + 2 `quote-only`, per the
+exception report above) own `images[]` field against the real filesystem
+(`public/images/products/subcategories/{category}/{subcategory}.{webp,jpg}`): every single one of
+the 52 resolves to a file that genuinely exists on disk -- 52 for 52, not 49. The "3 missing"
+claim and this file-existence check are answering different questions: file-existence alone
+can't distinguish a real photo taken specifically for that product from a real, existing, but
+generic subcategory photo that several different price-list products legitimately share by
+design (e.g. three different sticker/label sheet products all pointing at the same
+`stickers-labels/sheets.webp`) -- and the original report never stated which notion of "real
+photo" it was counting against. Re-deriving the original 49-of-52 count exactly would need either
+the original round's own working notes (not found) or a visual pass over all 52 live product
+pages to judge product-specific-ness directly, not just file presence. Disclosed as genuinely
+unresolved rather than guessed at.
 
 ## Phase 7 — final pricing consistency
 
