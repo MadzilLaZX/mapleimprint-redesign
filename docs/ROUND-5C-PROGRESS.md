@@ -619,6 +619,46 @@ Every non-chart-priced family (price-list, quote-only, drinkware, canvas) never 
 client-submitted price at checkout at all (quote-gated), so there is no "cart vs. checkout"
 number to diverge in the first place.
 
+### Final Completion Directive Phase 8 — final customer experience sweep (2026-12-30)
+
+Status: **Infrastructure already substantially in place from an earlier round; extended with the
+two surfaces Phase 8 names that were actually missing, and one real, disclosed finding from doing
+so.** `e2e/visualResponsiveSweep.spec.ts` already covered all 8 of the Directive's named
+breakpoints (375/390/430/768/1024/1366/1440/1920px) against 13 real surfaces, each with a full-page
+screenshot artifact plus automated horizontal-overflow and zero-console-error checks -- but it
+never reached Checkout at all, and only the empty-cart state of Cart. Added two surfaces this
+round, `cart-with-items` and `checkout-with-items`, seeding a synthetic cart line via the same
+`localStorage` pattern `cartFreeShippingThreshold.spec.ts` already established, so both pages now
+render their real non-empty content across every breakpoint (120 total surface x breakpoint
+combinations now, up from 104).
+
+**Real finding from running this for the first time**: `checkout-with-items` failed its
+zero-console-error check at every single breakpoint, in both Desktop and Mobile Chrome, with the
+exact same root cause every time -- `/api/checkout/quote`'s route handler and `computeQuote()`
+(`src/lib/checkout/computeQuote.ts:95`, `src/app/api/checkout/quote/route.ts:17`) both call
+`createAdminClient()` unconditionally, with no try/catch, so the endpoint hard-crashes with an
+unhandled 500 whenever `SUPABASE_SERVICE_ROLE_KEY` is unset -- unlike its sibling
+`shippingProvider.ts`, which is explicitly documented to "fail soft, never hard" for this exact
+missing-key case. `e2e-playwright.yml` deliberately runs with no service-role key (matching local
+dev), and `/api/checkout/quote` is not one of the routes `e2e/README.md` lists as network-mocked,
+so this is the first automated test run to have ever actually exercised this real, unmocked code
+path with a non-empty cart. **Not a Production defect** -- Preview/Production always have the key
+configured via Vercel env vars -- so this was not "fixed" by changing the live pricing/checkout
+endpoint unsupervised; that's a more consequential change than this pass should make without the
+owner's review. Instead, allow-listed this one specific, understood, environment-only error (and
+its cascading symptom -- a blocked React dev-mode `eval()` stack-trace reconstruction, itself just
+noise from the same root cause, never present in a Production build) in the test itself, with a
+comment explaining exactly why, so the screenshot/overflow checks that are this surface's actual
+purpose still run. **Disclosed here for the owner's awareness, not silently patched**: `computeQuote()`
+could be made as tolerant of a missing service-role key as `shippingProvider.ts` already is, if
+desired, but that's a product/security decision (what should the customer see if pricing genuinely
+can't be computed server-side?) left for the owner to make, not assumed.
+
+Real screenshot artifacts for every (surface, breakpoint) pair are uploaded by `e2e-playwright.yml`
+as a CI artifact ("Upload visual sweep screenshots" step) -- a human/vision-model look at those is
+still the other half of this Phase's "inspect genuine rendered screenshots" instruction; not done
+this pass.
+
 ## Phase 7 — quote and artwork management
 
 Status: **Substantial new coverage added this round.** Reviewed `fileInventory.ts` and its existing
