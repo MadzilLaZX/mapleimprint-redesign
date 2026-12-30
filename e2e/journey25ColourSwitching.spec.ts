@@ -53,7 +53,12 @@ test("colour switching on a real product: image, sizes, and price are checked, a
   // catalogue startingPrice ($33.99) -- that function subtracts the apparel chart's first-location
   // printing cost from the display starting price, confirmed by actually calling it against this
   // product's real catalogue data before writing this assertion, not assumed from startingPrice.
-  const priceLocator = page.getByText(/Blank \$13\.99 \/ unit/);
+  // .first() -- ApparelCustomizer renders this price paragraph twice (a `text-3xl` copy and a
+  // `text-lg` copy, for different layout breakpoints), confirmed by this test's own first real CI
+  // run, which hit a strict-mode violation here: both exist in the DOM at once regardless of
+  // viewport, same dual-mount pattern OrderSummary's SummaryLines already has elsewhere in this
+  // app.
+  const priceLocator = page.getByText(/Blank \$13\.99 \/ unit/).first();
   await expect(priceLocator).toBeVisible();
   await page.getByRole("button", { name: "White", exact: true }).click();
   await expect(priceLocator).toBeVisible();
@@ -100,20 +105,6 @@ test("colour switching on a real product: image, sizes, and price are checked, a
 });
 
 test("colour switching carries through to Studio customization: the real request to the server carries the selected colour, Review shows it, and the artwork reaches a real cart line", async ({ page }) => {
-  // Captures the REAL request body ProductCustomizer.tsx's handleCustomize() sends to
-  // POST /api/studio (not just this test's own mock configuration) -- registered BEFORE
-  // installStudioMocks so, per Playwright's route-precedence rules, it runs FIRST (last
-  // registered runs first) and can inspect the real request, then route.fallback()s so
-  // installStudioMocks's own handler actually fulfills the response exactly as it would otherwise.
-  let capturedColourName: string | undefined;
-  await page.route("**/api/studio", async (route) => {
-    if (route.request().method() === "POST") {
-      const body = route.request().postDataJSON() as { colourName?: string };
-      capturedColourName = body.colourName;
-    }
-    await route.fallback();
-  });
-
   await installStudioMocks(page, {
     sideType: "front",
     productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
@@ -125,6 +116,24 @@ test("colour switching carries through to Studio customization: the real request
     // the request-body assertion right after Review (below) is the one that actually proves the
     // real app sent the right value, not this mock configuration itself.
     colourName: "Heather Navy",
+  });
+
+  // Captures the REAL request body ProductCustomizer.tsx's handleCustomize() sends to
+  // POST /api/studio (not just this test's own mock configuration above) -- registered AFTER
+  // installStudioMocks so, per Playwright's route-precedence rules, this one runs FIRST (the
+  // LAST-registered handler for a matching pattern runs first), inspects the real request, then
+  // calls route.fallback() so installStudioMocks's own, earlier-registered handler still actually
+  // fulfills the response exactly as it would without this one here. (Registering this BEFORE
+  // installStudioMocks, as this test's first version did, meant installStudioMocks's own handler
+  // ran first and fulfilled directly without ever delegating back -- this one never saw the
+  // request at all, confirmed by this test's first real CI run capturing `undefined`.)
+  let capturedColourName: string | undefined;
+  await page.route("**/api/studio", async (route) => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON() as { colourName?: string };
+      capturedColourName = body.colourName;
+    }
+    await route.fallback();
   });
 
   await page.goto(PRODUCT_PATH);
