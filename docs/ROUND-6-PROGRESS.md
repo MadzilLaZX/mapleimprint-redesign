@@ -459,7 +459,67 @@ unresolved rather than guessed at.
 
 ## Phase 7 — final pricing consistency
 
-Status: NOT STARTED.
+Status: IN PROGRESS.
+
+Focused on the directive's specific "not independently re-audited" claim (apparel/headwear:
+does Studio's live displayed price always exactly match what checkout charges), via direct code
+reading of both sides -- not guessed, not assumed from the Final Report's framing.
+
+**Studio's live estimate** (`StudioClient.tsx`'s `priceBreakdown`, ~line 1684):
+`blankSubtotal = snapshot.unitBasePrice * quantity` (the FROZEN per-unit price captured when the
+design project was created/last saved) `+ printingSubtotal` (via `floorPrintingSubtotal(chart,
+quantity, locations)`) `+ snapshot.designFee`.
+
+**Checkout's authoritative recompute** (`priceCartItem.ts`'s CUSTOM branch ->
+`calculateCustomizePrice()`, `src/lib/studio/pricing.ts:310`, already has thorough existing unit
+coverage): `blankSubtotal = blankUnitPrice(underlyingProduct) * quantity` (a FRESH lookup against
+the CURRENT catalogue, explicitly never the browser-supplied/frozen snapshot -- own code comment:
+"Recomputing it here from the real product...none of them browser-supplied", a deliberate
+price-tampering guard, since RLS lets a session PATCH its own DesignProject's `pricingSnapshot`
+directly) `+ printingSubtotal` (the identical `floorPrintingSubtotal(chart, quantity, locations)`
+call, same chart) `+ designFee` (hardcoded `0` -- design fees are a removed legacy concept,
+matching `ReviewPanel.tsx`'s own "REMOVE DOUBLE-CHARGING OF DESIGN FEE" comment).
+
+**Conclusion**: the printing-cost component IS architecturally guaranteed identical (both call
+the exact same function with the same chart/quantity/locations -- confirmed by direct reading,
+not assumption). The blank-unit-price component is **intentionally not frozen** -- checkout
+always recomputes from the current catalogue price, by design, as a security measure, not an
+oversight. This means the two numbers are guaranteed equal only when the product's blank price
+hasn't changed between when the customer started designing and when they complete checkout --
+the common case, but not an absolute guarantee, and this is the correct, intentional behavior
+(a checkout should never let a stale/tampered frozen price override today's real one), not a bug
+to fix. This resolves the Final Report's "not yet independently re-audited" caveat with a
+precise, evidenced answer rather than leaving it open.
+
+**Real gap found**: no existing e2e test exercises this real recompute path at all. Every
+existing checkout e2e test installs `mockCheckoutQuote()` (`e2e/helpers.ts`), which intercepts
+`/api/checkout/quote` in the browser before the request ever reaches the real Next.js route
+handler, and returns a flat, hardcoded `unitPriceCents: 2500` regardless of the actual item --
+a deliberate, reasonable choice for fast flow-only tests, but it means pricing accuracy for
+CUSTOM apparel/headwear lines has never been exercised against the real `calculateCustomizePrice()`
+path in CI. Also structurally not unit-testable as-is: `StudioClient.tsx`'s own `priceBreakdown`
+is an inline IIFE inside a `.tsx` file, and this project's test runner cannot load `.tsx` files at
+all (an established, pre-existing limitation, confirmed elsewhere in this codebase, e.g.
+`ProductImage.tsx`'s own header comment) -- so there is no automated way today to assert "these
+two formulas agree" even in principle, short of a real browser-based test exercising the actual
+unmocked quote endpoint (which itself needs a real Supabase-backed DesignProject row, a
+non-trivial test-infrastructure change this session is not taking on unprompted, given the
+project's standing no-unscoped-Supabase-writes posture).
+
+**Recommended resolution** (not applied this session -- flagged for owner sign-off rather than
+changed unprompted, since it touches a live, sensitive pricing-display path): extract
+`StudioClient.tsx`'s `priceBreakdown` formula into a shared, plain `.ts` function in
+`src/lib/studio/pricing.ts` (moving existing logic verbatim, changing no formula or number),
+reused by both `StudioClient.tsx` and a new unit test asserting it structurally matches
+`calculateCustomizePrice()`'s own shape for the same inputs. This would make the "do these two
+agree" question directly, permanently, automatically testable, closing the real gap identified
+above -- without touching any approved rate or margin.
+
+Remaining Phase 7 scope not yet investigated: the engraving product line's own instant-vs-quote
+pricing boundary (preserving the approved rule that personalized engraving stays quote-only while
+blank engraving products remain purchasable); and the full customer-visible-surface consistency
+sweep (homepage/shop/search/product/cart/order-confirmation/staff-order-information) beyond the
+apparel/headwear-specific question above.
 
 ## Phase 8 — staff order and production handoff
 
