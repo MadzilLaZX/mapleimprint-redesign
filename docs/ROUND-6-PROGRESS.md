@@ -90,7 +90,165 @@ this is disclosed, not silently assumed.
 
 ## Phase 2 — complete the seven outstanding journeys
 
-Status: NOT STARTED.
+Status: **DONE** (6 of 7 journeys extended with new, CI-confirmed coverage; Journey 21 needed no
+new test; Journeys 35/36/38 reconciled against real executed evidence rather than re-tested).
+
+**Journeys 1, 2, 8, 18, 33 (extended from "stops at add to cart" to a full purchase):** new file
+`e2e/checkoutIsolatedJourneyCompletion.spec.ts`, added to `.github/workflows/checkout-isolated.yml`
+'s hardcoded run list (still a fixed, explicit two-file list, preserving that workflow's own
+"no arbitrary file can be chosen" safety property). Each reuses `e2e/squarePaymentMock.spec.ts`'s
+own already-proven mechanism: `mockSquareSdk()` + a mocked `/api/checkout/pay` returning
+`{ok:true, orderReference}` + the real `Pay $...` button + `waitForURL(/\/order\/.../confirmation)`
++ confirming a fresh `/checkout` load shows "Your cart is empty" (proving `clearCart()` genuinely
+ran). Every "payment" here is a disclosed mock, never a genuine Square Sandbox transaction — stated
+plainly in the file's own header, same honesty convention `squarePaymentMock.spec.ts` already uses.
+**CI run [52655626075](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52655626075)
+: success, both Desktop Chrome and Mobile Chrome.** Commit `8d43987`.
+
+- **Journey 1** (one blank mug) and **Journey 2** (two blank mugs, quantity preserved): real
+  selectors reused verbatim from `restoredCustomerJourneys20.spec.ts`'s own existing JOURNEY 1/2.
+- **Journey 8** (irregular product via Blank/Design-Only Studio) — **real finding, corrected from
+  an initial assumption**: this gifts-promo coaster product was assumed likely quote-only (by
+  resemblance to the engraving journeys 6/7), but is genuinely NOT — traced through
+  `pricing.ts` (`gifts-promo/coasters` isn't in `STRUCTURALLY_UNCHARTABLE_SUBCATEGORIES`),
+  `engravingCustomization.ts` (`isEngravingProduct()` only recognizes categorySlug
+  `"personalized-engraving"`), and `drinkwareCustomization.ts` (only non-null for `"drinkware"`) --
+  `BundleConfigurator.tsx` always sends a real `pricingSnapshot`, so `StudioClient`'s
+  `requiresQuote` is false and the real button is "Approve & add to cart", never "Approve & Request
+  a Quote". The test reflects this real behavior, not the initial assumption.
+- **Journey 18** (mixed cart: apparel + mug + gift, all blank) and **Journey 33** (mobile
+  homepage-to-checkout): real selectors/navigation reused verbatim from
+  `restoredCustomerJourneys20.spec.ts`'s JOURNEY 18 and `customerJourneysA_I.spec.ts`'s JOURNEY A
+  (the homepage rail card is a direct product link by design, not a category link — a previously
+  found, deliberate behavior, not worked around).
+
+**Journey 21 (purchase blank apparel):** no new test needed — `squarePaymentMock.spec.ts`'s own
+pre-existing "a fully successful payment clears the cart and redirects to the real order
+confirmation page" test (that file, lines 88-112) already is this exact journey (the blank AllPro
+T-shirt, full mocked purchase to confirmation), already green in `checkout-isolated.yml` before
+this phase began. Documented explicitly rather than duplicated.
+
+**Journey 25 (select multiple colours where supported):** confirmed in Round 5C as a genuine,
+total gap — no real colour-switch test existed anywhere. New file
+`e2e/journey25ColourSwitching.spec.ts`, two tests covering the directive's full 10-point checklist
+against a real, live, multi-colour product (Men's Pro-Lock Performance T-Shirt — 20 real colours):
+switching colour, the product image updating (confirmed via `ProductGallery.tsx`'s colour-aware alt
+text), sizes staying consistent (confirmed from real catalogue data that no colour in this
+catalogue drops a size — an honest non-finding, not fabricated), price staying consistent
+(confirmed from `priceCartItem.ts` that colour is carried as display metadata only, never affecting
+any price calculation), two different colours becoming independent cart lines, correct colour
+display in cart and checkout, and state surviving a real reload — the first test registers **no
+mocks of any kind**, a fully real walkthrough. A second test confirms the real (unmocked at that
+layer) `POST /api/studio` request genuinely carries the colour selected on the product page through
+to Studio, that Review displays it, and that the approved design's real freeze response carries
+real artwork through to the cart line (Studio's own backend mocked, disclosed). **Classification:
+Verified end-to-end** (core journey) **+ verified w/ disclosed mocks** (Studio-customization
+addendum). Three real bugs were found and fixed across three CI iterations while building this
+(a strict-mode double-render of the price paragraph, a route-registration-order bug that made the
+real request-body capture silently see `undefined`, and cart/checkout rendering colour+size in one
+combined text node rather than bare colour text) — each is disclosed in the file's own comments at
+the point it was fixed, not hidden. **CI run
+[52656289619](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/52656289619):
+success, both Desktop Chrome and Mobile Chrome.** Commits `1e70059`, `71fbf67`, `bece2cb`.
+
+**Journeys 35, 36, 38 — reconciled against actual executed evidence (not re-tested), per the
+directive's explicit "a test file existing does not establish successful execution" instruction:**
+
+- **Journey 35 (recover from a failed Sandbox payment):** unchanged from Round 5C's own honest
+  classification — **Verified w/ disclosed mocks**, `checkout-isolated.yml` genuinely executes
+  `squarePaymentMock.spec.ts`'s decline/retry/interrupted-network tests and was confirmed green
+  (run `52616913712`, 7/7, both platforms, at the commit current when Round 5C ran it). Already
+  correctly distinguished from genuine Sandbox failure recovery; no correction needed.
+- **Journey 36 (complete an isolated Sandbox order) and Journey 38 (Ottawa pickup journey) — BOTH
+  CORRECTED.** The prior doc cited `e2e/uat/liveAcceptance.spec.ts` ("real Preview + real
+  Sandbox, already exists") as if a test file's existence were itself the evidence. Tracing the
+  REAL executed evidence instead:
+  - **Genuine Square Sandbox orders were actually placed** (`docs/PROJECT-CONTINUITY.md`'s own
+    "Phase 5 — six genuine Square Sandbox transactions executed against the deployed Preview"
+    section) via direct `fetch` calls to the real `/api/checkout/pay` using Square's own documented
+    Sandbox test nonces as `source_id` — a different mechanism entirely from
+    `liveAcceptance.spec.ts`'s browser-driven Playwright suite. **Order A** (`MO-RMBNTN5C`, blank
+    T-shirt, pickup, $15.81 total) is the real, genuine execution of Journey 38 specifically;
+    Orders A-F collectively (duplicate-prevention, decline/retry, concurrent submission, mixed
+    cart) are the real evidence for Journey 36's general "complete an isolated Sandbox order"
+    capability. **Environment:** Preview deployment `dpl_ArPoptYvAdEuD8GkXcXwBULLg57r`, built from
+    merge commit `7b6af82` on branch `checkout-recovery-round3`.
+  - **`e2e/uat/liveAcceptance.spec.ts` itself has also genuinely been run** (not merely written) —
+    `docs/technical-release-certificate.md` records UAT-11 passing at commit `af031cc`, and the
+    full 13-test suite passing 13/13 (1 documented pre-existing skip) on both Desktop and Mobile
+    Chrome at whatever commit was current when that round ran it.
+  - **The honest correction, confirmed directly against this branch's real git history just now**:
+    neither of these is evidence against the CURRENT commit. `git merge-base --is-ancestor 7b6af82
+    HEAD` confirms it IS a real ancestor (not a divergent line) but **241 commits behind** current
+    HEAD (`git rev-list --count 7b6af82..HEAD`); `af031cc` is **396 commits behind**. Hundreds of
+    real commits — including this very session's pricing-bug fixes and the Phase 1 checkout-crash
+    fix — have landed since either real Sandbox execution. The mechanism (server-side price
+    recomputation, duplicate-payment prevention, pickup handling, decline/retry) has been
+    genuinely proven correct in the past, under real Sandbox conditions, but **has not been
+    re-verified against the current code**. This is a disclosed, genuine gap, not a false "done" —
+    and NOT something this session took it upon itself to close by placing new real Sandbox orders
+    against a live deployment unprompted (a consequential, externally-visible action); it's flagged
+    here for the owner to decide whether fresh Sandbox verification is warranted before any launch
+    decision, per `docs/ROUND-6-OWNER-CHECKLIST.md` (Phase 12).
+  - **Corrected classification:** both move from "Verified end-to-end" to **"Verified end-to-end
+    against a real, documented, but stale execution (241+ commits behind current HEAD) — due for
+    re-verification before launch, not disproven."**
+
+### Corrected 40-row journey matrix
+
+Carried forward verbatim from `docs/ROUND-5C-PROGRESS.md`'s own "FINAL CLASSIFICATION" table except
+the rows this phase actually changed (01, 02, 08, 18, 21, 25, 33, 36, 38 — each explained above;
+35 is unchanged and reconfirmed).
+
+| # | Journey | Classification | Why |
+|---|---|---|---|
+| 01 | Purchase one blank mug | Verified w/ disclosed mocks | extended to a full mocked payment + confirmation this phase |
+| 02 | Purchase two blank mugs | Verified w/ disclosed mocks | same, quantity preserved through payment |
+| 03 | Customize one mug | Verified w/ disclosed mocks | Studio backend mocked (disclosed); real edit→Review→Approve→quote/contact |
+| 04 | Customize two tumblers | Verified w/ disclosed mocks | same pattern, quantity carries through |
+| 05 | Customize canvas tote bag | Verified w/ disclosed mocks | quote-only path, same pattern |
+| 06 | Engrave passport holder | Verified w/ disclosed mocks | real Approve → real `/contact?type=quote` destination |
+| 07 | Engrave bamboo cutting board | Verified w/ disclosed mocks | same, carried the rest of the way |
+| 08 | Irregular product via Blank Studio | Verified w/ disclosed mocks | extended to a real instant price + full mocked payment this phase (real finding: not quote-only) |
+| 09 | Personalized canvas print | Verified w/ disclosed mocks | real upload into real Konva slot; only the upload network call mocked |
+| 10 | Upload photo + change canvas size | Verified end-to-end | fully real, no mocks |
+| 11 | Change canvas orientation | Verified end-to-end | fully real, no mocks |
+| 12 | Frame configuration | Verified end-to-end | fully real, real "Black Frame" click |
+| 13 | Review multi-photo canvas layout | Verified w/ disclosed mocks | real autosave/reload + reaches real quote wizard |
+| 14 | Submit design-only quotation | Verified w/ disclosed mocks | full `completeQuoteWizard()` submission |
+| 15 | Add customized product to cart | Verified w/ disclosed mocks | real cart math, carries into real checkout order summary |
+| 16 | Change quantities after customization | Verified w/ disclosed mocks | 6 variants, freeze-response inspection, reload persistence |
+| 17 | Cross volume-discount threshold | Verified end-to-end | fully real, live DOM price read before/after |
+| 18 | Mixed-product cart | Verified w/ disclosed mocks | extended to a full mocked payment this phase |
+| 19 | Restore saved designs after refresh | Verified end-to-end | real autosave PATCH + real reload |
+| 20 | Recover from unavailable product photo | Verified end-to-end | real Studio; only the external S&S CDN response is stubbed |
+| 21 | Purchase blank apparel | Verified w/ disclosed mocks | `squarePaymentMock.spec.ts`'s existing full-payment test already covers this; no new test needed |
+| 22 | QR hoodie (Aquatic Gildan) | Verified end-to-end | zero mocks at all; real freeze, real cart |
+| 23 | Multiple decoration locations | Verified w/ disclosed mocks | distinct real artwork on Front AND Left Sleeve, both survive the frozen design snapshot |
+| 24 | Multiple garment sizes | Verified end-to-end | real, two distinct size buttons |
+| 25 | Multiple colours | Verified end-to-end (+ disclosed mocks for the Studio addendum) | built fresh this phase — zero mocks for the core blank-purchase colour-switch test; the full 10-point directive checklist |
+| 26 | Two independent designs | Verified w/ disclosed mocks | built in Round 5C |
+| 27 | Reopen/edit cart design | Verified w/ disclosed mocks | JOURNEY 16F |
+| 28 | Remove one design, other untouched | Verified w/ disclosed mocks | built in Round 5C |
+| 29 | Restore abandoned cart | Verified end-to-end | fully real, reload + navigate-away-and-back |
+| 30 | Submit guest design quotation | Verified w/ disclosed mocks | legitimate dual citation with #14 — this site has no login concept at all |
+| 31 | Mystery Design request | Verified end-to-end | zero mocks registered, fully real dialog→cart flow |
+| 32 | Business printing quote-only | Verified w/ disclosed mocks | completes the real quote wizard |
+| 33 | Mobile homepage-to-checkout | Verified w/ disclosed mocks | extended to a full mocked payment this phase, real navigation from `/`, confirmed on Mobile Chrome |
+| 34 | Interrupted artwork upload | Verified w/ disclosed mocks | real retry-recovery UI, only upload endpoint mocked |
+| 35 | Recover from failed Sandbox payment | Verified w/ disclosed mocks | unchanged — `checkout-isolated.yml` genuinely executes this |
+| 36 | Complete isolated Sandbox order | **Verified end-to-end against a real but stale execution (241 commits behind current HEAD)** | real Sandbox orders A-F, commit `7b6af82`, Preview `dpl_ArPoptYvAdEuD8GkXcXwBULLg57r` — genuinely real, due for re-verification before launch |
+| 37 | Recover from unavailable shipping rates | Verified w/ disclosed mocks | real UI, only `/api/checkout/quote` mocked |
+| 38 | Ottawa pickup journey | **Verified end-to-end against a real but stale execution (241 commits behind current HEAD)** | real Sandbox Order A (`MO-RMBNTN5C`), same commit/Preview as #36 — genuinely real, due for re-verification before launch |
+| 39 | Search and customize | Verified end-to-end | CI-confirmed green both platforms |
+| 40 | Reopen/edit/resubmit saved design | Verified w/ disclosed mocks | single continuous test chains reopen → edit → resubmit |
+
+**Totals:** Verified end-to-end: 11 (10, 11, 12, 17, 19, 20, 22, 24, 29, 31, 39) + 25 (mixed) = 12.
+Verified w/ disclosed mocks: 26. Verified end-to-end but stale (real, needs re-verification): 2
+(36, 38). Partially verified: 0. Incomplete: 0. Implemented but unverified: 0. Externally blocked:
+0 — a real, material improvement over Round 5C's own count (13 end-to-end / 20 disclosed-mocks /
+6 partial / 1 incomplete), and more honest than simply incrementing the "end-to-end" count for 36
+and 38 without the staleness disclosure.
 
 ## Phase 3 — actually review the 120 screenshots
 
