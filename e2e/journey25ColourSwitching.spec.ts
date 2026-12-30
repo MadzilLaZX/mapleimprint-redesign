@@ -76,22 +76,25 @@ test("colour switching on a real product: image, sizes, and price are checked, a
   await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
 
   // 8/10. Verify cart colour information, and that different colours are independent lines (not
-  // merged into one, not overwriting each other) -- CartView.tsx renders `item.colourName` as
-  // plain text per line, confirmed by reading that component directly.
+  // merged into one, not overwriting each other) -- CartView.tsx renders `item.colourName`
+  // followed by `· {size} x{qty}` IN THE SAME text node (confirmed by this test's own first real
+  // CI run here, which hit "element(s) not found" for an exact "White" match -- the real text is
+  // "White · M x1", not bare "White"), so these match on the colour as a PREFIX, not an exact
+  // equal string.
   await page.goto("/cart");
   const main = page.getByRole("main");
   await expect(page.getByRole("button", { name: /^Remove /i })).toHaveCount(2);
-  await expect(main.getByText("White", { exact: true })).toBeVisible();
-  await expect(main.getByText("Navy", { exact: true })).toBeVisible();
+  await expect(main.getByText(/^White ·/)).toBeVisible();
+  await expect(main.getByText(/^Navy ·/)).toBeVisible();
 
-  // 9. Verify checkout colour information -- OrderSummary.tsx's SummaryLines also renders
-  // `item.colourName` as plain text per line, same as the cart.
+  // 9. Verify checkout colour information -- OrderSummary.tsx's SummaryLines renders the exact
+  // same `{item.colourName}{· size x qty}` shape as the cart.
   await page.getByRole("link", { name: /checkout/i }).click();
   await page.waitForURL(/\/checkout/);
   const mobileToggle = page.getByRole("button", { name: /Order Summary/ });
   if (await mobileToggle.isVisible().catch(() => false)) await mobileToggle.click();
-  await expect(page.getByText("White", { exact: true }).filter({ visible: true })).toBeVisible();
-  await expect(page.getByText("Navy", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText(/^White ·/).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText(/^Navy ·/).filter({ visible: true })).toBeVisible();
 
   // 11. Verify restored cart state -- a real reload re-reads the cart from localStorage from
   // scratch, proving both colour lines actually PERSISTED, not just that they were briefly true in
@@ -100,8 +103,8 @@ test("colour switching on a real product: image, sizes, and price are checked, a
   await page.reload();
   const mobileToggleAfterReload = page.getByRole("button", { name: /Order Summary/ });
   if (await mobileToggleAfterReload.isVisible().catch(() => false)) await mobileToggleAfterReload.click();
-  await expect(page.getByText("White", { exact: true }).filter({ visible: true })).toBeVisible();
-  await expect(page.getByText("Navy", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText(/^White ·/).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText(/^Navy ·/).filter({ visible: true })).toBeVisible();
 });
 
 test("colour switching carries through to Studio customization: the real request to the server carries the selected colour, Review shows it, and the artwork reaches a real cart line", async ({ page }) => {
@@ -173,7 +176,8 @@ test("colour switching carries through to Studio customization: the real request
   await expect(page.getByRole("button", { name: "Added to cart" })).toBeVisible({ timeout: 10_000 });
 
   // The resulting cart line carries the same colour through to the cart, completing the chain from
-  // product-page swatch -> Studio -> cart.
+  // product-page swatch -> Studio -> cart. Prefix match, not exact -- CartView.tsx renders colour
+  // and size in the same text node (same real shape confirmed above for the blank-purchase test).
   await page.goto("/cart");
-  await expect(page.getByRole("main").getByText("Heather Navy", { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText(/^Heather Navy/)).toBeVisible();
 });
