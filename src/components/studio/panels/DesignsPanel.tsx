@@ -117,17 +117,28 @@ function TemplateThumbnail({ template }: { template: DesignTemplate }) {
         }
         if (!obj.content) return null;
         let fontSize = Math.max(6, obj.fontSize ?? 16);
+        const anchor = obj.align === "left" ? "start" : obj.align === "right" ? "end" : "middle";
+        const tx = anchor === "start" ? x : anchor === "end" ? x + w : x + w / 2;
         // Shrink-to-fit: templates are authored against the real print area's own box width, which
         // is occasionally wider than what this compact card can show at full size (e.g. a long,
         // letter-spaced line meant for a 12"-wide front print). Scale the line down rather than
         // letting it visually collide with neighbouring text — the real canvas still uses the
         // template's true fontSize; this only affects the card preview.
+        // The old `Math.max(w, W * 0.9)` budget only ever compared the text's own length against a
+        // flat width and never accounted for WHERE that text starts (`tx`) relative to the card's
+        // clipped edge -- a left-aligned line positioned well into the card (e.g. to the right of a
+        // wide icon) could still run past the right edge and get silently clipped even though it
+        // "fit" the flat budget. Found via a real CI screenshot: the generated "LET'S CELEBRATE" mug
+        // template clipped mid-word in the Designs panel at 768px while a similarly-long neighbouring
+        // template didn't. `roomToEdge` is the actual remaining space from the text's anchor point to
+        // the near clipped edge, so it's included as a hard cap alongside the original flat budget.
         const ls = obj.letterSpacing ?? 0;
         const estimatedWidth = obj.content.length * fontSize * AVG_CHAR_WIDTH_FACTOR + Math.abs(ls) * obj.content.length;
-        const available = Math.max(w, W * 0.9);
+        const margin = W * 0.05;
+        const roomToEdge =
+          anchor === "start" ? W - tx - margin : anchor === "end" ? tx - margin : 2 * Math.min(tx, W - tx) - margin;
+        const available = Math.min(Math.max(w, W * 0.9), Math.max(roomToEdge, 1));
         if (estimatedWidth > available) fontSize *= available / estimatedWidth;
-        const anchor = obj.align === "left" ? "start" : obj.align === "right" ? "end" : "middle";
-        const tx = anchor === "start" ? x : anchor === "end" ? x + w : x + w / 2;
         // Curved text (Pro/Creative collections' `curve` field — see curvedText.ts for the real,
         // per-glyph canvas renderer): this card is a lightweight live SVG preview, not a second
         // implementation of that glyph-by-glyph layout — approximating the arc with a single
