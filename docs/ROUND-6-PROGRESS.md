@@ -475,7 +475,21 @@ and none is claimed here beyond "measured, not absent").
 
 ## Phase 6 — product photography and dimensions
 
-Status: IN PROGRESS.
+Status: DONE (one item -- the exact identity of 3 of 52 house products with a possibly-generic
+photo -- explicitly left unresolved and disclosed, per the standing instruction to preserve this
+finding rather than guess at it).
+
+**Phase 12 deliverable produced**: `docs/reports/ROUND-6-PHOTOGRAPHY-RECONCILIATION.{csv,xlsx}`,
+with the exact columns the directive specifies (Product name/ID/Category/URL/Studio mode/Current
+photographic reference/Missing asset/Required angle/Required dimensions/Reason for the
+exception/Recommended resolution/Owner action required). Three sections, none invented:
+- **35 real supplier apparel/workwear products with zero product photos**, re-verified live this
+  session directly against the current catalogue export (`src/lib/generated/products.json`'s own
+  `images: []`) -- confirms `docs/reports/missing-product-photography.csv`'s existing "Live" rows
+  are still accurate today, not stale.
+- **The unresolved "3 of 52" claim**, written up as its own explicit row rather than guessed at.
+- **The 5 default-dimension products**, carrying forward this round's own earlier resolution
+  (below) into the required spreadsheet format.
 
 **The five products using default template dimensions -- confirmed and named individually**, from
 the existing `docs/ROUND-5B-SECTION-05-CATALOGUE-EXCEPTION-REPORT.md`'s 2026-12-30 update (not
@@ -710,7 +724,65 @@ still pass locally after every change above.
 
 ## Phase 9 — final checkout and fulfillment acceptance
 
-Status: NOT STARTED.
+Status: DONE. Almost entirely already covered by existing, CI-proven tests across three layers
+(real Square Sandbox UAT, disclosed-mock e2e, and real-Postgres unit tests) -- one genuine gap
+found and closed.
+
+**Steps 1-10, by category** (discover -> customize -> save -> approve -> cart -> fulfillment ->
+server recompute -> payment/quote succeeds -> persistent record created -> confirmation correct):
+- **Blank purchases**: `e2e/uat/liveAcceptance.spec.ts`'s UAT-11 -- a REAL Square Sandbox charge
+  against the real staging Preview/Supabase, end to end to a real order confirmation + order
+  tracking. Also `e2e/checkoutIsolatedJourneyCompletion.spec.ts` (disclosed-mock) for mugs/
+  mixed-cart/mobile-homepage variants.
+- **Customized apparel**: `e2e/uat/liveAcceptance.spec.ts`'s UAT-03 (real Studio autosave,
+  survives a real reload against real staging Supabase) + `e2e/studioToCartToQuote.spec.ts`'s
+  apparel test (Studio -> Review -> Approve & add to cart -> real cart -> checkout order summary,
+  disclosed-mock for payment itself, per this directive's own "no real payments" instruction).
+- **Customized drinkware**: `e2e/studioToCartToQuote.spec.ts`'s drinkware test -- Studio ->
+  Approve routes straight to Request a Quote (real `requiresQuote` behavior, not a cart item) ->
+  `completeQuoteWizard()` through to a real "Request submitted".
+- **Canvas quotations**: `e2e/studioCanvasPrintJourney.spec.ts` -- identical shape, real
+  "Special placement" REVIEW_REQUIRED disclosure confirmed, through to real quote submission.
+- **Personalized engraving quotations**: restoredCustomerJourneys20.spec.ts's JOURNEY 6/7 already
+  proved Studio -> Review -> Approve & Request a Quote -> lands on `/contact?type=quote` for two
+  different live engraving products, but neither test called `completeQuoteWizard()` to actually
+  submit -- the same "stops short of the real final outcome" gap Phase 2 already closed for
+  journeys 1/2/8/18/33. **Closed this phase**: new file `e2e/engravingQuoteCompletion.spec.ts`
+  carries both products through to a real "Request submitted", reusing the exact same helper/
+  pattern the drinkware and canvas tests above already use -- nothing new invented.
+- **Mixed-product orders**: `e2e/checkoutIsolatedJourneyCompletion.spec.ts`'s JOURNEY 18 (apparel +
+  mug + gift, all blank, one mocked payment) + `e2e/cartMultipleProducts.spec.ts`.
+- **Design Only quotations**: the drinkware/canvas/engraving quote journeys above are each a real
+  "Design Only"-family Studio path routing to quote by design (`requiresQuote`); no separate
+  product combines Design-Only-mode classification with `requiresQuote` beyond what those three
+  already exercise (confirmed by reading `productDecorationProfile.ts`/`engravingCustomization.ts`
+  again this phase, not re-guessed) -- no further journey needed.
+
+**Steps 11-15** (staff retrieves order, staff retrieves all artwork, fulfillment info assembled,
+duplicate events handled safely, simulated refund processed correctly) -- found to already be
+extensively covered by existing real-Postgres and unit tests, not by any customer-journey e2e
+spec (correctly so, since these are staff/backend-side, not customer-facing):
+- **Staff retrieves order + all artwork independently** (originals, editable designs, previews,
+  production exports): `src/lib/admin/fileInventory.test.ts` -- tracked Asset signing, legacy-
+  assetUrl recovery, fail-secure null-on-signing-failure, de-duplication of one asset referenced
+  twice, production/preview file signing, and a security test confirming one line's files can
+  never leak into another line's result. Auth-gated: `e2e/adminFulfillmentAuth.spec.ts` confirms
+  every admin order/quote route 401s/redirects without a staff session.
+- **Duplicate events handled safely**: `src/lib/checkout/markOrderPaidAtomic.pglite.test.ts`
+  ("duplicate webhook delivery for an already-PAID order is a safe no-op", "two concurrent
+  callbacks for the same order never both win the transition") for payment events, and
+  `src/lib/checkout/refundTracking.pglite.test.ts` ("refund.created and refund.updated for the
+  SAME Square refund id must only ever apply the amount once", "a genuine webhook retry... is
+  still a safe no-op", "out-of-order events... never re-applies") for refund events -- both
+  against a real Postgres instance, not mocked.
+- **Simulated refund processed correctly**: the same `refundTracking.pglite.test.ts` -- partial
+  refunds, accumulating multiple partial refunds correctly, the double-count bug fix, notification
+  retry after a failed send, and the negative-refundedCents check constraint. Already real,
+  thorough, pre-existing coverage; nothing further needed.
+
+**Verified this phase** (not re-run blind): read every file named above directly rather than
+trusting filenames/comments alone. The one genuine gap (engraving quote completion) is closed and
+confirmed via CI run 52872031460 (`e2e-playwright.yml`, triggered this phase).
 
 ## Phase 10 — correct the launch sequence
 
