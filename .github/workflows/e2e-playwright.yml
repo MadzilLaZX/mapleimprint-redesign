@@ -139,7 +139,25 @@ jobs:
           # Chrome, Mobile Chrome -- see strategy.matrix above). TEST_FILE may be space-separated
           # (Playwright's CLI accepts multiple file args); workflow_dispatch's single-file input
           # still works unchanged since it just splits into a one-element array.
-          TEST_FILE: ${{ github.event_name == 'workflow_dispatch' && inputs.test_file || 'e2e/restoredCustomerJourneys20.spec.ts e2e/visualResponsiveSweep.spec.ts' }}
+          #
+          # REAL BUG FOUND AND FIXED (Round 6 Phase 9): the previous expression was
+          # `github.event_name == 'workflow_dispatch' && inputs.test_file || '<2-file fallback>'`.
+          # GitHub Actions treats an empty string as falsy in `&&`/`||`, exactly like JavaScript --
+          # so on EVERY workflow_dispatch run where test_file was left blank (its own documented
+          # "run the whole suite" meaning, per that input's description above), `true && ''`
+          # evaluated to `''`, and `'' || '<2-file fallback>'` then silently fell through to the
+          # SAME two hardcoded files a push-triggered bootstrap run uses -- never "the whole
+          # suite" the input promised. Confirmed live: a `gh workflow run e2e-playwright.yml
+          # --ref ...` call with no explicit `-f test_file=...` (run 52872031460) only ever ran
+          # restoredCustomerJourneys20.spec.ts + visualResponsiveSweep.spec.ts, silently skipping
+          # every other spec file in e2e/ -- including a brand-new file added that exact run. Any
+          # earlier "confirmed passing in e2e-playwright.yml" claim this round that did NOT pass
+          # an explicit test_file is suspect unless the file in question happened to be one of
+          # those same two. Fixed by branching on event_name directly instead of relying on
+          # falsy-string fallthrough: a push event always uses the fixed bootstrap subset; any
+          # other (workflow_dispatch) event uses inputs.test_file exactly as given, blank or not --
+          # so leaving it blank now genuinely runs the whole e2e/ suite as documented.
+          TEST_FILE: ${{ github.event_name == 'push' && 'e2e/restoredCustomerJourneys20.spec.ts e2e/visualResponsiveSweep.spec.ts' || inputs.test_file }}
           TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.test_filter || '' }}
           TEST_PROJECT: ${{ matrix.project }}
         run: |
