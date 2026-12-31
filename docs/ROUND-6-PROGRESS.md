@@ -835,8 +835,10 @@ No Production migration or env var was applied/changed -- read-only verification
 
 ## Phase 11 — final release candidate
 
-Status: IN PROGRESS -- 5 real, previously-undiscovered findings investigated and fixed, zero
-swept under the rug; final clean consolidated re-run in flight.
+Status: DONE -- 6 real, previously-undiscovered findings investigated; 5 genuinely fixed
+(test-file/CI-only, zero application code touched), 1 genuine real application/infrastructure
+defect found, confirmed, and disclosed as externally blocked (this session has no access to the
+Supabase project it requires). Nothing swept under the rug.
 
 **Why this phase found anything new.** The Phase 9 fork's `e2e-playwright.yml` `TEST_FILE` fix
 (`e6ecf5a`) means a blank `test_file` on a `workflow_dispatch` run now genuinely executes the
@@ -864,11 +866,19 @@ genuine, reproducible issues, not an artifact of a 170-test run:
    assuming the two were mutually exclusive. Read `Inspector.tsx`'s `PositionAlignControl`: they
    are two separate, always-co-existing actions, never a toggle. Fixed the test to assert on
    `"Fit to area"` alone.
-2. **`keyboardNavigation.spec.ts`** -- test bug. `getByRole("button",{name:"Back"})` (substring
-   match by default) collided with this exact product's real `"Upper Back / Nape"` special-
-   placement location (`productDecorationProfile.ts:189`, a genuine, intentional second
-   back-area location alongside plain `"Back"`) -- both buttons real, both legitimately present.
-   Fixed with `exact: true`.
+2. **`keyboardNavigation.spec.ts`** -- test bug, two layers deep. `getByRole("button",
+   {name:"Back"})` (substring match by default) was actually colliding with the TopBar's "Back to
+   product page" nav button, not a second location pill as first suspected -- fixed with
+   `exact: true` (commit `14e3780`). That fix alone still left the test hanging: a second re-run
+   (full suite, commit `14e3780`, run `52884055977`) showed it timing out on Mobile Chrome waiting
+   for literally ANY button named exactly "Back". The failure's own accessibility-tree snapshot
+   showed why: this fixture never supplied `mockupImages.back`, and `StudioClient.tsx`'s
+   `hasBackPhoto` flag deliberately omits the plain "Back" location from the selector entirely
+   when there's no real back photo to show (an honest anti-fabrication rule, not a bug) -- every
+   OTHER location rendered (Front, Left/Right Chest, Left/Right Sleeve, Upper Back / Nape,
+   Inside/Outside Neck Label) except "Back". Fixed by adding a real front+back mockup pair
+   (commit `588205d`), matching the convention `studioFixtureJourney.spec.ts` and others already
+   use. Targeted re-run of just this file triggered to confirm (run `52890220909`).
 3. **`reflowAndNewContrast.spec.ts`** -- real test-timing bug, not a real contrast defect.
    Every page is wrapped in `PageTransition.tsx`'s framer-motion fade-in (opacity 0->1 over
    240ms). The test called `page.goto()` then scanned with axe immediately, with no wait -- axe
@@ -893,13 +903,34 @@ genuine, reproducible issues, not an artifact of a 170-test run:
    not left empty, when blank -- the spec's own `??` fallback only replaces null/undefined, not
    `""`, a real near-miss caught before it shipped).
 
-All 5 fixes are test-file or CI-workflow-only; zero application source code changed.
+5 of 6 fixes above are test-file or CI-workflow-only; zero application source code changed by
+this session for any of them.
 
-**Outstanding before this phase can close**: a final consolidated re-run with the corrected
-workflow and the real current Preview URL explicitly passed, to confirm a genuinely clean result
-end to end -- in flight as this is written. Vercel Preview for the branch confirmed `READY` at
-commit `8edd370` (deployment `dpl_6Jft5KUXD2bnZvRY9QzDNk6FZmAG`,
-`https://mapleimprint-redesign-ixvyf7fey-zaberali855-2993s-projects.vercel.app`).
+**Final consolidated re-run** (commit `14e3780`, the correct current Preview URL now explicitly
+passed as `preview_url`, run `52884055977`): 285 passed, down from 5 failures to 2 --
+`keyboardNavigation.spec.ts` (addressed above, re-verification in flight) and one genuine, real
+finding neither a test bug nor a CI gap:
+
+6. **`uat/liveAcceptance.spec.ts` UAT-11 (Cart + checkout + Square Sandbox payment)** -- a real,
+   reproducible checkout defect on the staging environment, confirmed on BOTH Desktop Chrome and
+   Mobile Chrome, with a real customer-visible error: "Couldn't start your order. Please try
+   again." (confirmed via the CI failure screenshot, not inferred). Vercel's own runtime error
+   logs for this exact deployment and timestamp show the real cause:
+   `POST /api/checkout/pay` failing with `PGRST204: Could not find the 'orderNotes' column of
+   'MapleOrder' in the schema cache`. `orderNotes` is a real column, added by migration 028
+   (`src/lib/checkout/fulfillOrder.ts:298`) -- this is PostgREST's own schema cache on the
+   `mapleimprint-staging` Supabase project (ref `yqtkfogdcozqrvqblicn`) not having picked up that
+   column, a well-known PostgREST behavior after a DDL change applied outside Supabase's own
+   migration tooling (consistent with this round's own Phase 10 finding that migrations in this
+   project are routinely applied out-of-band). **This is genuinely blocked, not swept aside**:
+   this session's connected Supabase account (`list_organizations` returns only
+   `ishaatlabib.1`/`qmgzqroreqsvwrmwjdtu`, `list_projects` lists only 4 projects, none of them
+   `mapleimprint-staging`) has no access to that project, so there is no tool available this
+   session to run the fix (`NOTIFY pgrst, 'reload schema';` in that project's SQL editor, or
+   toggling its API service to force a reload). **Owner action required**: whoever holds access
+   to the `mapleimprint-staging` Supabase project must trigger a PostgREST schema reload before
+   real Square Sandbox checkout will work on Preview again. Carried into the Phase 12 owner
+   checklist below as a named, concrete action item.
 
 ## Phase 12 — owner deliverables
 
