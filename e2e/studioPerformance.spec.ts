@@ -1,4 +1,4 @@
-import { test, expect, type CDPSession, type Page } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { installStudioMocks } from "./studioMocks";
 import { SYNTHETIC_TEST_IMAGE } from "./helpers";
 
