@@ -781,8 +781,32 @@ spec (correctly so, since these are staff/backend-side, not customer-facing):
   thorough, pre-existing coverage; nothing further needed.
 
 **Verified this phase** (not re-run blind): read every file named above directly rather than
-trusting filenames/comments alone. The one genuine gap (engraving quote completion) is closed and
-confirmed via CI run 52872031460 (`e2e-playwright.yml`, triggered this phase).
+trusting filenames/comments alone.
+
+**A real CI bug was found and fixed while trying to validate the new engraving test**:
+`.github/workflows/e2e-playwright.yml`'s `TEST_FILE` env expression was
+`github.event_name == 'workflow_dispatch' && inputs.test_file || '<2-file push-bootstrap
+fallback>'`. GitHub Actions treats an empty string as falsy in `&&`/`||` -- so on every
+`workflow_dispatch` run where `test_file` was left blank (that input's own description says
+blank means "run the whole suite"), the expression silently fell through to the SAME 2-file
+fallback a push-triggered bootstrap run uses. Confirmed live: triggering this workflow with no
+explicit `test_file` (run 52872031460) only ever ran `restoredCustomerJourneys20.spec.ts` +
+`visualResponsiveSweep.spec.ts` -- "140 passed" looked like a healthy result but silently never
+touched the new `e2e/engravingQuoteCompletion.spec.ts` file, or most of the rest of `e2e/`, at
+all. **This means any earlier "confirmed passing in e2e-playwright.yml" claim anywhere in this
+round's history that did not pass an explicit `-f test_file=...` is suspect** unless the file in
+question happened to be one of those same two -- it was NEVER actually exercised, CI's green
+checkmark notwithstanding. Fixed (commit on this branch) by branching on `event_name` directly
+instead of relying on falsy-string fallthrough, so a blank `test_file` on a genuine
+`workflow_dispatch` run now really does run the whole suite, matching the input's own
+documentation. Re-triggered with an explicit `-f test_file=e2e/engravingQuoteCompletion.spec.ts
+-f project=all` afterward (run **52874461888**, success, both Desktop Chrome and Mobile Chrome,
+"2 passed" each, the real engraving-quote-completion tests this time, confirmed by log) -- this
+is the real, trustworthy confirmation for this phase's one closed gap. The fix's own blank-input
+("run the whole suite") path has not been independently re-exercised this session (a full-suite
+run is expensive and wasn't otherwise needed this phase) -- correct by direct inspection of the
+one-line branch, but disclosed as not live-proven, same honesty standard as everywhere else in
+this document.
 
 ## Phase 10 — correct the launch sequence
 
