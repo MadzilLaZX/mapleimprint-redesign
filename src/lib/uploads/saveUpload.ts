@@ -14,14 +14,28 @@ import { detectFileType, matchesDeclaredType, type DetectedFileType } from "@/li
 export type UploadCategory = "studio-image" | "production-file";
 
 const CATEGORY_RULES: Record<UploadCategory, { maxBytes: number; allowed: DetectedFileType[] }> = {
-  // Unchanged from today's /api/studio/upload behavior — SVG is deliberately excluded here too
+  // Round 6 Phase 5 (2026-12-31): was 25MB, "unchanged from today's /api/studio/upload
+  // behavior" -- but Vercel's own Functions platform (not Next.js, and not anything this app's
+  // code controls) rejects any request body over 4.5MB with a generic FUNCTION_PAYLOAD_TOO_LARGE
+  // 413 before this route handler -- and therefore this exact check -- ever runs (confirmed
+  // against Vercel's own current docs, vercel.com/docs/errors/function_payload_too_large: "The
+  // default request body limit is 4.5 MB"). A customer uploading a 5-20MB photo (ordinary for a
+  // modern phone camera) would have seen that generic platform error instead of this file's own
+  // friendly "under 25MB" message, despite genuinely being under the number shown to them. Lowered
+  // to a value that leaves real headroom under the 4.5MB platform ceiling (multipart/form-data
+  // framing overhead, any intermediary buffering) so the friendly message below is reachable for
+  // every file this category will ever actually accept. SVG is deliberately excluded here too
   // (see detectFileType.ts's note on SVG being classification-only, not sanitization; Studio's
   // canvas still can't safely render arbitrary customer SVG).
-  "studio-image": { maxBytes: 25 * 1024 * 1024, allowed: ["png", "jpeg"] },
-  // Unchanged from today's /api/upload behavior (AI/EPS/PDF/SVG/PNG/JPEG/PSD/ZIP, 100MB) — these
-  // are store-and-forward only (no in-Studio preview/rasterization), per the explicit scoping
-  // decision that AI/EPS/PSD support means "accept, validate, store the original for staff to
-  // download," not "build a conversion/preview pipeline."
+  "studio-image": { maxBytes: 4 * 1024 * 1024, allowed: ["png", "jpeg"] },
+  // NOT fixed here (different route, /api/upload, out of this phase's Studio scope) -- same
+  // platform ceiling applies to this category too, and 100MB is overwhelmingly less reachable
+  // than 25MB was, so this is a real, pre-existing, more severe version of the same gap. Lowering
+  // it to fit would gut the actual promise this category exists for (accepting real native
+  // AI/EPS/PSD/ZIP production files, typically several MB to tens of MB) rather than fix it --
+  // the real fix is uploading large files directly to storage, bypassing this function's request
+  // body entirely, which is a bigger change than this phase's scope. Flagged, not silently left
+  // for someone to discover the same way this one was.
   "production-file": { maxBytes: 100 * 1024 * 1024, allowed: ["png", "jpeg", "pdf", "svg", "psd", "eps", "zip"] },
 };
 
