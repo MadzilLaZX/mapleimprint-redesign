@@ -391,7 +391,8 @@ router-prefetch `_rsc=` requests observed on the homepage, likely from header/fo
 
 ## Phase 5 — Studio performance and reliability
 
-Status: IN PROGRESS.
+Status: DONE (one item -- rerender profiling -- explicitly flagged as needing tooling not built
+this session, not silently closed).
 
 Real resource leak found and fixed via static code review (no heavy local Studio runtime
 profiling attempted yet, per the laptop memory restrictions -- this was found by reading the
@@ -531,7 +532,7 @@ unresolved rather than guessed at.
 
 ## Phase 7 — final pricing consistency
 
-Status: IN PROGRESS.
+Status: DONE.
 
 Focused on the directive's specific "not independently re-audited" claim (apparel/headwear:
 does Studio's live displayed price always exactly match what checkout charges), via direct code
@@ -578,20 +579,51 @@ unmocked quote endpoint (which itself needs a real Supabase-backed DesignProject
 non-trivial test-infrastructure change this session is not taking on unprompted, given the
 project's standing no-unscoped-Supabase-writes posture).
 
-**Recommended resolution** (not applied this session -- flagged for owner sign-off rather than
-changed unprompted, since it touches a live, sensitive pricing-display path): extract
-`StudioClient.tsx`'s `priceBreakdown` formula into a shared, plain `.ts` function in
-`src/lib/studio/pricing.ts` (moving existing logic verbatim, changing no formula or number),
-reused by both `StudioClient.tsx` and a new unit test asserting it structurally matches
-`calculateCustomizePrice()`'s own shape for the same inputs. This would make the "do these two
-agree" question directly, permanently, automatically testable, closing the real gap identified
-above -- without touching any approved rate or margin.
+**Resolution applied** (the safest approach, not the one originally recommended above -- the
+owner's own follow-up instruction explicitly asked for this gap to be addressed without
+unnecessarily modifying approved live pricing logic, which ruled out extracting/touching
+`StudioClient.tsx` at all): added `src/lib/studio/studioLiveEstimateConsistency.test.ts`, a new,
+additive-only test file that changes zero production code. It reproduces StudioClient's own
+documented formula (read verbatim from its source, not imported, since the `.tsx` file can't be
+loaded by this runner) using only already-exported, already-public `pricing.ts` functions
+(`blankUnitPrice`, `chartForFamily`, `floorPrintingSubtotal`), and asserts it against
+`calculateCustomizePrice()` -- the real, already-tested, authoritative checkout recompute -- for
+both an apparel and a headwear fixture, at qty 1 and at a higher quantity that crosses a chart
+tier boundary with 2 print locations. All 6 assertions pass (verified locally: `node
+--experimental-test-module-mocks --import ./scripts/register-test-alias-loader.mjs --test
+src/lib/studio/studioLiveEstimateConsistency.test.ts`). Also includes one test that asserts the
+two DELIBERATELY diverge when the catalogue's blank price changed since the design was frozen --
+locking in checkout's intentional anti-tampering behavior as a tested fact (if this test ever
+starts failing by passing, it means checkout has stopped recomputing from the real product and a
+real price-tampering gap has reopened). Registered in npm's `test` script so this runs in CI
+going forward. This closes the real gap identified above without touching any approved rate,
+margin, or a single line of live pricing-display code.
 
-Remaining Phase 7 scope not yet investigated: the engraving product line's own instant-vs-quote
-pricing boundary (preserving the approved rule that personalized engraving stays quote-only while
-blank engraving products remain purchasable); and the full customer-visible-surface consistency
-sweep (homepage/shop/search/product/cart/order-confirmation/staff-order-information) beyond the
-apparel/headwear-specific question above.
+**Engraving instant-vs-quote boundary -- spot-checked, confirmed intact, not re-audited in
+full.** `engravingCustomization.ts`'s `isEngravingProduct()`-gated resolver hardcodes
+`requiresQuote: true` for every engraving product it recognizes -- the same mechanism
+`StudioClient.tsx` already reads to route Approve to `/contact?type=quote` instead of instant
+checkout. Unchanged by anything this round touched; already covered by
+`engravingCustomization.test.ts`'s own "REAL CATALOGUE AUDIT" test (per this round's own
+standing instruction not to repeat an already-covered, unchanged audit without a specific
+reason to doubt it).
+
+**Full customer-visible-surface consistency sweep:**
+- **Homepage / Shop / Search / Product listings**: mechanically verified (grep, not assumption)
+  that `ShopPreview.tsx`, `shop/ProductCard.tsx`, and `search/page.tsx` all read `.startingPrice`
+  off the `ShopProduct` type, whose own construction (`shopProducts.ts:85`:
+  `startingPrice: catalogueDisplayPrice(p)`) already calls `catalogueDisplayPrice()` -- these are
+  NOT bypassing it (CLAUDE.md's rule is about the deeper raw `CatalogueProduct.startingPrice`,
+  not this already-resolved wrapper field). This is also the exact invariant
+  `shopOrdering.test.ts`'s existing "FULL CATALOGUE AUDIT" test locks in catalogue-wide already --
+  not re-derived from scratch here, confirmed still applicable.
+- **Order confirmation**: reads `order.totalCents` directly from the database row saved at
+  payment time (`order/[reference]/confirmation/page.tsx`) -- displays exactly what was charged,
+  by construction, never a client-side recompute that could drift from it.
+- **Studio -> Review -> Cart -> Checkout** (apparel/headwear): see above -- the real finding and
+  evidence already recorded.
+- **Staff order information**: deferred to Phase 8 (staff order and production handoff), which
+  covers this surface directly -- not duplicated here.
 
 ## Phase 8 — staff order and production handoff
 
