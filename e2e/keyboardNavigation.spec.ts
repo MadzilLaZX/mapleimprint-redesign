@@ -9,12 +9,22 @@ import { installCheckoutQuoteMock } from "./helpers";
  *  keyboard simulation) -- that remains unverified and is named as such in the checkpoint. */
 
 test("Studio: select an object via the Layers panel, then resize, rotate, and switch design sides without a mouse click", async ({ page }) => {
+  // mockupImages.back is required, not cosmetic: StudioClient.tsx's hasBackPhoto flag deliberately
+  // removes the plain "Back" location from the selector entirely when no real back photo is
+  // supplied (an honest, intentional anti-fabrication rule, not a bug) -- confirmed via this exact
+  // test's own CI failure, whose accessibility-tree snapshot showed every OTHER location rendered
+  // (Front, Left/Right Chest, Left/Right Sleeve, Upper Back / Nape, Inside/Outside Neck Label) but
+  // never "Back", because this fixture never provided one.
   await installStudioMocks(page, {
     sideType: "front",
     productSlug: "allpro-men-s-pro-lock-performance-t-shirt",
     categorySlug: "custom-apparel",
     subcategorySlug: "t-shirts",
     productName: "AllPro Men's Pro Lock Performance T-Shirt",
+    mockupImages: {
+      front: "https://cdn.ssactivewear.com/Images/Color/115024_f_fm.jpg",
+      back: "https://cdn.ssactivewear.com/Images/Color/115024_b_fm.jpg",
+    },
   });
   await page.goto("/products/custom-apparel/t-shirts/allpro-men-s-pro-lock-performance-t-shirt");
   await page.getByRole("button", { name: /^Increase .* quantity$/ }).first().click();
