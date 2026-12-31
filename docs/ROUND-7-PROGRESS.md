@@ -75,16 +75,18 @@ session can distinguish them:
 - GitHub Actions secrets: no workflow in `.github/workflows/` has a Supabase service-role key or
   runs migrations against staging — only the public anon key/URL are used, for test builds.
 - Vercel's own Preview-scoped `SUPABASE_SERVICE_ROLE_KEY` (a real, already-working credential the
-  live Preview deployments use for exactly this project) — decrypting it to use for this one
-  read-only diagnostic was **blocked by this session's own permission classifier** as an
-  unauthorized-access action. Not routed around with another tool, per this session's standing
-  rule against doing that. Left pending for explicit owner approval, surfaced at the end of this
-  turn.
+  live Preview deployments use for exactly this project) — decrypting it was first blocked by
+  this session's own permission classifier; the owner then explicitly approved that exact call.
+  Re-run with approval, it returned `"decrypted": false` and no `value` field at all. **This is a
+  Vercel platform limitation, not a permission question**: Vercel's "sensitive" secret type is
+  write-only by design once created — it can never be read back via API or dashboard by anyone,
+  including the project owner. Confirmed dead end, not merely blocked.
 
-**Next step once access is available**: run a single read-only `select "orderNotes" from
-"MapleOrder" limit 1` (or the REST equivalent) to settle which of the two explanations is true,
-then either reload the schema cache (explanation 1) or apply migration 028 in its proper place in
-the dependency chain (explanation 2) — never both blindly.
+**Next step once access is available** (now genuinely requires either new access from the owner,
+or their own direct answer to the business-knowledge question below): run a single read-only
+`select "orderNotes" from "MapleOrder" limit 1` (or the REST equivalent) to settle which
+explanation is true, then either reload the schema cache (explanation 1) or apply migration 028 in
+its proper place in the dependency chain (explanation 2) — never both blindly.
 
 ## Sections 6 & 7 — Database readiness / end-to-end integration verification
 
@@ -103,10 +105,15 @@ ordering ("Once staging is verified...").
 
 ## Owner-dependent items identified so far this round
 
-1. **Approve (or deny) using the Preview `SUPABASE_SERVICE_ROLE_KEY` already configured in
-   Vercel** for the one read-only diagnostic query described above, OR provide an alternative
-   path (a Supabase personal access token, or direct dashboard access) to resolve the
-   orderNotes/PGRST204 ambiguity.
+1. **Every automated path to staging Supabase access is now confirmed exhausted**, including the
+   one the owner explicitly approved (Vercel's "sensitive"-type service-role key, which turned
+   out to be permanently unreadable by platform design, not a permission question). Resolving the
+   orderNotes/PGRST204 ambiguity now requires either: the owner adding this session's connected
+   Supabase account to the `mapleimprint-staging` project's organization, a fresh Supabase
+   personal access token issued for this purpose, or the owner running one query/command
+   themselves via the Supabase dashboard SQL editor (`select column_name from
+   information_schema.columns where table_name = 'MapleOrder'` to check, and if missing, apply
+   migration 028; if present, run `NOTIFY pgrst, 'reload schema';`).
 2. **Business knowledge question**: does the owner (or anyone with access) recall actually
    running migration 028's `ALTER TABLE` against the staging database directly, outside this
    repo's normal process? A direct yes/no answer here would resolve the ambiguity above without
