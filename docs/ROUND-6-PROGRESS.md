@@ -411,11 +411,6 @@ gated behind a `cancelled` flag, no DOM attachment, nothing left to dispose); no
 usage anywhere in the codebase (so "Object URL cleanup" has nothing to find -- the codebase
 simply doesn't use that API).
 
-Remaining Phase 5 items not yet investigated: initial editor load time, large artwork uploads,
-repeated Studio navigation, autosave frequency, unnecessary rerenders, mobile interaction
-responsiveness, slow-network recovery, and the disposable-test-project measurement approach
-itself for all 5 Studio modes (Apparel/Drinkware/Canvas/Engraving/Design Only).
-
 Added a real, isolated measurement spec (`e2e/studioPerformance.spec.ts`, commit `e29b7a0`) --
 the "safe isolated measurement approach" the directive asks for, reusing the existing mocked,
 disposable-project pattern every other Studio e2e spec already uses (no real Supabase writes, no
@@ -423,8 +418,59 @@ real customer records). Measures initial editor load time (smoke-level ceiling, 
 target) and JS heap growth via CDP's Performance/HeapProfiler domains across two back-to-back
 batches of 5 image upload/delete cycles each, asserting the growth SHAPE plateaus rather than
 continuing at the same or a worse rate (the actual leak signature) -- not a fixed absolute memory
-number, which a single CI runner can't reliably support as a cross-run budget. Validation
-triggered: run 52860201188 (in progress at time of writing).
+number, which a single CI runner can't reliably support as a cross-run budget. Confirmed passing
+on real CI (run 52860201188, both Desktop and Mobile Chrome success) -- this doubles as real
+evidence that cycling uploads 10x doesn't leak, independent of the texture fix above.
+
+**Large artwork uploads -- real bug found and fixed.** `saveUpload.ts`'s `studio-image` category
+allowed files up to 25MB client-side, but Vercel's own Functions platform (confirmed against
+Vercel's current documentation via `search_vercel_documentation`, not assumed from training data,
+per this project's own standing "verify, don't assume" discipline) rejects any request body over
+**4.5MB** with a generic `FUNCTION_PAYLOAD_TOO_LARGE` 413 -- before this route handler, and
+therefore this file's own friendly "under 25MB" message, ever runs. A customer uploading an
+ordinary 5-20MB modern-phone photo would have hit that generic platform error despite being well
+under the number Studio itself advertised. Fixed (commit `7d06936`): lowered to 4MB, which leaves
+real headroom under the platform ceiling. A related, more severe, pre-existing version of the
+same gap exists in the separate `production-file` category (100MB, used by `/api/upload`, the
+quote wizard's file-attach step, outside Studio/this phase's scope) -- flagged in the code
+comment rather than silently left, since the real fix there (direct-to-storage upload bypassing
+the function body entirely) is a bigger change than lowering a number would responsibly cover.
+Also found and fixed in passing: `saveUpload.test.ts` existed but was never actually registered
+in npm's `test` script, so it was never run by CI -- added it, confirmed all 8 of its existing
+tests still pass locally with the corrected limit (`node --experimental-test-module-mocks
+--import ./scripts/register-test-alias-loader.mjs --test src/lib/uploads/saveUpload.test.ts`).
+
+**Repeated Studio navigation, autosave frequency, slow-network recovery -- investigated via
+direct code reading, found sound, no fix needed:**
+- Autosave debounces at 900ms (`AUTOSAVE_DELAY_MS`), always clears its own prior timer before
+  setting a new one, is torn down on unmount, and `flushPendingSave()` fires a still-pending save
+  immediately rather than waiting it out (used by both the Approve-and-add-to-cart flow and a
+  `beforeunload` handler) -- no excessive-frequency or leaked-timer concern found.
+- Save failures retry with bounded backoff (`SAVE_RETRY_DELAYS_MS`: 1s, 3s, 8s -- 4 attempts
+  total, never unbounded), a 409 (design already finalized) correctly stops retrying rather than
+  fighting the server, and final failure sets a visible `"error"` save-status state plus the
+  `beforeunload` warning rather than failing silently.
+- No `setInterval`/realtime subscription/WebSocket of any kind exists in `StudioClient.tsx` --
+  less surface for a navigation-triggered leak than a typical "live" editor would have.
+
+**Mobile interaction responsiveness -- not re-audited.** Already covered by existing, currently-
+passing e2e specs (`studioMobileKeyboard.spec.ts`, `studioTouchGestures.spec.ts`,
+`studioWheelZoom.spec.ts`) -- per this round's own standing instruction not to repeat already-
+successful audits without a specific reason, and none was found.
+
+**Unnecessary component rerenders -- genuinely not resolvable from static reading alone.** No
+Studio component uses `React.memo` anywhere, which is a real observation, but asserting "too many
+rerenders" as a confirmed defect without actual React Profiler evidence would be exactly the kind
+of unverified claim this project's standing discipline (and this round's own directive) asks to
+avoid -- and introducing `memo()` wrapping speculatively, with no measured problem to fix, risks
+new staleness/closure bugs for no proven benefit. This would need the same kind of real,
+isolated, CI-based profiling instrumentation `studioPerformance.spec.ts` already established for
+memory -- a genuinely larger addition (React Profiler's `onRender` callback wired through a test
+build) not attempted this session; flagged as a concrete next step, not silently skipped.
+
+**Initial editor load time**: now measured for real by `studioPerformance.spec.ts` above (a
+15-second smoke ceiling, not a strict target -- no specific number was requested by the directive
+and none is claimed here beyond "measured, not absent").
 
 ## Phase 6 — product photography and dimensions
 
