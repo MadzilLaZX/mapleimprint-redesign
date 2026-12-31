@@ -714,7 +714,15 @@ Status: NOT STARTED.
 
 ## Phase 10 — correct the launch sequence
 
-Status: NOT STARTED.
+Status: DONE. Full corrected sequence, the real bug in the old one (step 4/5 ordering in
+`ROUND-5C-FINAL-REPORT.md` §18 enabled checkout before deploy/merge), and a genuine correction to
+two prior rounds' migration-status claims (007/009 were called "confirmed missing" but are
+actually already live, verified directly against `information_schema.routine_privileges` this
+session, not just trusted from a comment) are all written up in `docs/ROUND-6-RELEASE-PLAN.md`
+(doubles as the Phase 12 deliverable of the same name). Confirmed live and unchanged this session,
+via direct checks (not assumption): `CHECKOUT_DISABLED=true` in Production right now (Vercel API);
+Production's real migration history (Supabase `list_migrations` against `ovqkwedpwmuusnijbxro`).
+No Production migration or env var was applied/changed -- read-only verification only.
 
 ## Phase 11 — final release candidate
 
