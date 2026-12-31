@@ -878,7 +878,8 @@ genuine, reproducible issues, not an artifact of a 170-test run:
    OTHER location rendered (Front, Left/Right Chest, Left/Right Sleeve, Upper Back / Nape,
    Inside/Outside Neck Label) except "Back". Fixed by adding a real front+back mockup pair
    (commit `588205d`), matching the convention `studioFixtureJourney.spec.ts` and others already
-   use. Targeted re-run of just this file triggered to confirm (run `52890220909`).
+   use. Confirmed clean on a targeted re-run of just this file (run `52890220909`, "5 passed"
+   both Desktop Chrome and Mobile Chrome).
 3. **`reflowAndNewContrast.spec.ts`** -- real test-timing bug, not a real contrast defect.
    Every page is wrapped in `PageTransition.tsx`'s framer-motion fade-in (opacity 0->1 over
    240ms). The test called `page.goto()` then scanned with axe immediately, with no wait -- axe
@@ -908,7 +909,7 @@ this session for any of them.
 
 **Final consolidated re-run** (commit `14e3780`, the correct current Preview URL now explicitly
 passed as `preview_url`, run `52884055977`): 285 passed, down from 5 failures to 2 --
-`keyboardNavigation.spec.ts` (addressed above, re-verification in flight) and one genuine, real
+`keyboardNavigation.spec.ts` (addressed above, now confirmed clean) and one genuine, real
 finding neither a test bug nor a CI gap:
 
 6. **`uat/liveAcceptance.spec.ts` UAT-11 (Cart + checkout + Square Sandbox payment)** -- a real,
