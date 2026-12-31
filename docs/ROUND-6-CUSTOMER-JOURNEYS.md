@@ -32,16 +32,18 @@ payment — the real Next.js checkout route handler and SquarePaymentSection cli
 genuinely exercised, but no real Square account is ever invoked. This is stated plainly in each
 test file's own header comment, matching this codebase's existing honesty convention.
 
-## Separately in progress: Phase 9's isolated rehearsal
+## Also completed since: Phase 9's isolated rehearsal
 
-Round 6 Phase 9 is independently re-exercising a 15-step checkout-and-fulfillment rehearsal
+Round 6 Phase 9 independently re-exercised a 15-step checkout-and-fulfillment rehearsal
 (discover → customize → design approved → cart → fulfillment → server price recompute → payment
 → persistent order → confirmation → staff retrieval → artwork retrieval → fulfillment assembly →
 duplicate-event handling → refund) across seven journey categories (blank purchases, customized
 apparel, customized drinkware, canvas quotations, personalized engraving quotations, mixed-product
-orders, Design Only quotations). That work was still in progress at the time this document was
-written — see `docs/ROUND-6-PROGRESS.md`'s own Phase 9 section for its current, up-to-date result
-before treating this document as the final word on checkout/fulfillment coverage.
+orders, Design Only quotations). **Now DONE**: nearly all of it was already covered by existing
+CI-proven tests; one genuine gap (engraving quote journeys never reaching real submission) was
+closed with a new spec file. A real CI workflow bug was also found and fixed along the way — see
+`docs/ROUND-6-PROGRESS.md`'s Phase 9 and Phase 11 sections for the full detail, and
+`docs/ROUND-6-FINAL-REPORT.md` for the round-wide reconciliation.
 
 ## What this document did NOT do
 

@@ -935,10 +935,13 @@ finding neither a test bug nor a CI gap:
 
 ## Phase 12 — owner deliverables
 
-Status: IN PROGRESS. Four of the six required documents are already written and committed:
-`docs/ROUND-6-CUSTOMER-JOURNEYS.md` (`034016d`), `docs/ROUND-6-PERFORMANCE.md` and
-`docs/ROUND-6-VISUAL-REVIEW.md` (`a3d9545`), and `docs/ROUND-6-RELEASE-PLAN.md` (`e01434b`,
-written as part of Phase 10). The outstanding product photography spreadsheets are also done
-(`docs/reports/ROUND-6-PHOTOGRAPHY-RECONCILIATION.csv`/`.xlsx`, `99f40c9`). Remaining:
-`docs/ROUND-6-FINAL-REPORT.md` and `docs/ROUND-6-OWNER-CHECKLIST.md` -- both depend on Phase 11's
-result and are written immediately after it.
+Status: DONE. All 6 required documents produced: `docs/ROUND-6-CUSTOMER-JOURNEYS.md` (`034016d`,
+updated again after Phase 9/11 completed -- its stale "Phase 9 still in progress" note corrected),
+`docs/ROUND-6-PERFORMANCE.md` and `docs/ROUND-6-VISUAL-REVIEW.md` (`a3d9545`), and
+`docs/ROUND-6-RELEASE-PLAN.md` (`e01434b`, written as part of Phase 10). The product photography
+spreadsheets are also done (`docs/reports/ROUND-6-PHOTOGRAPHY-RECONCILIATION.csv`/`.xlsx`,
+`99f40c9`). `docs/ROUND-6-FINAL-REPORT.md` (the full 12-phase reconciliation, distinguishing
+completed/partially completed/unresolved/externally blocked per the standing instruction) and
+`docs/ROUND-6-OWNER-CHECKLIST.md` (written for a non-technical owner, each remaining action
+covering what/why/who/where/what's-needed/how-to-confirm/deployment-blocking/payment-blocking, no
+credentials or commercially sensitive detail) are both written, following Phase 11's completion.
