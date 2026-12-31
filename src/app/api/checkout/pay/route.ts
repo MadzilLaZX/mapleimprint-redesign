@@ -341,6 +341,12 @@ export async function POST(request: Request) {
           designProjectId: l.designProjectId,
           designFrozenRevision: l.designFrozenRevision,
           designSnapshot: l.designSnapshot,
+          // Round 6 Phase 8: l.supplierRef is ready (see PricedCartLine's own doc comment) but
+          // deliberately NOT written here yet -- MapleOrderLine has no supplierCode/supplierName/
+          // supplierProductReference/supplierSku columns in any live database today (migration
+          // 029_order_line_supplier_reference.sql is prepared, not applied, per this repo's
+          // standing convention). Writing them here before that migration is applied would 400 on
+          // every single checkout. Wire this back in in the same change that applies 029.
         })),
       );
       if (linesError) {

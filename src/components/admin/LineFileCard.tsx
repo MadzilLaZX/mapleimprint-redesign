@@ -7,10 +7,22 @@ function formatBytes(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Round 6 Phase 8: the real wholesale-supplier identity for this line, when one is on file.
+ *  STAFF-ONLY -- pass this prop only from the admin order page, never from a customer-facing
+ *  caller (the order-confirmation/quote-status pages), since it names Maple Imprint's own
+ *  supplier relationships and product sourcing, which is commercially sensitive. `undefined`
+ *  (the default) renders nothing, same as today. */
+export interface SupplierInfo {
+  supplierCode: string;
+  supplierName: string | null;
+  supplierProductReference: string | null;
+  supplierSku: string | null;
+}
+
 /** Shared by the admin order and quote detail pages — one line's worth of the four file
  *  categories (Asset/Design/Production/Preview), or the Designer's Choice brief when there's no
  *  design at all yet (never fabricated, see buildFileInventory). */
-export function LineFileCard({ line }: { line: LineFileInventory }) {
+export function LineFileCard({ line, supplierInfo }: { line: LineFileInventory; supplierInfo?: SupplierInfo | null }) {
   const hasDesign = Boolean(line.designProjectId);
   const hasBrief = Boolean(line.assistanceBrief);
   // Designer's Choice lines have no design project, but can still have a real uploaded asset
@@ -36,11 +48,22 @@ export function LineFileCard({ line }: { line: LineFileInventory }) {
           </span>
         )}
       </div>
-      {/* Round 5C Phase 10: the category is the one reliable "which supplier/sourcing path" signal
-          already stored for every catalogue-sourced line -- not a dedicated supplier field (none
-          exists yet without a migration), but enough for staff to know where to source/produce
-          this line from without cross-referencing the live catalogue separately. */}
       {line.categorySlug && <p className="mt-1 text-xs text-muted">Category: {line.categorySlug}</p>}
+      {/* Round 6 Phase 8: the real per-line supplier reference the Round 5C Final Report flagged
+          as missing (category alone was the only "which supplier" signal before this). Still
+          genuinely null for every order today -- the catalogue export doesn't resolve this field
+          yet (see docs/ROUND-6-PROGRESS.md's Phase 8 section) -- shown honestly rather than
+          falling back to a guess. */}
+      {supplierInfo !== undefined &&
+        (supplierInfo ? (
+          <p className="mt-1 text-xs text-muted">
+            Supplier: {supplierInfo.supplierName ?? supplierInfo.supplierCode}
+            {supplierInfo.supplierProductReference ? ` · Style ${supplierInfo.supplierProductReference}` : ""}
+            {supplierInfo.supplierSku ? ` · SKU ${supplierInfo.supplierSku}` : ""}
+          </p>
+        ) : (
+          <p className="mt-1 text-xs text-muted">Supplier: none on file for this line.</p>
+        ))}
 
       {!hasDesign && !hasBrief && !hasAssets && <p className="mt-3 text-sm text-muted">No design yet — blank item.</p>}
 

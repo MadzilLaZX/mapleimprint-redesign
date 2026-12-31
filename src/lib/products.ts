@@ -170,10 +170,14 @@ export interface CatalogueProduct {
   productOptions?: { name: string; values: string[]; note?: string }[];
   /** Per-unit shipping weight in pounds, for Canada Post rate requests. For supplier (SanMar/S&S)
    *  products, populated by export-products-for-frontend.mjs's resolveShippingWeightLb() -- null
-   *  until migration 008 is applied AND the backfill script runs (neither has happened as of this
-   *  writing; every supplier product exports null today), and even then only when the winning
-   *  offer's own supplier confirmed the unit (hasAuthoritativeUnitWeight() in normalizeWeight.ts --
-   *  never an 'inferred' value). For house/Joto products, always undefined -- unlike apparel,
+   *  until the export script is re-run against the live Supabase project. Migration 008 itself WAS
+   *  applied and backfilled 2026-11-11 (confirmed live: SupplierProduct now carries
+   *  unitWeightLb/caseWeightLb/etc. for 1773/1773 + 1101/1102 real rows -- see that migration file's
+   *  own header) -- this comment previously said otherwise and was stale; the remaining gap is
+   *  purely that the frontend export hasn't been regenerated since, not that the data doesn't
+   *  exist. Even once regenerated, this is only ever populated when the winning offer's own
+   *  supplier confirmed the unit (hasAuthoritativeUnitWeight() in normalizeWeight.ts -- never an
+   *  'inferred' value). For house/Joto products, always undefined -- unlike apparel,
    *  these have no supplier API to source a weight from at all (Maple Imprint produces/decorates
    *  them in-house), so a real number here can only come from physically weighing a sample.
    *  Never estimate one from a product's listed dimensions/material; leave it unset (an honest
@@ -197,6 +201,25 @@ export interface CatalogueProduct {
     textStrokeRule: string;
     templateStatus: string;
   };
+  /** Round 6 Phase 8: staff order/production handoff -- the real wholesale-supplier identity
+   *  behind this catalogue product, when one genuinely exists. Resolved by
+   *  export-products-for-frontend.mjs from the maple-imprint-catalogue Supabase project's
+   *  MasterProduct -> SupplierProduct -> SupplierVariantOffer chain (Supplier rows confirmed:
+   *  SanMar Canada, S&S Activewear Canada, Condé Systems, Joto Imaging Supplies Canada), the same
+   *  join that script already performs for shippingWeightLb above. Undefined/null for every
+   *  house-produced/Joto-drinkware line (no wholesale-apparel supplier applies) and, as of this
+   *  writing, for every supplier-sourced product too -- the export script's own resolution logic
+   *  for this field has not been written/run yet (see docs/ROUND-6-PROGRESS.md's Phase 8 section);
+   *  this field exists so priceCartItem.ts and the checkout order-write path have a real,
+   *  authoritative, server-side place to read it from the moment that resolution exists, without a
+   *  second schema change. Never fabricated: a product with no confirmed supplier match stays
+   *  null, same "don't guess" rule as shippingWeightLb. */
+  supplierRef?: {
+    supplierCode: string;
+    supplierName: string;
+    supplierProductReference: string | null;
+    supplierSku: string | null;
+  } | null;
 }
 
 // Found 2026-12-23 via a reported gallery bug ("Men's Pro-Lock Performance T-Shirt" in Carolina

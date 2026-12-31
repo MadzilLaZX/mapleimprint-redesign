@@ -23,6 +23,11 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
 
   if (!order) notFound();
 
+  // Round 6 Phase 8: this select does NOT yet request supplierCode/supplierName/
+  // supplierProductReference/supplierSku -- those columns don't exist in any live database today
+  // (migration 029_order_line_supplier_reference.sql is prepared, not applied). Add them here,
+  // and pass a real supplierInfo prop to LineFileCard below, in the same change that applies 029
+  // -- see that migration's own header and LineFileCard's SupplierInfo doc comment.
   const { data: lines } = await supabaseAdmin
     .from("MapleOrderLine")
     .select("productName, categorySlug, colourName, quantity, sizeBreakdown, customizationType, designProjectId, designSnapshot")

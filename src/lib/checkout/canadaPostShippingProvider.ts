@@ -32,18 +32,23 @@ import { validatePostalCode } from "./validation.ts";
 //    assuming the "Suite 125, 2487 Kaladar Ave, Ottawa, ON K1V 8B9" address already shown in
 //    the site footer is also the ship-from location).
 //
-// 2. Package weight — RESOLVED 2026-11-11, pending migration 008's approval/application + a
-//    backfill run (both still awaiting separate approval, per standing instructions -- this file's
-//    code does not depend on either having happened). The full chain now exists end to end:
-//    SupplierProduct.rawPayload -> normalizeWeight.ts (extraction + confidence) -> migration 008's
-//    columns (schema prepared, not applied) -> export-products-for-frontend.mjs's
-//    resolveShippingWeightLb() (authoritative-only gate) -> CatalogueProduct.shippingWeightLb ->
-//    priceCartItem.ts's lineShippingWeightLb() -> PricedCartLine.unitWeightLb -> the `lines`
-//    parameter below -> estimateParcelWeightLb(). Every supplier product exports
-//    shippingWeightLb: null today purely because migration 008 + the backfill haven't run yet --
-//    not because any code in this chain is unfinished. getOptions() below already refuses to
+// 2. Package weight — RESOLVED. Migration 008 WAS applied and backfilled 2026-11-11, following
+//    explicit approval (confirmed live against the real maple-imprint-catalogue Supabase project
+//    during Round 6 Phase 8: SupplierProduct now carries real unitWeightLb/caseWeightLb/etc. for
+//    1773/1773 + 1101/1102 rows -- see that migration file's own header for the full verified
+//    results). This comment previously said the migration and backfill were "still awaiting
+//    separate approval" -- that was stale by the time Round 6 read it; both already happened. The
+//    full chain now exists end to end: SupplierProduct.rawPayload -> normalizeWeight.ts
+//    (extraction + confidence) -> migration 008's columns (applied) -> export-products-for-
+//    frontend.mjs's resolveShippingWeightLb() (authoritative-only gate) ->
+//    CatalogueProduct.shippingWeightLb -> priceCartItem.ts's lineShippingWeightLb() ->
+//    PricedCartLine.unitWeightLb -> the `lines` parameter below -> estimateParcelWeightLb(). Every
+//    supplier product still exports shippingWeightLb: null today purely because the frontend
+//    export hasn't been regenerated against the now-backfilled data yet -- not because any code in
+//    this chain, or the underlying data, is unfinished. getOptions() below already refuses to
 //    request a live rate when that leaves any cart line without a weight (see the gate at the top
-//    of the method), so activating Canada Post later needs no further weight-plumbing work.
+//    of the method), so activating Canada Post later needs no further weight-plumbing work, only a
+//    catalogue re-export.
 //
 //    Still not solved by any of this, and still a real gap once credentials exist: (a) Joto
 //    drinkware and all house-produced (banner/sticker/business-card/etc.) products have no

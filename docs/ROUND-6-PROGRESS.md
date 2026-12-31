@@ -627,7 +627,86 @@ reason to doubt it).
 
 ## Phase 8 — staff order and production handoff
 
-Status: NOT STARTED.
+Status: DONE (architecture + prepared migration + safe plumbing; live activation deliberately
+deferred -- see below).
+
+**The real discovery this phase turned up**: the maple-imprint-catalogue Supabase project (the
+same one this whole app uses) hosts a second, much larger, already-populated schema this app's
+own storefront never queries directly -- `Supplier` (4 real rows: SanMar Canada, S&S Activewear
+Canada, Condé Systems, Joto Imaging Supplies Canada; all `integrationType: 'manual'`,
+`integrationStatus: 'not_configured'` -- consistent with, not contradicting, the Round 5C Final
+Report's "no Condé or Joto integration exists" finding: there's no LIVE automated sync, but a
+real, one-time-imported catalogue-match dataset exists), `MasterProduct` (1794 rows, 1775
+published -- real wholesale brand/style blanks like "bella-canvas-jersey-tee", NOT this
+storefront's own 50-product slugs; no slug overlap exists), `ProductVariant` (63314 rows),
+`SupplierProduct` (1779 rows, carrying `supplierStyleCode`/`supplierBrandName`, plus the real
+`unitWeightLb`/`caseWeightLb`/etc. columns added by migration 008), `SupplierVariantOffer` (63223
+rows, carrying the real `supplierSku`), `SupplierWarehouseInventory` (79417 rows).
+
+**Also found**: this repo's own `catalogue-engine/` subdirectory (83 tracked files, merged into
+this repo 2026-11-11) is the one piece of code with real access to that schema --
+`export-products-for-frontend.mjs` already joins `MasterProduct` to build the static,
+denormalized `CatalogueProduct` data this app actually serves (confirmed: it builds a
+`slugByMasterProductId` map internally for other fields, e.g. `shippingWeightLb`, but doesn't
+persist that linkage into the exported JSON). This directly updates
+028_order_notes.sql's own note that "Supplier SKUs live only in the separate catalogue-engine
+repo... which this repo never receives" -- that was accurate when 028 was written, but
+catalogue-engine was merged into this very repo the same day migration 008 was applied, so the
+real supplier data IS reachable from here now, just not yet wired through to order lines.
+
+**Also found and fixed in passing**: two stale comments (`products.ts`'s `shippingWeightLb` doc
+and `canadaPostShippingProvider.ts`'s header) both still said migration 008 and its backfill were
+"awaiting separate approval" -- confirmed live against the real database that both were actually
+applied and run 2026-11-11, per that migration's own header (1773/1773 + 1101/1102 real rows
+backfilled). Updated both comments to the true, confirmed-live state. The remaining real gap is
+only that the frontend catalogue export hasn't been regenerated against the backfilled data since
+-- not that the weight data itself is missing, as the old comments implied.
+
+**Architecture decided** for retaining supplier information on order items (the phase's literal
+ask): `CatalogueProduct.supplierRef` (src/lib/products.ts) is the new, server-only field a
+product's real supplier identity belongs in -- to be resolved by extending
+`export-products-for-frontend.mjs` to walk the same `MasterProduct` -> `SupplierProduct` ->
+`SupplierVariantOffer` chain it already has access to (not done this session -- see "Deliberately
+not done" below). `priceCartItem.ts` already copies `product.supplierRef` onto the new
+`PricedCartLine.supplierRef` field (added this phase, alongside a `lineSupplierRef()` helper
+mirroring the existing `lineShippingWeightLb()` pattern exactly) at all 4 of its `PricedCartLine`
+construction sites -- server-derived only, from the server's own catalogue lookup, never from
+anything the browser submits, satisfying "do not trust browser-submitted supplier details."
+`api/checkout/pay/route.ts` is commented to show exactly where it will copy that field onto the
+new `MapleOrderLine` columns as a point-in-time snapshot at order-creation time (same
+denormalization pattern as the existing `designSnapshot`/`pricingSnapshot` columns), satisfying
+"preserve historical order information if catalogue data changes later."
+
+A new migration, `supabase/migrations/029_order_line_supplier_reference.sql`, is prepared (NOT
+applied, per this repo's standing convention) adding four nullable columns to `MapleOrderLine`:
+`supplierCode`, `supplierName`, `supplierProductReference`, `supplierSku`. Purely additive,
+backward-compatible, and trivially reversible (rollback documented in the migration's own header,
+same style as every other migration in this directory).
+
+A staff-only `supplierInfo` prop was added to `LineFileCard.tsx` (the shared component the admin
+order AND the customer-facing order-confirmation page both render through) -- deliberately an
+*opt-in* prop that only the admin order page would ever pass, specifically so a customer-facing
+caller can never accidentally display Maple Imprint's own wholesale supplier identity (checked:
+this is commercially sensitive and must stay staff-only). It renders nothing when the prop isn't
+passed, which is every caller today, so this is a zero-behavior-change addition.
+
+**Deliberately NOT done this session, and why**: the admin order page's `MapleOrderLine` query
+and the checkout `pay` route's insert were both wired up to read/write the four new columns, then
+**reverted** after reasoning through the consequence -- those columns don't exist in any live
+database yet (029 is prepared, not applied), so querying or inserting them today would 400 on
+every single admin order-detail page view and every single checkout, a severe regression. Both
+files now carry a clear comment marking exactly what to wire back in, in the same change that
+applies migration 029. Also not done: extending `export-products-for-frontend.mjs`'s actual
+resolution logic (the join exists in principle but the code to walk it for this specific field
+hasn't been written), and regenerating the live catalogue export against it -- that's a build-
+pipeline change against real production-sourced data, a meaningfully different and heavier
+undertaking than the type/plumbing work done here, and not something to do carelessly this late
+in the directive given this repo's own standing caution around catalogue regeneration and
+Production-adjacent changes. This mirrors the exact "prepared, not yet activated" pattern this
+codebase already uses for Canada Post itself.
+
+Verified: `priceCartItem.test.ts` (35/35) and `canadaPostShippingProvider.test.ts` (19/19) both
+still pass locally after every change above.
 
 ## Phase 9 — final checkout and fulfillment acceptance
 

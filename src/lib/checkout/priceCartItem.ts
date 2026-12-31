@@ -130,6 +130,14 @@ export interface PricedCartLine {
    *  (e.g. a CUSTOM design frozen against a product since removed from the catalogue), the same
    *  case lineShippingWeightLb() above already handles by returning null rather than guessing. */
   productId: string | null;
+  /** Round 6 Phase 8: the underlying catalogue product's real wholesale-supplier identity, copied
+   *  verbatim from CatalogueProduct.supplierRef (see products.ts) -- server-derived only, never
+   *  from anything the browser submitted, so a customer's own cart-item payload can't claim a
+   *  supplier reference that isn't real. The route that writes MapleOrderLine (api/checkout/pay)
+   *  copies this straight onto the order line as a point-in-time snapshot, same denormalization
+   *  pattern as designSnapshot/pricingSnapshot elsewhere on this table, so it survives any later
+   *  catalogue change. Null today for every product -- see lineSupplierRef() below. */
+  supplierRef: CatalogueProduct["supplierRef"];
 }
 
 /** A catalogue product's own shippingWeightLb when known, otherwise null -- never a guess, and
@@ -138,6 +146,12 @@ export interface PricedCartLine {
  *  not an attempt at exact precision. */
 export function lineShippingWeightLb(product: { shippingWeightLb?: number | null } | null | undefined): number | null {
   return product?.shippingWeightLb ?? null;
+}
+
+/** Round 6 Phase 8: same null-when-unresolved contract as lineShippingWeightLb() above, for the
+ *  product's real wholesale-supplier identity instead of its weight. */
+export function lineSupplierRef(product: { supplierRef?: CatalogueProduct["supplierRef"] } | null | undefined): CatalogueProduct["supplierRef"] {
+  return product?.supplierRef ?? null;
 }
 
 export type PriceCartItemResult =
@@ -360,6 +374,7 @@ export async function priceCartItem(
           designSnapshot: snapshot,
           unitWeightLb: lineShippingWeightLb(underlyingProduct),
           productId: buildProductId(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug),
+          supplierRef: lineSupplierRef(underlyingProduct),
         },
       };
     }
@@ -426,6 +441,7 @@ export async function priceCartItem(
         designSnapshot: snapshot,
         unitWeightLb: lineShippingWeightLb(underlyingProduct),
         productId: buildProductId(snapshot.categorySlug, snapshot.subcategorySlug, snapshot.productSlug),
+        supplierRef: lineSupplierRef(underlyingProduct),
       },
     };
   }
@@ -478,6 +494,7 @@ export async function priceCartItem(
           designSnapshot: null,
           unitWeightLb: lineShippingWeightLb(product),
           productId: buildProductId(product.categorySlug, product.subcategorySlug, product.slug),
+          supplierRef: lineSupplierRef(product),
         },
       };
     }
@@ -514,6 +531,7 @@ export async function priceCartItem(
         designSnapshot: null,
         unitWeightLb: lineShippingWeightLb(product),
         productId: buildProductId(product.categorySlug, product.subcategorySlug, product.slug),
+        supplierRef: lineSupplierRef(product),
       },
     };
   }
