@@ -440,6 +440,32 @@ derive a real per-product override from, so each falls back to its own family's 
 fixed/customer-chosen-size default -- the same behavior these 5 had before Round 5C, not a new
 regression.
 
+**Resolved against authoritative sources where one exists, not invented, per each one's actual
+fallback target** (`src/lib/studio/printAreas.ts`):
+- `custom-cotton-t-shirts` -> apparel family's `front`/`back` print area, **12in x 16in,
+  `confirmed: true`** -- this is NOT a guess: it is the same real, owner-confirmed standard adult
+  tee front/back print area already used by every other real t-shirt in the catalogue. This item
+  is effectively resolved -- the "default" it falls back to is itself an authoritative spec, not
+  a placeholder.
+- `custom-ceramic-mugs` -> drinkware family's `mug-wrap`, 8in x 3.3in, **`confirmed: false`** --
+  genuinely not yet owner-verified (same status as every other mug in the catalogue; this is not
+  a new or product-specific gap, it's the family's own existing, honestly-disclosed limitation).
+  No authoritative source exists to resolve this further; not invented.
+- `retractable-banners`/`yard-signs`/`foam-board-signs` -> "banner" family's `banner-face`, 24in x
+  36in, **`confirmed: false`** (`productDecorationProfile.ts:150` routes `indoor-signs`/
+  `outdoor-signs`/`decals` to this family). Also confirmed: this location already carries
+  `status: "REVIEW_REQUIRED"` and `productionNotes: "Size and material confirmed against the
+  customer's order before production"` -- the directive's own required "honest quotation and
+  staff-review workflow for unverified dimensions" is already in place by design, not something
+  newly added here. No authoritative per-product source exists (confirmed via
+  `printCatalogue.ts`'s own header comment: these catalogue IDs "exist only on the Pricing sheet,
+  no Products row," so no size was ever on file for them). Not invented.
+
+Checked `MapleImprint_50_Product_Catalog.xlsx` (the file `printCatalogue.ts` was generated from)
+for a possible missed Design Tool-tab size for these 5: the file is not present anywhere in this
+repository (a one-time import source, not committed) -- there is no way to re-check it beyond
+what `printCatalogue.ts`'s own header comment already recorded at generation time.
+
 **The three products without a real product photo -- investigated, not yet conclusively
 resolved.** The source claim (`docs/ROUND-5C-FINAL-REPORT.md` item 9: "3 of the 52 products...do
 not have a real product photo... confirmed this round: 49 of the 52 do") was never itself broken
