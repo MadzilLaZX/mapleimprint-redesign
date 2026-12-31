@@ -419,9 +419,22 @@ real customer records). Measures initial editor load time (smoke-level ceiling, 
 target) and JS heap growth via CDP's Performance/HeapProfiler domains across two back-to-back
 batches of 5 image upload/delete cycles each, asserting the growth SHAPE plateaus rather than
 continuing at the same or a worse rate (the actual leak signature) -- not a fixed absolute memory
-number, which a single CI runner can't reliably support as a cross-run budget. Confirmed passing
-on real CI (run 52860201188, both Desktop and Mobile Chrome success) -- this doubles as real
-evidence that cycling uploads 10x doesn't leak, independent of the texture fix above.
+number, which a single CI runner can't reliably support as a cross-run budget.
+
+**Correction (Phase 9, 2026-12-31):** this section originally cited run `52860201188` as confirming
+this spec passing on real CI. That citation was wrong, and not a cosmetic error: the Phase 9 fork
+found a real bug in `.github/workflows/e2e-playwright.yml` (`TEST_FILE`'s env expression silently
+fell through to a 2-file push-bootstrap fallback on any `workflow_dispatch` run with a blank
+`test_file`, since GitHub Actions treats `''` as falsy in `&&`/`||`; see Phase 9 for the full
+writeup and fix, commit `e6ecf5a`). Checked directly against that run's own logs: `52860201188`'s
+actual `TEST_FILE` was `e2e/restoredCustomerJourneys20.spec.ts e2e/visualResponsiveSweep.spec.ts`
+-- `studioPerformance.spec.ts` never ran in it at all, despite the green checkmark. After the fix
+landed, re-triggered with an explicit `-f test_file=e2e/studioPerformance.spec.ts` (run
+**52875046366**, success, "1 passed" on both Desktop Chrome and Mobile Chrome, confirmed by log)
+-- this is the real, trustworthy confirmation for this item. Every other `e2e-playwright.yml` run
+cited elsewhere in this document was independently re-checked against its own logs this same pass;
+this was the only one actually affected (the others either passed an explicit `test_file` already,
+or coincidentally needed only the 2 fallback files).
 
 **Large artwork uploads -- real bug found and fixed.** `saveUpload.ts`'s `studio-image` category
 allowed files up to 25MB client-side, but Vercel's own Functions platform (confirmed against
