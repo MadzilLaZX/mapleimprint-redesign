@@ -53,3 +53,10 @@ create index if not exists "MapleOrderShippingQuote_orderId_idx" on "MapleOrderS
 alter table "MapleOrderShippingQuote" enable row level security;
 -- Deny-all, same posture as every other payment/order-adjacent table in 002_maple_orders.sql --
 -- service-role only, never exposed to the anon key.
+
+-- Rollback: `drop table if exists "MapleOrderShippingQuote";` -- drops the table, its index, its
+-- unique/foreign-key constraints and its RLS policy state together. The `on delete cascade` on
+-- "orderId" means this table never blocks a MapleOrder deletion either way, so there is no
+-- ordering constraint on when this rollback can safely run relative to MapleOrder's own data. No
+-- data loss beyond this table's own rows (a point-in-time snapshot of what Chit Chats quoted,
+-- never the authoritative charge -- see this file's own header).

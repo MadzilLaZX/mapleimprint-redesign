@@ -94,3 +94,11 @@ revoke all on function mark_order_paid_and_sync_attempt(uuid, text, text, jsonb,
 revoke all on function mark_order_paid_and_sync_attempt(uuid, text, text, jsonb, text) from anon;
 revoke all on function mark_order_paid_and_sync_attempt(uuid, text, text, jsonb, text) from authenticated;
 grant execute on function mark_order_paid_and_sync_attempt(uuid, text, text, jsonb, text) to service_role;
+
+-- Rollback: `drop function if exists mark_order_paid_and_sync_attempt(uuid, text, text, jsonb,
+-- text);` followed by re-running 012_scope_payment_reconciliation_to_in_flight_attempt.sql's own
+-- CREATE FUNCTION block to restore the 4-parameter version it defines. Safe at any time before the
+-- application code is updated to pass `p_idempotency_key` (the synchronous /pay path's own call
+-- site) -- after that, rolling back reopens exactly the race window this migration closed (see
+-- this file's own header). No table data is touched either way; this migration only replaces a
+-- function definition.

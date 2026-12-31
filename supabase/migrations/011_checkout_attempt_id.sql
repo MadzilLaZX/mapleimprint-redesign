@@ -32,3 +32,11 @@ alter table "MapleOrder"
 create unique index if not exists "MapleOrder_checkoutAttemptId_key"
   on "MapleOrder" ("checkoutAttemptId")
   where "checkoutAttemptId" is not null;
+
+-- Rollback: `drop index if exists "MapleOrder_checkoutAttemptId_key"; alter table "MapleOrder"
+-- drop column if exists "checkoutAttemptId";` -- dropping the column alone would already cascade-
+-- drop the partial index, but both statements are given explicitly for clarity, same convention
+-- as this file's siblings. Additive-only; no data loss beyond this column's own (client-generated,
+-- not customer-authored) values. Do not roll this back while any in-flight checkout retry still
+-- depends on reusing an existing MapleOrder by this id (per this file's own header) -- confirm no
+-- traffic is relying on retry-reuse first.

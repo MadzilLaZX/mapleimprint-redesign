@@ -88,6 +88,25 @@ or their own direct answer to the business-knowledge question below): run a sing
 explanation is true, then either reload the schema cache (explanation 1) or apply migration 028 in
 its proper place in the dependency chain (explanation 2) — never both blindly.
 
+**New supporting evidence for explanation 1 (stale cache, not missing migration)**, found while
+reviewing migration 011 for the rollback-documentation gap below: migration `011_checkout_
+attempt_id.sql`'s own header *also* says "NOT APPLIED as of this file being written" — but a real
+Vercel Production runtime-error log already captured this round shows `duplicate key value
+violates unique constraint "MapleOrder_checkoutAttemptId_key"` — that constraint is migration
+011's own partial unique index. A constraint violation can only happen against an index that
+genuinely exists in the live database. So 011 is definitely live on staging despite its header
+saying otherwise — the exact same stale-header pattern already confirmed for 007/008/009 in Round
+6 Phase 8. This doesn't prove 028 is also live, but it's a second, independently-found instance of
+"this repo's migration file headers lag behind what was actually run out-of-band," which shifts
+the balance of evidence toward explanation 1 being the more likely one for 028 too.
+
+**Rollback-documentation gap found and fixed this round**: while checking "migration
+reversibility" (directive section 6), found that migrations 010, 011, 013, 015, and 016 — unlike
+every other file in `supabase/migrations/` — had no rollback instructions at all. Added accurate
+ones to all five, matching this repo's existing style exactly (each verified against what that
+specific migration actually creates — a table, a column, or a function — not guessed). No SQL
+logic was changed, only comments added; committed as part of this round's work.
+
 ## Sections 6 & 7 — Database readiness / end-to-end integration verification
 
 **Status: Blocked on the same access gap as Section 4.** Verifying staging's actual applied-

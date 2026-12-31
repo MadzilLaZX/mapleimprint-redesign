@@ -137,3 +137,10 @@ alter table "ChitChatsShippingQuote" enable row level security;
 --     always far shorter than expiresAt, but cheap to guard explicitly rather than assume).
 --   delete from "ChitChatsShippingQuote"
 --   where "expiresAt" < now() and "purchasedAt" is null and "leaseExpiresAt" < now();
+
+-- Rollback: `drop table if exists "ChitChatsShippingQuote";` -- drops the table, its indexes, its
+-- check constraint and its RLS policy state together; nothing else in this codebase references
+-- this table (ChitChatsShippingProvider's real constructor never wires up a coordinator that
+-- would read/write it, per this file's own header), so there is no dependent object anywhere else
+-- to clean up first. No data loss beyond this table's own rows, which (per the same header) are
+-- never populated by live traffic today regardless.

@@ -73,3 +73,10 @@ revoke all on function claim_square_order_creation(uuid, integer) from public;
 revoke all on function claim_square_order_creation(uuid, integer) from anon;
 revoke all on function claim_square_order_creation(uuid, integer) from authenticated;
 grant execute on function claim_square_order_creation(uuid, integer) to service_role;
+
+-- Rollback: `drop function if exists claim_square_order_creation(uuid, integer); alter table
+-- "MapleOrder" drop column if exists "squareOrderCreationClaimedAt";` -- additive-only; no
+-- existing column altered. Do not roll this back while the application code still calls
+-- claim_square_order_creation() before creating a Square Order (per this file's own header) --
+-- doing so reopens the double-Square-Order race window this migration exists to close; confirm
+-- the call site has been reverted first if rollback is ever genuinely needed.
