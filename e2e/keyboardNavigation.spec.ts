@@ -64,8 +64,12 @@ test("Studio: select an object via the Layers panel, then resize, rotate, and sw
   const rotationInput = page.getByRole("spinbutton", { name: "Rotation in degrees" });
   await expect(rotationInput).toHaveValue("1");
 
-  // Switch design sides: LocationSelector's pills are real <button> elements.
-  const backPill = page.getByRole("button", { name: "Back" });
+  // Switch design sides: LocationSelector's pills are real <button> elements. exact: true --
+  // this product's decoration profile (productDecorationProfile.ts) also offers a separate
+  // "Upper Back / Nape" special-placement location alongside plain "Back"; Playwright's default
+  // substring name matching would otherwise match both, a real ambiguity only this test's own
+  // locator needed to resolve, not a change to the real menu.
+  const backPill = page.getByRole("button", { name: "Back", exact: true });
   await backPill.focus();
   await expect(backPill).toBeFocused();
   await backPill.press("Enter");

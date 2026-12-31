@@ -31,7 +31,11 @@ test("Round 5 journey 4/5: resizing and changing orientation after a photo is pl
   // Place a real photo first -- this is the thing that must never be lost or distorted.
   await page.getByRole("button", { name: "Uploads" }).click();
   await page.locator('input[type="file"]').first().setInputFiles(SYNTHETIC_TEST_IMAGE);
-  await expect(page.getByRole("button", { name: "Fill print area" }).or(page.getByRole("button", { name: "Fit to area" }))).toBeVisible({ timeout: 10_000 });
+  // "Fit to area" and "Fill print area" are two separate, always-co-existing position actions
+  // (see Inspector.tsx's PositionAlignControl -- not a toggle, both buttons always render
+  // together once an object is selected), so asserting on either alone proves the Inspector's
+  // position panel rendered after the upload.
+  await expect(page.getByRole("button", { name: "Fit to area" })).toBeVisible({ timeout: 10_000 });
 
   // Open the new in-Studio resize control (NOT the product page) and switch to a different size
   // AND orientation -- both without leaving Studio or abandoning this project.

@@ -184,7 +184,10 @@ test("Review displays the garment photo and the customer's artwork TOGETHER, not
   // CanvasStage instance (readOnly), proving the review step genuinely reuses the real mockup
   // resolution, not a separate/simplified preview path.
   const reviewMockupImg = page.locator("img[alt='']").first();
-  await expect(reviewMockupImg).toHaveAttribute("src", REAL_FRONT_URL, { timeout: 10_000 });
+  // ReviewPanel.tsx deliberately appends its own `?mi-review-mount=<nonce>` cache-busting query
+  // param to this exact URL on every mount (see reviewMountNonce there -- a real anti-stale-cache
+  // fix, not something this test should assert away), so match it as a prefix, not an exact string.
+  await expect(reviewMockupImg).toHaveAttribute("src", new RegExp(`^${REAL_FRONT_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), { timeout: 10_000 });
   await expect(async () => {
     const naturalWidth = await reviewMockupImg.evaluate((el: HTMLImageElement) => el.naturalWidth);
     expect(naturalWidth).toBeGreaterThan(0);

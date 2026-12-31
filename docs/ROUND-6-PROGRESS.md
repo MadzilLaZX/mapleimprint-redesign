@@ -835,8 +835,78 @@ No Production migration or env var was applied/changed -- read-only verification
 
 ## Phase 11 — final release candidate
 
-Status: NOT STARTED.
+Status: IN PROGRESS -- 5 real, previously-undiscovered findings investigated and fixed, zero
+swept under the rug; final clean consolidated re-run in flight.
+
+**Why this phase found anything new.** The Phase 9 fork's `e2e-playwright.yml` `TEST_FILE` fix
+(`e6ecf5a`) means a blank `test_file` on a `workflow_dispatch` run now genuinely executes the
+whole `e2e/` suite for the first time ever in this project's CI history -- every prior
+`workflow_dispatch` run, this round and earlier, either targeted a specific file/filter or
+silently fell back to a 2-file subset. Triggering the real, complete suite as this phase's
+"consolidate comprehensive regression testing at the end" step therefore ran roughly 170 tests
+together for the first time, surfacing 5 failures no prior run could have caught.
+
+**Consolidated remote validation triggered against current HEAD** (commit `8edd370` at trigger
+time): `validation.yml` (run `52875775746`, success -- TypeScript, ESLint, unit tests incl. the
+full pricing-integrity suite, production build), `checkout-isolated.yml` (run `52875786390`,
+success -- isolated checkout + fulfillment), `lighthouse.yml` (run `52875792384`, success --
+performance baselines), `e2e-playwright.yml` full suite (run `52875781111`, **failure**, both
+Desktop Chrome and Mobile Chrome, 5 of ~170 tests failed identically on both projects).
+
+**Each failure traced to a real root cause before any fix was written** (this project's own
+standing "none dismissed as pre-existing without a real root cause" discipline, same as commit
+`d12483b`'s earlier precedent) -- re-ran just these 5 files in isolation first (run `52878704400`)
+to rule out suite-length/resource-exhaustion flakiness: all 5 still failed identically, confirming
+genuine, reproducible issues, not an artifact of a 170-test run:
+
+1. **`canvasResizeAfterPlacement.spec.ts`** -- test bug. Asserted
+   `getByRole("button",{name:"Fill print area"}).or(getByRole("button",{name:"Fit to area"}))`
+   assuming the two were mutually exclusive. Read `Inspector.tsx`'s `PositionAlignControl`: they
+   are two separate, always-co-existing actions, never a toggle. Fixed the test to assert on
+   `"Fit to area"` alone.
+2. **`keyboardNavigation.spec.ts`** -- test bug. `getByRole("button",{name:"Back"})` (substring
+   match by default) collided with this exact product's real `"Upper Back / Nape"` special-
+   placement location (`productDecorationProfile.ts:189`, a genuine, intentional second
+   back-area location alongside plain `"Back"`) -- both buttons real, both legitimately present.
+   Fixed with `exact: true`.
+3. **`reflowAndNewContrast.spec.ts`** -- real test-timing bug, not a real contrast defect.
+   Every page is wrapped in `PageTransition.tsx`'s framer-motion fade-in (opacity 0->1 over
+   240ms). The test called `page.goto()` then scanned with axe immediately, with no wait -- axe
+   can catch that fade mid-flight and report a distorted, transient composited color that was
+   never actually visible to a customer. Confirmed via the CI failure screenshot: the "Back"
+   button is clearly, normally legible once rendered. Fixed by adding the same 300ms settle wait
+   `accessibilityAxeAudit.spec.ts` already uses for this exact class of false positive, elsewhere
+   in this same suite.
+4. **`studioFixtureJourney.spec.ts`** -- test assumption out of date, not a regression.
+   `ReviewPanel.tsx` deliberately appends its own `?mi-review-mount=<nonce>` cache-busting query
+   param to the mockup URL on every Review mount (a real, intentional, already-commented anti-
+   stale-cache fix) -- the test's exact-string `src` assertion never accounted for it. Fixed to
+   match the URL as a prefix instead of an exact string.
+5. **`uat/liveAcceptance.spec.ts` UAT-03** -- real CI infrastructure gap, not an app bug. The
+   spec file's own header comment already discloses that its hardcoded `PREVIEW_BASE` fallback
+   "always goes stale" and instructs callers to pass `UAT_PREVIEW_BASE_URL` -- but
+   `e2e-playwright.yml` had no input to actually supply it, so every `workflow_dispatch` run
+   silently used whatever URL was hardcoded at the time. Confirmed: the hardcoded fallback
+   deployment no longer exists in Vercel's own records (`get_deployment` returned 404), yet
+   UAT-01/02's simpler page-load checks against it still happened to pass, masking the gap.
+   Added a `preview_url` workflow_dispatch input, wired through as `UAT_PREVIEW_BASE_URL` (unset,
+   not left empty, when blank -- the spec's own `??` fallback only replaces null/undefined, not
+   `""`, a real near-miss caught before it shipped).
+
+All 5 fixes are test-file or CI-workflow-only; zero application source code changed.
+
+**Outstanding before this phase can close**: a final consolidated re-run with the corrected
+workflow and the real current Preview URL explicitly passed, to confirm a genuinely clean result
+end to end -- in flight as this is written. Vercel Preview for the branch confirmed `READY` at
+commit `8edd370` (deployment `dpl_6Jft5KUXD2bnZvRY9QzDNk6FZmAG`,
+`https://mapleimprint-redesign-ixvyf7fey-zaberali855-2993s-projects.vercel.app`).
 
 ## Phase 12 — owner deliverables
 
-Status: NOT STARTED.
+Status: IN PROGRESS. Four of the six required documents are already written and committed:
+`docs/ROUND-6-CUSTOMER-JOURNEYS.md` (`034016d`), `docs/ROUND-6-PERFORMANCE.md` and
+`docs/ROUND-6-VISUAL-REVIEW.md` (`a3d9545`), and `docs/ROUND-6-RELEASE-PLAN.md` (`e01434b`,
+written as part of Phase 10). The outstanding product photography spreadsheets are also done
+(`docs/reports/ROUND-6-PHOTOGRAPHY-RECONCILIATION.csv`/`.xlsx`, `99f40c9`). Remaining:
+`docs/ROUND-6-FINAL-REPORT.md` and `docs/ROUND-6-OWNER-CHECKLIST.md` -- both depend on Phase 11's
+result and are written immediately after it.

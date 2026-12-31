@@ -79,6 +79,19 @@ on:
           - "all"
           - "Desktop Chrome"
           - "Mobile Chrome"
+      preview_url:
+        # REAL GAP FOUND (Round 6 Phase 11): e2e/uat/liveAcceptance.spec.ts's own header comment
+        # already discloses that its hardcoded PREVIEW_BASE fallback "always goes stale" and asks
+        # callers to pass UAT_PREVIEW_BASE_URL -- but this workflow never had an input for it, so
+        # every workflow_dispatch run of that suite silently used whatever stale URL happened to be
+        # hardcoded at the time, with no way to point it at the deployment actually under test.
+        # Confirmed live: UAT-03 timed out against the hardcoded fallback (run 52878704400, a
+        # deployment Vercel's own API no longer has a record of) while UAT-01/02's simpler
+        # page-load checks against that same stale URL still happened to pass. Leave blank to use
+        # the spec file's own hardcoded fallback unchanged.
+        description: "Current Vercel Preview URL for e2e/uat/liveAcceptance.spec.ts (leave blank to use that file's own stale hardcoded fallback)"
+        required: false
+        default: ""
 
 jobs:
   e2e:
@@ -160,6 +173,7 @@ jobs:
           TEST_FILE: ${{ github.event_name == 'push' && 'e2e/restoredCustomerJourneys20.spec.ts e2e/visualResponsiveSweep.spec.ts' || inputs.test_file }}
           TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.test_filter || '' }}
           TEST_PROJECT: ${{ matrix.project }}
+          UAT_PREVIEW_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.preview_url || '' }}
         run: |
           ARGS=()
           if [ -n "$TEST_FILE" ]; then
@@ -170,6 +184,13 @@ jobs:
             ARGS+=(-g "$TEST_FILTER")
           fi
           ARGS+=(--project "$TEST_PROJECT")
+          # Unset rather than leave as an empty string: the spec file's own fallback is
+          # `process.env.UAT_PREVIEW_BASE_URL ?? "<hardcoded fallback>"`, and `??` only replaces
+          # null/undefined, not "" -- a defined-but-empty env var would break PREVIEW_BASE to "",
+          # not fall through to that hardcoded default.
+          if [ -z "$UAT_PREVIEW_BASE_URL" ]; then
+            unset UAT_PREVIEW_BASE_URL
+          fi
           npx playwright test "${ARGS[@]}"
 
       - name: Upload Playwright report
