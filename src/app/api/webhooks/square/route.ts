@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { WebhooksHelper } from "square";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { markOrderPaidAndNotify, recordRefundAndNotify } from "@/lib/checkout/fulfillOrder";
+import { classifyWebhookEventInsert } from "@/lib/checkout/webhookEventClassification";
 
 /**
  * Repairs uncertain client states: if a customer's browser loses the response after Square
@@ -62,32 +63,33 @@ export async function POST(request: Request) {
     .from("ProcessedWebhookEvent")
     .insert({ squareEventId: eventId, eventType: event.type ?? "unknown", payload: event });
   if (insertError) {
-    if (insertError.code === "23505") {
-      // A unique violation means THIS event id was seen before -- but that is not by itself proof
-      // it was ever fully handled. Round 7 found a real case where the first delivery's business
-      // logic (recordRefundAndNotify) failed with a permission error, yet the route still answered
-      // 200 -- so Square never got a reason to redeliver. Check processedSuccessfully before
-      // deciding: only a row that actually finished is a genuine duplicate; a row that was
-      // previously inserted but never completed is a legitimate retry and must fall through to be
-      // reprocessed, not be silently re-acknowledged forever.
-      const { data: existing } = await supabaseAdmin
-        .from("ProcessedWebhookEvent")
-        .select("processedSuccessfully")
-        .eq("squareEventId", eventId)
-        .maybeSingle();
-      if (existing?.processedSuccessfully) {
-        console.log("[webhook] processed", { eventId, type: event.type, action: "duplicate delivery, acknowledged" });
-        return NextResponse.json({ ok: true, duplicate: true });
-      }
-      console.log("[webhook] processed", { eventId, type: event.type, action: "retrying previously-failed delivery" });
-      // Fall through to reprocess below. Duplicate financial processing is still prevented by the
-      // unrelated, already-existing atomic claims inside record_order_refund()/
-      // mark_order_paid_and_sync_attempt(), keyed on squareRefundId/squareOrderId -- this outer
-      // dedup only governs whether route.ts attempts reprocessing at all.
-    } else {
+    // A unique violation means THIS event id was seen before -- but that is not by itself proof it
+    // was ever fully handled. Round 7 found a real case where the first delivery's business logic
+    // (recordRefundAndNotify) failed with a permission error, yet the route still answered 200 --
+    // so Square never got a reason to redeliver. classifyWebhookEventInsert (pure, directly unit-
+    // tested) decides: only a row that actually finished is a genuine duplicate; a row that was
+    // previously inserted but never completed is a legitimate retry and must fall through to be
+    // reprocessed, not be silently re-acknowledged forever.
+    const { data: existing } =
+      insertError.code === "23505"
+        ? await supabaseAdmin.from("ProcessedWebhookEvent").select("processedSuccessfully").eq("squareEventId", eventId).maybeSingle()
+        : { data: null };
+    const outcome = classifyWebhookEventInsert(insertError.code, existing?.processedSuccessfully);
+
+    if (outcome === "duplicate") {
+      console.log("[webhook] processed", { eventId, type: event.type, action: "duplicate delivery, acknowledged" });
+      return NextResponse.json({ ok: true, duplicate: true });
+    }
+    if (outcome === "insert_error") {
       console.error("[webhook] failed to record event:", insertError);
       return NextResponse.json({ error: "Couldn't process webhook." }, { status: 502 });
     }
+    // outcome === "retry": fall through to reprocess below. Duplicate financial processing is
+    // still prevented by the unrelated, already-existing atomic claims inside
+    // record_order_refund()/mark_order_paid_and_sync_attempt(), keyed on
+    // squareRefundId/squareOrderId -- this outer dedup only governs whether route.ts attempts
+    // reprocessing at all.
+    console.log("[webhook] processed", { eventId, type: event.type, action: "retrying previously-failed delivery" });
   }
 
   let action = "ignored";
