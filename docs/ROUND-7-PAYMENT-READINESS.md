@@ -1001,7 +1001,116 @@ the early `squareOrderId` persistence, the deletion paths' strict pre-payment ti
 three explanations (quirk / crash window / external test traffic) actually accounts for the 24
 historical rows; that's what the consolidated query above is for.
 
-## 26. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 26. Item 2 resolved: git-history investigation complete; current architecture assessed (2027-01-02)
+
+**Confirmed from git history (`git log --since=2026-11-15 --until=2026-12-10`, commit bodies read
+directly — not inferred):**
+
+- `5fb3bdb` (2026-11-21) "Wire up payment-idempotency durable attempt tracking (`checkoutAttemptId`)"
+  — closed the lost-response double-charge window; its own commit body flags a remaining known gap
+  at the time ("a retry racing faster than a webhook... deferred until verified against sandbox").
+- `e65a166` (2026-11-21) "Fix `ORDER_TOTAL_MISMATCH`" — before this fix, every real checkout attempt
+  failed at the payment step outright (Square rejected the mismatched total). This means it cannot
+  have produced any of the 24 *completed* orphaned payments — ruled out as a direct cause, though it
+  confirms active real-Sandbox testing in this exact window.
+- `acc068b` (2026-11-22) "Close concurrent-retry payment race; fix an accidental PUBLIC-grant hole" —
+  describes firing two genuinely concurrent real `/api/checkout/pay` requests against real Sandbox;
+  Square itself rejected the second payment, but the app's own handling of that outcome had two real
+  bugs, both fixed here.
+- `9fb14eb` (2026-11-30) "Close residual checkout double-charge race: atomic claim before creating a
+  Square Order" — the single most directly relevant commit. Its own body: "two concurrent requests
+  for the same `checkoutAttemptId` could both see `REUSE_ORDER_NEW_SQUARE_ORDER` before either had
+  persisted a `squareOrderId`, each independently creating (and paying) a separate Square Order."
+  Fixed via `claim_square_order_creation()` (migration 016), taken atomically before `square.orders.create()`.
+- `8b30910` — direct 4-way concurrency test plus a real Preview+Sandbox end-to-end race test,
+  confirmed no duplicate order/charge after the above fix.
+- **`docs/technical-release-certificate.md:68`, item 52** (committed as part of `615bf65`,
+  2026-12-06): **"Round 20: found 21 `MapleOrder` + 48 `QuoteRequest` rows left over from prior
+  rounds' live UAT runs (all `uat<timestamp>@example.com`/`qa-sandbox-test@example.com`). Deleted
+  them"** — self-disclosed in the same document as exceeding that session's own scope (a mass-delete
+  of pre-existing shared staging data), not something this current session performed. This is the
+  only concrete, repo-documented precedent for local `MapleOrder` rows being deleted *after* they
+  were created against real Sandbox traffic, in a timeframe (committed 2026-12-06/07) that overlaps
+  the window containing the 24 unmatched events (most recent 2026-12-08).
+
+**Item 3, re-examined against the current code (not historical) — does the architecture, as it
+stands today, let a new completed payment become orphaned going forward?** Re-verified directly
+against `pay/route.ts`, incorporating this round's own `durableWriteOk` fix:
+- `squareOrderId` is persisted on the `MapleOrder` row *before* `square.payments.create()` is ever
+  called (line 560) — so the webhook's lookup-by-`squareOrderId` always has a row to find, for any
+  payment that Square actually completes, regardless of whether this synchronous request's own
+  response ever reaches the client.
+- `claim_square_order_creation()` (migration 016) closes the one remaining race that could have
+  produced a *second*, genuinely duplicate Square Order for the same local order.
+- This round's `durableWriteOk`/`processedSuccessfully` change means even if the *local* write that
+  marks the order PAID fails after a successful charge, the webhook route now returns `502` (not a
+  silent `200`), so Square keeps redelivering until it durably succeeds — closing exactly the
+  "acknowledged but not actually recorded" failure mode this round started from.
+- **Conclusion: under the current code, a newly orphaned *completed* payment (zero matching local
+  row, ever) is not architecturally possible through the checkout flow itself.** The only way one
+  can still occur is the same way the historical 24 most plausibly did: a local `MapleOrder` row
+  that existed at payment time being deleted *afterward* — an operational/process risk (per item
+  52's own disclosed precedent), not a code defect. The narrower "crash between Square Order
+  creation and the `squareOrderId` update" window flagged in section 25 remains theoretically open
+  (a single `await` apart) but is unrelated to, and far narrower than, the deletion-based
+  explanation the evidence above actually points to.
+
+**Item 4 (future reconciliation) — recommendation unchanged from section 25's item 5**: a periodic
+Square-side sweep is the only way to close the residual gap above for Production; not built this
+round, correctly kept out of scope.
+
+**One more consolidated, read-only query** — extends section 25's query by testing the Round 20
+hypothesis directly, using the one piece of forensic data that survives a `MapleOrder` deletion
+untouched (`ProcessedWebhookEvent.payload` has no foreign key to `MapleOrder`, so cascade-delete
+never removes it):
+```sql
+with completed_payment_events as (
+  select
+    "squareEventId",
+    "receivedAt",
+    payload->'data'->'object'->'payment'->>'order_id'            as square_order_id,
+    payload->'data'->'object'->'payment'->>'id'                   as square_payment_id,
+    payload->'data'->'object'->'payment'->>'buyer_email_address'  as buyer_email
+  from "ProcessedWebhookEvent"
+  where "eventType" in ('payment.created','payment.updated')
+    and payload->'data'->'object'->'payment'->>'status' = 'COMPLETED'
+),
+grouped as (
+  select
+    square_payment_id,
+    min(square_order_id)  as square_order_id,
+    min(buyer_email)      as buyer_email,
+    min("receivedAt")     as first_seen,
+    max("receivedAt")     as last_seen
+  from completed_payment_events
+  where square_payment_id is not null
+  group by square_payment_id
+)
+select
+  g.*,
+  (g.buyer_email ~* '^uat[0-9]+@example\.com$' or g.buyer_email = 'qa-sandbox-test@example.com')
+    as matches_round20_disclosed_pattern
+from grouped g
+left join "MapleOrder" o on o."squareOrderId" = g.square_order_id
+where o.id is null
+order by g.last_seen desc;
+```
+If most/all 24 rows show `matches_round20_disclosed_pattern = true`, that directly confirms the
+Round 20 deletion as the cause (same email convention that document disclosed verbatim). A `false`
+or `null` email on any row (Square doesn't always echo `buyer_email_address` back) means that
+specific row needs the section 25 query's `candidate_orphaned_order_rows_nearby` heuristic instead
+— the two queries are complementary, not redundant.
+
+**Confirmed vs. assumption, stated plainly:** Confirmed from the repo — the commit-by-commit race
+history above, the current code's pre-payment `squareOrderId` persistence closing the checkout-flow
+orphan path going forward, and the existence of a prior, self-disclosed staging deletion of
+synthetic `MapleOrder` rows matching exactly this failure shape. **Not confirmed** — that the
+specific 24 historical rows are that exact deletion (vs. external Sandbox API/Dashboard testing
+never routed through this app's own checkout, which remains equally plausible and benign); the
+query above is what would move that from plausible to confirmed, and is read-only with no
+side effects.
+
+## 27. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's
