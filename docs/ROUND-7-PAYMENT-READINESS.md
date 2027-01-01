@@ -278,7 +278,41 @@ ready for staging rehearsal, release candidate identified as round5's current HE
 remaining blocking unknown for payments specifically is item 3 above (DB persistence
 confirmation) — everything past that point is already queued and described in this document.
 
-## 11. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 12. Owner-authorized Vercel config sync, 2027-01-02 — actions actually taken
+
+The owner updated the Square Sandbox Dashboard subscription (URL → `-rou-03bbc8-`, added
+`refund.created`/`refund.updated`) and explicitly authorized syncing Vercel and redeploying.
+Done, directly, this session:
+
+1. **`SQUARE_WEBHOOK_NOTIFICATION_URL` (Preview, env id `Vu6vPQlvWfapF883`) edited** to
+   `https://mapleimprint-redesign-git-rou-03bbc8-zaberali855-2993s-projects.vercel.app/api/webhooks/square`
+   — now matches the Dashboard exactly. Confirmed via `filter_project_envs` that this var has no
+   `gitBranch` scoping, so it's project-wide across all Preview deployments, not just round5.
+2. **Triggered a fresh deployment** of round5's current HEAD (`gitSource` against
+   `round5/functional-completion-and-pricing-integrity`, commit `1269f50`) — necessary because
+   Vercel functions get env vars baked in at deploy time; the previously-running deployment would
+   have kept serving the *old* URL value indefinitely otherwise. New deployment
+   `dpl_Gy1Ct99JDeBJ9PHJpZK6aEuAtno4`, confirmed `READY`, confirmed aliased to the same
+   `-rou-03bbc8-` URL (Vercel's branch alias always follows a branch's latest deployment, so no
+   separate alias action was needed).
+3. **Triggered one fresh real Sandbox checkout** (`gh workflow run e2e-playwright.yml`,
+   `e2e/uat/liveAcceptance.spec.ts`, `preview_url` pinned to the now-redeployed `-rou-03bbc8-`
+   URL) — this is not a repeat of the earlier unrelated pass; it specifically exercises the
+   webhook config that just changed, which has never been tested. Run
+   `53199490874`, watched in the background; result recorded in section 13 once it lands.
+
+**Not done, and why**: a real Sandbox **refund** test. This app has no refund-initiation code or
+Square API credentials available to this session (`SQUARE_ACCESS_TOKEN` is a Vercel "sensitive"
+var, write-only by platform design, confirmed earlier this round) — refunds can only be initiated
+from Square's own Dashboard or API by whoever holds those credentials. This is the one piece of
+"execute real Sandbox payment and refund tests" this session cannot do itself; see section 4 for
+the refund-test plan ready for whoever performs it.
+
+## 13. Fresh checkout/webhook retest result (run 53199490874)
+
+<!-- filled in once the backgrounded `gh run watch` completes -->
+
+## 14. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7) and critical payment verification (section 3/section 10's webhook
