@@ -817,7 +817,96 @@ All previously-passing suites re-run clean after this refactor: `route.test.ts` 
 **Item 7.** Continuing independently below and in section 17's tracker; nothing else currently
 actionable without new owner input beyond what's listed as remaining.
 
-## 24. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 24. Historical reconciliation completed on staging; a real order-ID discrepancy found (2027-01-02)
+
+**Verified results, owner-run on staging:**
+- Both historically misclassified `refund.updated` events corrected to `processedSuccessfully = false`.
+- Payment-side verification: zero inconsistent statuses among matched orders.
+- The second refund (`e0NLxfDzLTCwFa1Ydt6Znh4G7bcZY_XX36zoeNBeYSjBYcplUqASjmVDf4FUqKF8Yl0smi9db`) reconciled via
+  `record_order_refund()`: order `totalCents 1581`, `refundedCents 0 → 100`, `status PAID →
+  PARTIALLY_REFUNDED`, `ProcessedSquareRefund` row `applied = true`, `notifiedAt = null`.
+
+**Item 2 — the `order_id` discrepancy, investigated.** Looking the order up by the refund
+response's `order_id` (`dAGdurxqrfK8PU2kwfvjaoWVPg4F`, from the original report) returned zero
+rows; looking it up by `squarePaymentId` found it immediately. Traced the checkout flow
+(`src/app/api/checkout/pay/route.ts:494-560`): this app explicitly creates a real Square Order via
+`square.orders.create(...)` *before* charging, stores that exact id as `MapleOrder.squareOrderId`
+immediately (line 560, deliberately before the payment call, so a fast webhook can still resolve
+it), then passes `orderId: squareOrderId` explicitly into `square.payments.create(...)` (line 577)
+— so the payment is explicitly, correctly associated with our own order at creation time, and
+`MapleOrder.squareOrderId` is trustworthy for its own purpose (payment-side lookup).
+
+**No code reliability risk, confirmed by reading the actual lookup, not assumed:** the refund
+branch (`route.ts:135-139`) already resolves the order via `squarePaymentId`, never `order_id` —
+it never did. Whatever explains the mismatch between Square's *refund* response's `order_id` field
+and our stored value, the app's real webhook code path was never exposed to it. No code change is
+needed for reliability here; this is a root-cause question, not a live bug.
+
+Root cause not yet confirmed — narrowed to one of: (a) Square's `RefundPayment` response
+populating `order_id` differently than its `Payment` response for the same transaction (a Square-
+side API quirk, not this app's behavior), or (b) the `order_id` pasted into this conversation
+during the manual Square API Explorer refund was transcribed from a different field or a different
+transaction. This query (self-contained, using the already-known refund id — no placeholder
+needed) settles it: it pulls this exact order's own `payment.created`/`payment.updated` webhook
+history and compares Square's own reported `order_id` on the *payment* against what we stored:
+```sql
+select w."squareEventId", w."eventType", w."receivedAt",
+       w.payload->'data'->'object'->'payment'->>'order_id' as payment_order_id_from_webhook,
+       o."squareOrderId" as stored_square_order_id,
+       o.reference, o."squarePaymentId"
+from "ProcessedWebhookEvent" w
+join "MapleOrder" o on o.id = (
+  select "orderId" from "ProcessedSquareRefund"
+  where "squareRefundId" = 'e0NLxfDzLTCwFa1Ydt6Znh4G7bcZY_XX36zoeNBeYSjBYcplUqASjmVDf4FUqKF8Yl0smi9db'
+)
+where w."eventType" in ('payment.created','payment.updated')
+  and (w.payload->'data'->'object'->'payment'->>'id') = o."squarePaymentId"
+order by w."receivedAt";
+```
+If `payment_order_id_from_webhook` matches `stored_square_order_id` (expected, given the code
+trace above), the discrepancy is isolated to the refund response specifically — hypothesis (a) or
+(b), not a storage defect.
+
+**Item 3 — a real gap found in this session's own earlier verification query, fixed.** The
+payment-side verification query given two turns ago used an `INNER JOIN` to `MapleOrder`, which
+silently drops exactly the class of row just found live: a completed payment event whose `order_id`
+matches no local order at all. An `INNER JOIN` can only ever report "matched to the wrong status,"
+never "matched to nothing" — the more concerning case. Corrected to a `LEFT JOIN` with an explicit
+null check:
+```sql
+select w.id, w."squareEventId", w."receivedAt",
+       w.payload->'data'->'object'->'payment'->>'order_id' as square_order_id,
+       o.reference, o.status
+from "ProcessedWebhookEvent" w
+left join "MapleOrder" o on o."squareOrderId" = (w.payload->'data'->'object'->'payment'->>'order_id')
+where w."eventType" in ('payment.created','payment.updated')
+  and (w.payload->'data'->'object'->'payment'->>'status') = 'COMPLETED'
+  and (o.id is null or o.status not in ('PAID','PARTIALLY_REFUNDED','REFUNDED'));
+```
+Not run yet — giving the corrected version before it's executed, rather than letting the flawed
+one stand uncorrected in this record.
+
+**Item 4 — retry safety re-confirmed against this exact scenario.** If Square (or any mechanism)
+ever redelivers one of the two now-`processedSuccessfully=false` events, `route.ts` will correctly
+classify it `retry` and reprocess — calling `record_order_refund()` again with the same
+`squareRefundId`, which the manual reconciliation already claimed (`applied = true`). The
+function's own claim check returns `outcome = 'retry_notification'` (since `notifiedAt` is still
+null) rather than re-applying the amount — exactly the path
+`refundTracking.pglite.test.ts`'s "THE NOTIFICATION-SUPPRESSION BUG" test proves, not a new
+assumption. The owner notification would go out exactly once then (still not sent by this manual
+SQL path, deliberately), not duplicated, not lost. `durableWriteOk` would be `true` on that retry,
+so `route.ts` marks `processedSuccessfully = true` again afterward — self-healing.
+
+**Item 5.** Nothing further independently actionable right now beyond what's listed as remaining
+below — the next steps all require either the owner's Square-side lookup (first refund, order-id
+discrepancy query) or the token rotation/redeploy sequence already agreed.
+
+**Not claimed as fully verified, per the owner's own explicit instruction**: this is manual,
+SQL-level reconciliation of two specific known events — it is not evidence that *automatic*
+refund processing via the live webhook path is fully reliable, and production readiness is not
+being declared on this basis.
+
+## 25. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's
