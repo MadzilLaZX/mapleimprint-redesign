@@ -38,12 +38,21 @@ payment activation two separate, explicitly ordered decisions, with real verific
     against the live grants before now. **Do not assume a missing migration-history name means the
     change was never made — check the actual live object first**, exactly as this phase's directive
     warns.
-  - **Confirmed still genuinely outstanding** (never applied anywhere in any form): `011` through
-    `026`, `028`, and this round's new `029`. `010` is confirmed applied to **staging** only
-    (verified there 2026-11-24 per its own header) — ready to promote, not yet on Production. `027`
-    is prepared but explicitly flagged in its own header as needing its own separate go-ahead,
-    distinct from the already-authorized `021`-`026` batch — treat it as its own decision point, not
-    part of the routine migration run.
+  - **Correction (Round 7, 2027-01-01)**: `011` and `028` were both listed below as "never applied
+    anywhere in any form" — both corrected, by direct live evidence, not assumption. `011` is
+    confirmed live on **staging**: a real Vercel runtime-error log shows its own partial unique
+    index (`MapleOrder_checkoutAttemptId_key`) firing a genuine constraint violation, which can
+    only happen against an index that exists. `028` was genuinely NOT applied (the owner's own
+    direct Supabase dashboard query against staging returned zero rows) — then was applied and
+    schema-cache-reloaded by the owner directly 2027-01-01, and is now confirmed live on
+    **staging**. Both remain outstanding on **Production**; neither correction changes that.
+  - **Confirmed still genuinely outstanding on staging or Production** (never applied anywhere in
+    any form, as far as this round's evidence shows): `012` through `027` (excluding `011`, see
+    correction above) and this round's new `029`. `010` and `011` are confirmed applied to
+    **staging** only — ready to promote, not yet on Production. `028` is now also confirmed applied
+    to staging only, per the correction above. `027` is prepared but explicitly flagged in its own
+    header as needing its own separate go-ahead, distinct from the already-authorized `021`-`026`
+    batch — treat it as its own decision point, not part of the routine migration run.
   - Several of the outstanding migrations redefine the same payment/fulfillment functions in
     sequence and must be applied in file order, not in parallel or re-ordered: `011`→`012`→`013`
     (checkout-attempt retry model, then two race-condition fixes against it), `014`→`017`→`018`

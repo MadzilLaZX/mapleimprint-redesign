@@ -16,10 +16,13 @@
 -- every other server-trusts-nothing-client-sent check in this codebase (see route.ts's email/
 -- phone/postal-code re-validation comments).
 --
--- NOT APPLIED to any live database by this commit -- prepared for review/approval only, same
--- convention as every other migration file in this directory. Intended target for approval is the
--- staging project (`mapleimprint-staging`) only; Production access remains paused and must not be
--- touched.
+-- CONFIRMED APPLIED to the staging project (`mapleimprint-staging`, ref `yqtkfogdcozqrvqblicn`),
+-- applied and verified directly by the owner 2027-01-01 (out-of-band, same process as every other
+-- migration in this directory): the column genuinely did not exist before this (the owner's own
+-- pre-check returned zero rows, ruling out a stale-cache explanation), the `ALTER TABLE` below was
+-- run exactly as written including the 500-character constraint, and `NOTIFY pgrst, 'reload
+-- schema';` was run immediately after. STILL NOT APPLIED to `maple-imprint-catalogue` (Production,
+-- `ovqkwedpwmuusnijbxro`) -- do not run this there without separate explicit approval.
 
 alter table "MapleOrder"
   add column if not exists "orderNotes" text null

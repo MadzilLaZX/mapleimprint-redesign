@@ -34,35 +34,33 @@ assuming this is still true at a much later date.
 database-level access this session could not obtain through any available path. This is the
 single blocking item for nearly all of sections 4, 6, and 7.**
 
-What's confirmed:
-- The error is real and still reproducing (Vercel Production runtime-error logs, scoped to
-  non-Production/Preview deployment IDs, last seen hours before this check).
+**RESOLVED 2027-01-01, by the owner directly** (not by this session — see access-paths below for
+why): the owner ran the diagnostic query themselves in the Supabase dashboard SQL editor against
+`mapleimprint-staging`. It returned **zero rows** — settling the ambiguity below in favor of
+explanation 2, not explanation 1: the column was genuinely never applied, not merely cached stale.
+The owner then ran migration 028's exact `ALTER TABLE` (including the 500-char constraint) and
+`NOTIFY pgrst, 'reload schema';`. Final verification (owner's own query) returned exactly one row:
+`orderNotes | text`. Migration 028's own file header has been updated to record this. Retested via
+a real Square Sandbox checkout run against the current Preview deployment immediately after — see
+below for the result.
+
+What's confirmed (kept for the record — this is how the investigation narrowed, even though the
+live result above is now the authoritative answer):
+- The error was real and reproducing (Vercel Production runtime-error logs, scoped to
+  non-Production/Preview deployment IDs).
 - `src/app/api/checkout/pay/route.ts:92-95,319` always includes `orderNotes` in the insert
-  payload (either a trimmed string or `null` — never omitted). This is why the bug breaks **every**
-  checkout attempt on staging, not just ones where a customer typed a note.
-- Migration `028_order_notes.sql`'s SQL is correct: a real pglite (real-Postgres-engine) test,
-  `migrationBatch009to027.pglite.test.ts`, applies this exact migration file and proves the
-  column, its NULL default for pre-existing rows, and its 500-char check constraint all work as
-  intended.
-- Migration `028`'s own file header says **"NOT APPLIED to any live database by this commit --
-  prepared for review/approval only."** This directly conflicts with the Round 6-era conclusion
-  that the column "genuinely exists" on staging and the problem is merely a stale PostgREST
-  cache — that conclusion was never verified by a live read against staging itself, only inferred
-  from the error message and the migration file's existence.
+  payload (either a trimmed string or `null` — never omitted), which is why the bug broke **every**
+  checkout attempt on staging, not just ones where a customer typed a note, and why it happens
+  *before* Square is ever called (`route.ts:303-326` creates the `MapleOrder` row first).
+- Migration `028_order_notes.sql`'s SQL was already proven correct in isolation by a real pglite
+  (real-Postgres-engine) test, `migrationBatch009to027.pglite.test.ts` — the bug was never in the
+  migration's own logic, only in whether it had actually been run against staging.
+- A same-session forensic check (tracing every deployment's logs and git ancestry) found that no
+  deployment which ever included `orderNotes` in its code had succeeded even once within the
+  visible log retention window — a data point that, in hindsight, leaned the right way.
 
-**What this means**: there are two live possibilities, not one, and nothing available this
-session can distinguish them:
-1. The column was applied to staging out-of-band (same pattern this repo has used before for
-   007/008/009 — direct SQL via the dashboard, without updating the migration file's own header
-   comment or any migration-history table) and the PostgREST cache is simply stale → fix is a
-   schema-cache reload, no data risk.
-2. The column was never actually applied to staging at all, and the migration file's header is
-   accurate → fix is to actually run migration 028's `ALTER TABLE`, which is the next undone
-   migration in dependency order anyway (010-027 are also unapplied to staging per existing
-   documentation, though 010 and 017-020 were separately recorded elsewhere as staging-applied —
-   this itself needs re-confirming against live state, not assumed).
-
-**Access paths checked this session, all exhausted**:
+**Access paths checked this session (now moot for this specific bug, but the underlying access
+gap is still real and will matter again for sections 6-8)**:
 - Supabase MCP connector: `mapleimprint-staging` (ref `yqtkfogdcozqrvqblicn`) is not in this
   account's visible organizations/projects (confirmed via `list_projects`/`list_organizations`,
   not assumed).
@@ -82,23 +80,16 @@ session can distinguish them:
   write-only by design once created — it can never be read back via API or dashboard by anyone,
   including the project owner. Confirmed dead end, not merely blocked.
 
-**Next step once access is available** (now genuinely requires either new access from the owner,
-or their own direct answer to the business-knowledge question below): run a single read-only
-`select "orderNotes" from "MapleOrder" limit 1` (or the REST equivalent) to settle which
-explanation is true, then either reload the schema cache (explanation 1) or apply migration 028 in
-its proper place in the dependency chain (explanation 2) — never both blindly.
-
-**New supporting evidence for explanation 1 (stale cache, not missing migration)**, found while
-reviewing migration 011 for the rollback-documentation gap below: migration `011_checkout_
-attempt_id.sql`'s own header *also* says "NOT APPLIED as of this file being written" — but a real
-Vercel Production runtime-error log already captured this round shows `duplicate key value
-violates unique constraint "MapleOrder_checkoutAttemptId_key"` — that constraint is migration
-011's own partial unique index. A constraint violation can only happen against an index that
-genuinely exists in the live database. So 011 is definitely live on staging despite its header
-saying otherwise — the exact same stale-header pattern already confirmed for 007/008/009 in Round
-6 Phase 8. This doesn't prove 028 is also live, but it's a second, independently-found instance of
-"this repo's migration file headers lag behind what was actually run out-of-band," which shifts
-the balance of evidence toward explanation 1 being the more likely one for 028 too.
+**Separately confirmed migration 011 *is* live on staging** (useful context, now settled as a
+one-off rather than a pattern predicting 028): migration `011_checkout_attempt_id.sql`'s own
+header says "NOT APPLIED as of this file being written," but a real Vercel runtime-error log shows
+`duplicate key value violates unique constraint "MapleOrder_checkoutAttemptId_key"` — that
+constraint is 011's own partial unique index, which can only fire against a live database object.
+So 011 has in fact been applied despite its header — the same stale-header pattern already found
+for 007/008/009 in Round 6 Phase 8. 028 turned out to be the opposite case (header said "NOT
+APPLIED" and, this time, was correct) — a reminder that this repo's migration-file headers cannot
+be trusted either way without a live check, which is exactly why the owner's direct verification
+mattered here rather than any further inference.
 
 **Rollback-documentation gap found and fixed this round**: while checking "migration
 reversibility" (directive section 6), found that migrations 010, 011, 013, 015, and 016 — unlike
@@ -109,31 +100,25 @@ logic was changed, only comments added; committed as part of this round's work.
 
 ## Sections 6 & 7 — Database readiness / end-to-end integration verification
 
-**Status: Blocked on the same access gap as Section 4.** Verifying staging's actual applied-
-migration state (010-029), applying any further staging migrations, and re-running a genuine
-Square Sandbox checkout-to-fulfillment rehearsal all require the same staging database access
-this session does not currently have. Static review of the migration files themselves (dependency
-order, idempotency, rollback presence) was already done in Round 6 (`docs/ROUND-6-RELEASE-PLAN.md`)
-and re-spot-checked this round for 027/028 specifically — both sound on their own terms. No new
-staging migrations were applied this round; none could be.
+**Status: IN PROGRESS, actively retesting.** The immediate blocker (orderNotes) is resolved (see
+above). A real Square Sandbox checkout run (`e2e/uat/liveAcceptance.spec.ts`) was triggered against
+the current Preview deployment (commit `207678d`) immediately after the owner's fix, to get real
+transaction evidence rather than assume the fix worked — result pending, tracked in this session's
+live conversation, will be folded into this doc once back. The broader staging-DB access gap
+(Supabase MCP connector not yet seeing `mapleimprint-staging`) is still real and will matter again
+for applying migrations 010-027/029 and for any further direct verification beyond what this one
+retest covers — not yet resolved, separate from the one-off manual fix above.
 
 ## Section 8 — Production release preparation
 
-Not started this round — gated behind sections 6/7 clearing first, per the directive's own
-ordering ("Once staging is verified...").
+Not started — gated behind sections 6/7 clearing first, per the directive's own ordering ("Once
+staging is verified...").
 
 ## Owner-dependent items identified so far this round
 
-1. **Every automated path to staging Supabase access is now confirmed exhausted**, including the
-   one the owner explicitly approved (Vercel's "sensitive"-type service-role key, which turned
-   out to be permanently unreadable by platform design, not a permission question). Resolving the
-   orderNotes/PGRST204 ambiguity now requires either: the owner adding this session's connected
-   Supabase account to the `mapleimprint-staging` project's organization, a fresh Supabase
-   personal access token issued for this purpose, or the owner running one query/command
-   themselves via the Supabase dashboard SQL editor (`select column_name from
-   information_schema.columns where table_name = 'MapleOrder'` to check, and if missing, apply
-   migration 028; if present, run `NOTIFY pgrst, 'reload schema';`).
-2. **Business knowledge question**: does the owner (or anyone with access) recall actually
-   running migration 028's `ALTER TABLE` against the staging database directly, outside this
-   repo's normal process? A direct yes/no answer here would resolve the ambiguity above without
-   needing any further technical access at all.
+1. **RESOLVED**: the owner ran the diagnostic query and the fix themselves (see above). The
+   underlying automated-access gap (Supabase MCP org membership) is still open and will be needed
+   again for the remaining migrations (010-027, 029) and any further independent verification —
+   not urgent right now since the one blocking bug is fixed, but worth closing before Section 8.
+2. **RESOLVED**: the owner's own direct check answered this — the column was genuinely missing,
+   not a stale cache.
