@@ -49,29 +49,37 @@ https://mapleimprint-redesign-git-rou-03bbc8-zaberali855-2993s-projects.vercel.a
 ```
 
 These two URLs are not the same. If Square's Dashboard subscription is configured to call the
-first (`-che-`) URL, it is not calling the branch this round's real Sandbox orders were created
-on — a genuine, fixable mismatch.
+first (`-che-`) URL, it is not calling round5's own current deployment.
 
-**However, this mismatch alone does not fully explain the zero-delivery result below** — even a
-request to the stale `-che-` URL would still show up in this project's own runtime logs (checked
-project-wide, not scoped to one deployment), since Vercel's branch aliases keep resolving to that
-branch's last-ever deployment rather than going dead. Zero log entries at all (not even a
-signature-failure entry, which Square arriving at the wrong-but-still-live URL would still
-produce) points to the subscription itself not firing for these event types, not being enabled at
-all, or being pointed somewhere that isn't any live deployment of this Vercel project.
+**Correction (2027-01-02), superseding the "zero-delivery" claim below this line in the original
+version of this section**: the owner checked Square's own Dashboard delivery log directly and
+found 35 real deliveries, all HTTP 200, including a `payment.updated` event
+(`2ddb8470-c77c-3868-ab9b-50ab12568f5f`) at 2027-01-01 00:25:05 UTC — sent to exactly this
+`-che-6fee5a-` URL. Square **is** delivering successfully. My earlier claim that zero Vercel log
+entries meant zero invocations was wrong: the route's own code (re-checked) logs nothing at all
+on its success path (`return NextResponse.json({ ok: true })`, no `console.log`) — only on the
+config-missing/bad-signature/insert-failure branches. Zero log lines is equally consistent with
+"nothing arrived" and "everything succeeded silently," and I should have said so the first time
+instead of treating it as confirming evidence.
 
-**Recommended fix, once the owner is in the Dashboard**: point the webhook subscription at the
-`-rou-03bbc8-` URL above for continued testing on this branch, confirm `payment.created`/
-`payment.updated`/`refund.created`/`refund.updated` are all enabled, and check Square's own
-webhook delivery log for the two real test payments (`MO-LFDUBELX`, `MO-D7CPMLYF`, created
-2027-01-01 ~00:23 UTC) to see whether Square even attempted delivery and to what URL. That last
-detail — what Square's own log shows it tried — is the one piece of evidence this session
-genuinely cannot obtain without Dashboard access, and would settle this precisely either way.
+Resolving `-che-6fee5a-` directly (`get_deployment` by hostname) shows it belongs to
+`checkout-square-payments`, a branch from well before this round, frozen at commit `a20c9210`.
+Diffing that commit's `route.ts` against current HEAD returns **zero differences** — byte-
+identical — and `git merge-base --is-ancestor` confirms it predates and is an ancestor of the
+current branch. So this frozen deployment is running the exact same webhook logic as round5
+today, against the same staging Supabase database, which is why it's able to verify the signature
+and process events correctly even though nothing has redeployed that branch recently.
 
-**Not fixed automatically this round**: updating `SQUARE_WEBHOOK_NOTIFICATION_URL` itself wasn't
-changed, since the owner is inspecting the Dashboard side separately and the correct long-term
-value depends on what's actually configured there — changing this env var without knowing the
-Dashboard's current state risks trading one mismatch for another.
+**Net effect: the webhook pipeline is very likely actually working**, just via an old, easy-to-
+orphan deployment rather than a deliberately-chosen one — see section 8 for the one remaining
+check (DB-level persistence) and why this session still can't finish that check itself.
+
+**Deliberately not changed this round**: `SQUARE_WEBHOOK_NOTIFICATION_URL` was left as-is. Given
+section 8's finding that the current setup is demonstrably delivering and signature-verifying
+successfully right now, changing only the Vercel side of this pair without also updating the
+Square Dashboard subscription URL would break a currently-working flow, not fix a broken one —
+the two must move together, and only the owner can change the Dashboard side. This is a judgment
+call (durability over urgency), not a limitation; see section 8 for the reasoning in full.
 
 ## 4. Targeted refund verification — prepared, not yet executable
 
@@ -203,9 +211,76 @@ original webhook review) — **both need to change together**, whoever has write
 second, independent gap from the URL mismatch: even after fixing the URL, refund webhooks still
 won't arrive until these two event types are added to the subscription.
 
-## 9. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 10. Owner's real Square Dashboard delivery log (2027-01-02) — 7-point follow-up
+
+The owner independently checked Square's webhook delivery log (not just the subscription
+config) and found 35 real deliveries, all HTTP 200, including a `payment.updated` event
+(`2ddb8470-c77c-3868-ab9b-50ab12568f5f`) at 2027-01-01 00:25:05 UTC. Answers below; the
+"zero-delivery" framing in section 3's original text was wrong and is struck through there.
+
+**1. Which deployment/branch owns this URL?** `checkout-square-payments`, deployment
+`dpl_EftWZjCdtmye5P2qokJCyZ7c2h2w`, commit `a20c9210` — resolved directly by querying Vercel for
+that exact hostname, not guessed. It is a much older branch than round5, frozen since before this
+round started (no new deployments since).
+
+**2. Correlate the event ID/timestamp with Vercel logs and the two real orders.** The event
+(00:25:05 UTC) lands almost immediately after round5's own real checkout retest: that CI run's
+deployments were created at 00:23:30 UTC (commit `b5d7fa2`) and 00:26:02 UTC (commit `9a947eb`,
+the retest itself) — a ~1-2 minute gap is exactly what real async Square webhook delivery looks
+like. This is almost certainly the real confirmation for one of `MO-LFDUBELX`/`MO-D7CPMLYF`.
+Vercel's own runtime logs for that deployment show **nothing** in this window — but that's
+expected, not contradictory: confirmed by re-reading the route that its success path
+(`return NextResponse.json({ ok: true })`) contains no logging statement at all. Only the
+failure branches (`console.error` on missing config, bad signature, or insert failure) produce
+log output. Absence of logs cannot distinguish "never arrived" from "arrived and succeeded
+silently" for this route — only the database can.
+
+**3. Was it actually processed and persisted, not just acknowledged?** Still genuinely unverified
+— this is the one thing this session cannot check directly: the staging Supabase project
+(`mapleimprint-staging`) still isn't visible to the connected account (re-confirmed just now,
+`list_projects` returns the same 4 unrelated projects as every prior check this round). The old
+deployment's code is byte-identical to current HEAD (verified via `git diff`/`git merge-base`),
+so if it ran, it ran the same logic round5 would have. **Exact query for the owner to run** (same
+proven pattern as the `orderNotes` fix — read-only, safe):
+```sql
+select "squareEventId", "eventType", "receivedAt"
+from "ProcessedWebhookEvent"
+where "squareEventId" = '2ddb8470-c77c-3868-ab9b-50ab12568f5f';
+```
+One row back confirms real persistence. Zero rows back would mean Square's 200 was somehow not
+backed by a successful DB write — which the code as read makes very unlikely (a `{ok:true}`
+response only happens after either a successful insert or a caught `23505` duplicate; every
+insert failure path returns a 5xx instead), but only the query settles it.
+
+**4. Does the URL need replacing?** Not urgently — it is demonstrably working right now. It is,
+however, fragile: it depends on an abandoned branch's frozen deployment continuing to exist
+indefinitely and continuing to share the project's global (non-branch-scoped) Preview env vars.
+Recommend pointing the Dashboard subscription at round5's own current alias
+(`-rou-03bbc8-`, from section 3) as a deliberate, durable choice once convenient — but this is a
+hygiene improvement, not an active-breakage fix.
+
+**5. Exact refund events supported**: `refund.created`, `refund.updated` — confirmed directly
+from `route.ts`. Restating the still-open, independent gap from section 8: the Sandbox
+subscription only has `payment.created`/`payment.updated` enabled; refund events are not
+subscribed at all, so no refund test can succeed until the owner adds both in the Dashboard.
+
+**6. Independently resolve any necessary Vercel configuration changes.** None made. The one
+Vercel-side change available to this session (editing `SQUARE_WEBHOOK_NOTIFICATION_URL`) is not
+independently useful — per item 4, it must move in lockstep with the Square Dashboard's
+subscription URL, which only the owner can edit, or the currently-working flow breaks instead of
+improving. Making a unilateral half-change here would trade a working-but-fragile setup for a
+guaranteed-broken one, which is worse than leaving it alone pending the owner's own Dashboard
+edit.
+
+**7. Continue resolving production payment dependencies.** No new items beyond what sections 5-7
+already prepared (branch reconciliation done, production migration batch dependency-ordered and
+ready for staging rehearsal, release candidate identified as round5's current HEAD). The one
+remaining blocking unknown for payments specifically is item 3 above (DB persistence
+confirmation) — everything past that point is already queued and described in this document.
+
+## 11. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
-dependencies (section 7) and critical payment verification (section 3's webhook question, plus a
-real refund test per section 4) are complete. Nothing in this document changes that flag; it was
-only read, never written, this round.
+dependencies (section 7) and critical payment verification (section 3/section 10's webhook
+question, plus a real refund test per section 4) are complete. Nothing in this document changes
+that flag; it was only read, never written, this round.
