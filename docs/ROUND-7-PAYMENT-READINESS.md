@@ -499,9 +499,90 @@ to set `SQUARE_ACCESS_TOKEN` itself, since doing so would require either generat
 has no authority to generate or asking for one in chat, both of which this plan deliberately
 avoids.
 
-## 20. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 21. Refund retest result: a real defect found, not a clean pass (2027-01-01 22:30-22:31 UTC)
+
+The owner's fresh CA$1.00 partial refund (refund id
+`e0NLxfDzLTCwFa1Ydt6Znh4G7bcZY_XX36zoeNBeYSjBYcplUqASjmVDf4FUqKF8Yl0smi9db`, Square order
+`dAGdurxqrfK8PU2kwfvjaoWVPg4F`) generated exactly the webhook traffic expected — but surfaced a
+real, previously-invisible bug. Evidence, read directly from Vercel's log viewer using this
+round's new structured logging (section 19):
+
+| Time (UTC) | Event ID | Type | Outcome |
+|---|---|---|---|
+| 22:31:00.379 | `005d4689...` | `refund.created` | not completed yet (status: PENDING) — correct, no action expected |
+| 22:31:00.434 | `4cff5dfd...` | `refund.updated` | action logged "refund recorded" — **but the underlying RPC failed** |
+| 22:31:00.596 | `59641fbd...` | `payment.updated` | "payment marked paid" — harmless idempotent re-confirmation, order was already PAID |
+| 22:31:04.443 | `4cff5dfd...` (same id) | `refund.updated` | "duplicate delivery, acknowledged" — outer dedup correctly caught Square's redelivery of the same event |
+| 22:31:06.929 | `65faaf63...` | `refund.updated` | action logged "refund recorded" — **a genuinely different event id, same underlying refund, RPC failed again** |
+
+**Item 1 (inspect logs): done, above.** **Item 2 (signature verification): confirmed clean** —
+every event reached past signature verification (no 401s anywhere in this window); the
+permissions failure below is unrelated to signing. **Item 3 (does refund reach COMPLETED):
+confirmed yes** — two independent events (`4cff5dfd`, `65faaf63`) both carried
+`refund.status === "COMPLETED"` (the "not completed yet" branch only fires otherwise).
+
+**Items 4-6 cannot be confirmed as passing, because they didn't actually happen.** Checking
+`get_runtime_errors` for the same window surfaced the real cause, invisible until this round's
+logging existed to expose it:
+```
+[checkout] record_order_refund failed: {
+  code: '42501', message: 'permission denied for table ProcessedSquareRefund',
+  hint: 'Grant the required privileges to the current role with:
+         GRANT INSERT ON public."ProcessedSquareRefund" TO service_role;'
+}
+```
+`service_role` was never explicitly granted any privilege on `"ProcessedSquareRefund"`
+(`023_refund_idempotency_by_square_refund_id.sql` creates the table and enables RLS but, unlike
+every function in this schema, never adds an explicit `grant ... to service_role` — the same
+gap already found earlier this round against `RateLimitBucket`, confirming a real pattern, not a
+one-off). `recordRefundAndNotify` catches this error and returns silently
+(`fulfillOrder.ts:399-402`), so the webhook still answers Square with `200` — **the refund was
+correctly verified and "processed" at the HTTP layer, but never actually recorded**. Because the
+failure happened at the very first statement inside `record_order_refund` (the claim insert,
+before the exception handler that only catches `unique_violation`), the whole RPC aborted with
+nothing committed — so item 5 (duplicate-increment protection) is **not actually proven**: both
+deliveries failed identically, which trivially prevents double-counting for the wrong reason
+(total failure, not the idempotency logic working), and item 6 (not over-marking as fully
+refunded) likewise never got exercised — the order's `status`/`refundedCents` are presumably
+completely unchanged from before this test, not correctly partially-refunded.
+
+**Fix prepared**: `supabase/migrations/030_grant_service_role_table_privileges_for_refund_and_rate_limit.sql`
+(new file, committed) grants `select, insert, update` on both `ProcessedSquareRefund` and
+`RateLimitBucket` to `service_role` — purely additive, touches no data or existing structure.
+
+**Exact SQL for the owner to run directly on staging now** (same pattern as every prior direct
+fix this round), to unblock re-testing without waiting for a full migration-batch pass:
+```sql
+grant select, insert, update on public."ProcessedSquareRefund" to service_role;
+grant select, insert, update on public."RateLimitBucket" to service_role;
+```
+(No `NOTIFY pgrst, 'reload schema'` needed afterward — unlike the `orderNotes` fix, this changes
+Postgres privileges, not PostgREST's schema cache; privilege checks are evaluated live on every
+query, not cached.)
+
+**After applying that**: a fresh refund test (same as prepared in section 19 — any of the 4 real
+orders not yet refunded) should now show a clean pass: `record_order_refund` committing
+successfully, `ProcessedSquareRefund` gaining exactly one row per distinct `squareRefundId`
+regardless of how many webhook events reference it, and the order's `refundedCents`/`status`
+updating exactly once to the real refunded amount. Verification query for the owner once a new
+test is run:
+```sql
+select "squareRefundId", "orderId", "refundedCents", "applied", "notifiedAt"
+from "ProcessedSquareRefund"
+order by "createdAt" desc
+limit 5;
+
+select "reference", "status", "totalCents", "refundedCents", "squareOrderId", "squarePaymentId"
+from "MapleOrder"
+where "squareOrderId" = '<the Square order id from the new test>';
+```
+
+**Not a clean pass — disclosed plainly, per the explicit instruction not to declare this passed
+without sufficient evidence.**
+
+## 22. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's
-webhook question, plus a real refund test per section 4/14, now in progress) are complete.
+webhook question, plus a real refund test per section 4/14/21, still open) are complete.
 Nothing in this document changes that flag; it was only read, never written, this round.
