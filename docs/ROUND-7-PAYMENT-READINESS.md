@@ -906,7 +906,102 @@ SQL-level reconciliation of two specific known events — it is not evidence tha
 refund processing via the live webhook path is fully reliable, and production readiness is not
 being declared on this basis.
 
-## 25. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 25. The order-ID discrepancy resolved; 24 unmatched historical payment events under investigation (2027-01-02)
+
+**Order-ID discrepancy (section 24, item 2) — resolved.** Owner confirmed: the original payment
+webhook's `order_id` matches the stored `squareOrderId` for the reconciled order. The mismatch was
+isolated to the *refund* response's own `order_id` field specifically — not this app's storage,
+not its webhook lookup logic (which never used `order_id` for refunds in the first place). No code
+change needed.
+
+**Corrected payment-side verification run — 47 unmatched by `squareOrderId`, 24 distinct unmatched
+payments by `squarePaymentId` (of 55 total), most recent 2026-12-08, all 4 January test orders
+correctly matched.** Traced the checkout flow precisely (`src/app/api/checkout/pay/route.ts`) to
+establish what's actually architecturally possible, before guessing at root cause:
+- `MapleOrder` is inserted (`PENDING_PAYMENT`) at line 303-322, **before Square is ever called** —
+  so a real local order row always exists before any charge is attempted; a charge succeeding
+  can never result in *zero* `MapleOrder` row existing anywhere for it.
+- `squareOrderId` is persisted onto that row at line 560, **before** the payment charge (`payments.create`,
+  line 573) — deliberately, per that line's own comment, precisely so a webhook arriving before
+  the synchronous request finishes can still resolve the order. This means the webhook's
+  `squareOrderId` lookup already self-heals the obvious crash window (server dies right after
+  Square charges the customer, before the synchronous response returns).
+- `squarePaymentId` is only persisted afterward, inside `markOrderPaidAndNotify` (line 603) — after
+  Square has already confirmed `COMPLETED`.
+- The only deletion paths for `MapleOrder` (lines 356, 378) both run strictly *before* the payment
+  charge, in response to a pre-payment failure — by construction, neither can ever fire after a
+  successful charge. A real order can't be deleted out from under a payment that actually went
+  through.
+
+**Given that, item 3's answer (confirmed from code, not assumed): the architecture already
+prevents the worst case (zero local record at all) and self-heals the main crash window (via
+`squareOrderId` being persisted before the charge) — but does not fully close every window.** A
+crash in the narrow gap between Square Order creation succeeding and that `squareOrderId` update
+completing (a single `await` apart) would still leave a real, existing `PENDING_PAYMENT` row
+unreachable by the webhook's lookup. This is real but narrow — not yet known to explain any of the
+24 specific rows, which is exactly what the query below is for.
+
+**Item 4, answered plainly: no, not currently recoverable, only discoverable.** When no matching
+order is found, `route.ts` logs `action: "payment completed, no matching order"` and still returns
+`200` — there is no DB-level failure to react to (no write was even attempted), so nothing marks
+this for retry, and Square has no reason to redeliver. Today, manual SQL investigation like this is
+the *only* way such a case would ever surface. This is the same category of problem as the refund
+permission bug (a gap acknowledged as success), just with no write to fail in the first place.
+
+**Item 5, a recommendation, not yet built:** a lightweight periodic reconciliation sweep (e.g.
+Square's List Payments API, cross-checked against `MapleOrder` for any `COMPLETED` payment with no
+resolvable local order, surfaced for manual review) would close this gap for Production — this
+round's own webhook-URL-mismatch incident already demonstrated empirically that webhook delivery
+alone can't be assumed reliable. Flagged as worth doing before Production launch; not implemented
+here, since it's a new capability, not a fix to something broken, and the owner's own instruction
+this round is to stay scoped to diagnosis, not start unrelated development.
+
+**Item 1 — one consolidated, read-only query** (per the owner's own request to avoid repeated
+manual round-trips) that classifies every one of the 24 unmatched payments in a single pass:
+```sql
+with unmatched_payments as (
+  select
+    (w.payload->'data'->'object'->'payment'->>'id') as square_payment_id,
+    min(w."receivedAt") as first_seen,
+    max(w."receivedAt") as last_seen,
+    count(*) as event_count,
+    array_agg(distinct w.payload->'data'->'object'->'payment'->>'order_id') as order_ids_seen
+  from "ProcessedWebhookEvent" w
+  where w."eventType" in ('payment.created','payment.updated')
+    and (w.payload->'data'->'object'->'payment'->>'status') = 'COMPLETED'
+  group by 1
+)
+select
+  up.square_payment_id, up.first_seen, up.last_seen, up.event_count, up.order_ids_seen,
+  exists (select 1 from "MapleOrder" o where o."squarePaymentId" = up.square_payment_id) as order_exists_by_payment_id,
+  (
+    select count(*) from "MapleOrder" o2
+    where o2."squareOrderId" is null
+      and o2.status = 'PENDING_PAYMENT'
+      and o2."createdAt" between up.first_seen - interval '1 day' and up.first_seen + interval '1 day'
+  ) as candidate_orphaned_order_rows_nearby
+from unmatched_payments up
+where not exists (select 1 from "MapleOrder" o where o."squareOrderId" = any(up.order_ids_seen))
+order by up.first_seen;
+```
+How to read each row: `order_exists_by_payment_id = true` → not actually orphaned, just the same
+order-id-reporting quirk already confirmed on the refund side — dismiss, no bug.
+`order_exists_by_payment_id = false` and `candidate_orphaned_order_rows_nearby > 0` → a real
+candidate for the narrow crash window above. `order_exists_by_payment_id = false` and
+`candidate_orphaned_order_rows_nearby = 0` → most likely a Sandbox payment never created through
+this app's own checkout flow at all (manual API Explorer/Dashboard testing against the same shared
+Sandbox account, which receives every event regardless of origin) — expected and benign, not a bug.
+
+**Item 2 (repo/git history, Nov 21 – Dec 8 2026) — investigation in progress**, results to follow
+in a later update to this section.
+
+**Confirmed vs assumption, stated plainly**: confirmed from code — the order-creation sequencing,
+the early `squareOrderId` persistence, the deletion paths' strict pre-payment timing, and the
+"logged but not recoverable" behavior for an unmatched payment. Not yet confirmed — which of the
+three explanations (quirk / crash window / external test traffic) actually accounts for the 24
+historical rows; that's what the consolidated query above is for.
+
+## 26. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's
