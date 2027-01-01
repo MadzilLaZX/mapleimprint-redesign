@@ -387,9 +387,51 @@ directly before any Production migration batch runs, per that checklist item's o
 (`010`/`011`/`028` staging-confirmed; `012`→`013`, `014`→`017`→`018`, `015`→`019`,
 `021`→`023`→`026`, `020` last, `027` separate) is the full dependency accounting for this batch.
 
-## 16. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 16. Fresh webhook destination: closed (2027-01-02)
+
+The owner's Supabase query for the retest window (section 14) returned 6 new rows — 2
+`payment.created`, 4 `payment.updated` — all between 21:07:28 and 21:08:45 UTC. **Correlation,
+as requested:** 6 events across 2 orders (`MO-8NX4XYTM`, `MO-2RCVNQEH`) is 1 `payment.created` +
+2 `payment.updated` per order, which matches Square's normal pattern for a Sandbox card payment
+(created once on authorization, updated once on completion, and typically once more on final
+settlement) — nothing anomalous. Both land inside the run's 21:07:24-21:07:49Z window from
+section 13 almost exactly, with the same few-second-to-~1-minute delivery lag as every prior
+real test this round. I don't have the individual event IDs (the owner's query returned
+aggregate counts, not full rows) to name which event belongs to which order specifically, but
+the count, timing, and type distribution together leave no real ambiguity: this is both orders'
+real payment confirmations, delivered to the corrected `-rou-03bbc8-` destination, fully
+persisted. **The payment side of the webhook investigation is closed.** No further checkout or
+webhook-delivery retests planned, per the owner's explicit instruction.
+
+## 17. Final status against the existing 12-step release sequence (`ROUND-6-RELEASE-PLAN.md`)
+
+Not a new sequence — mapping this round's real progress onto the one already governing Production
+release, so "prepare live payment activation" means something concrete rather than restating it:
+
+| # | Step | Status |
+|---|---|---|
+| 1 | Verify encrypted backups | **Owner checking now** (per their latest message) |
+| 2 | Confirm GST/HST registration | Still open — no confirmation recorded anywhere this round found |
+| 3 | Migration staging rehearsal (`012`-`029` excl. `027`) | Still blocked — same staging Supabase write-access gap as every prior check this round; prepared and dependency-ordered (section 7), not executed |
+| 4 | Sandbox payment/refund/webhook verification | Payment + webhook: **done** (sections 13/14/16). Refund: **owner executing now** |
+| 5 | Resend/Chit Chats production-readiness | Untouched this round — pre-existing item from `ROUND-5B-OWNER-ACTIONS.md`, out of this round's payments-only scope |
+| 6 | Owner authorization for the migration batch | Not yet given |
+| 7 | Apply approved migrations to Production | Blocked on 3 and 6 |
+| 8 | Deploy branch to Production, `CHECKOUT_DISABLED` still `true` | Not done — blocked on above |
+| 9 | Production smoke test (checkout still disabled) | Not done |
+| 10 | Second owner authorization, specifically to enable checkout | Not given |
+| 11 | Flip `CHECKOUT_DISABLED` | Not done — correctly, per explicit instruction |
+| 12 | Monitoring/rollback readiness | Doc exists (`deployment-and-rollback-procedure-2026-12-22.md`), unchanged, still current |
+
+**What this session can still move independently, right now, without new owner input**: nothing
+on this list — every remaining item is either an owner action already in motion (1, 4's refund
+half) or blocked on the same staging-access gap this round already surfaced repeatedly (3, and
+everything downstream of it). Flagging this plainly rather than manufacturing adjacent work, per
+the standing instruction to stay exclusively on payments and not start an unrelated round.
+
+## 18. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
-dependencies (section 7/15) and critical payment verification (sections 3/10/13/14's webhook
-question, plus a real refund test per section 4/14) are complete. Nothing in this document
-changes that flag; it was only read, never written, this round.
+dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's
+webhook question, plus a real refund test per section 4/14, now in progress) are complete.
+Nothing in this document changes that flag; it was only read, never written, this round.
