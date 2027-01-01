@@ -100,14 +100,35 @@ logic was changed, only comments added; committed as part of this round's work.
 
 ## Sections 6 & 7 — Database readiness / end-to-end integration verification
 
-**Status: IN PROGRESS, actively retesting.** The immediate blocker (orderNotes) is resolved (see
-above). A real Square Sandbox checkout run (`e2e/uat/liveAcceptance.spec.ts`) was triggered against
-the current Preview deployment (commit `207678d`) immediately after the owner's fix, to get real
-transaction evidence rather than assume the fix worked — result pending, tracked in this session's
-live conversation, will be folded into this doc once back. The broader staging-DB access gap
-(Supabase MCP connector not yet seeing `mapleimprint-staging`) is still real and will matter again
-for applying migrations 010-027/029 and for any further direct verification beyond what this one
-retest covers — not yet resolved, separate from the one-off manual fix above.
+**Status: Checkout itself — CONFIRMED WORKING with real transaction evidence. Webhook delivery —
+genuinely NOT confirmed, new real finding, not yet resolved.**
+
+`e2e/uat/liveAcceptance.spec.ts` (the real Square Sandbox suite) was run against the current
+Preview deployment (commit `207678d`, right after the owner's fix): **all 14 tests passed on both
+Desktop Chrome and Mobile Chrome**, including UAT-11 ("real end-to-end order creation") and UAT-14
+(delivery checkout). Two genuinely real Square Sandbox orders were created: `MO-LFDUBELX` and
+`MO-D7CPMLYF`. Both order-confirmation pages were independently confirmed rendering correctly
+(`/order/MO-LFDUBELX/confirmation` and `/order/MO-D7CPMLYF/confirmation` each hit twice in Vercel's
+own runtime logs). This is real transaction evidence, not a mock and not an assumption.
+
+**New genuine finding**: checked Vercel's runtime logs for `/api/webhooks/square` activity in the
+~15+ minutes since those two real payments — **zero invocations, on either order**. The webhook
+route only logs on errors (confirmed by reading its source), but Vercel's own per-request log line
+would still exist for a genuine invocation even with no app-level output, the same way `/api/
+checkout/pay`'s successful calls show up without any explicit log statement. Zero entries means
+Square's Sandbox never called back at all, not that the call was silent. This doesn't block the
+synchronous checkout flow (`mark_order_paid_and_sync_attempt()` runs directly inside `/api/
+checkout/pay`, which is why the order reached PAID and the confirmation page rendered without
+needing the webhook) — but it means the asynchronous reconciliation/backup path (and therefore
+refund webhook delivery, which uses the same endpoint) is **unconfirmed**, last known-good
+2026-11-22, not reproduced today despite two fresh real opportunities. This session has no Square
+Developer Dashboard or API access to inspect the webhook subscription configuration directly —
+genuinely needs either the owner checking Square's dashboard webhook-delivery log for these two
+events, or a longer wait-and-recheck in case of delivery lag.
+
+The broader staging-DB access gap (Supabase MCP connector not yet seeing `mapleimprint-staging`)
+is still real and will matter again for applying migrations 010-027/029 — separate from the
+one-off manual fix already applied for 028.
 
 ## Section 8 — Production release preparation
 
