@@ -711,7 +711,113 @@ alter table "ProcessedWebhookEvent" alter column "processedSuccessfully" set def
 Once both are confirmed run, this session will redeploy staging and the owner's final refund test
 (item 10 of their own numbered list) can proceed.
 
-## 23. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 23. Staging redeployed on 031/032, runtime health confirmed, remaining verification (2027-01-02)
+
+The owner ran both migrations 031 and 032 on `mapleimprint-staging` in a single transaction
+("Success. No rows returned.") — this section covers their 7-item follow-up.
+
+**Item 1 — staging redeployed, deployment health confirmed.** Triggered directly from the latest
+commit (`8c4e0c0`, the classification-function refactor below) on
+`round5/functional-completion-and-pricing-integrity`: deployment `dpl_GeTjF8eFAY3aMXyxdi9ZGYvDUesE`,
+state `READY`, aliased cleanly (`aliasError: null`) to the exact stable alias
+(`-rou-03bbc8-...vercel.app`) Square's Sandbox subscription now points to. `get_runtime_errors`
+(30-minute window) returned zero errors. Two direct checks against the live deployment: `GET /`
+→ `200`; `POST /api/webhooks/square` with no signature header → `400` (not `500`) — confirms the
+route module, including its new import of `classifyWebhookEventInsert`, loaded cleanly at cold
+start with no crash.
+
+**Item 2 — runtime confirmation of `processedSuccessfully`/grants is partial, honestly.** The two
+checks above prove the deployment is healthy and the route didn't crash; they do **not** prove the
+new column/grants work end-to-end, since no real webhook event has hit this deployment yet. That
+requires either organic payment traffic or the final refund test below — full runtime confirmation
+is deferred to that, not fabricated here.
+
+**Item 3 — historical rows migration 032 may have misclassified.** 032's backfill set
+`processedSuccessfully = true` for every pre-existing row — correct for ordinary payment events
+(confirmed working all round on real staging, independent of 031/032), but **wrong** for the two
+`refund.updated` deliveries from section 21's failed test (event ids truncated as `4cff5dfd...`
+and `65faaf63...` in that section — the full ids weren't recorded at the time). Rather than guess
+at truncated ids, this identifies and fixes the general case — any refund event that claims
+`COMPLETED` but has no matching `ProcessedSquareRefund` row — which also covers any other instance
+this session wasn't told about:
+```sql
+-- Read-only first, to see exactly what would change:
+select w.id, w."squareEventId", w."eventType", w."receivedAt",
+       w.payload->'data'->'object'->'refund'->>'id' as square_refund_id
+from "ProcessedWebhookEvent" w
+where w."eventType" in ('refund.created', 'refund.updated')
+  and (w.payload->'data'->'object'->'refund'->>'status') = 'COMPLETED'
+  and not exists (
+    select 1 from "ProcessedSquareRefund" r
+    where r."squareRefundId" = (w.payload->'data'->'object'->'refund'->>'id')
+  );
+
+-- Then the correction itself:
+update "ProcessedWebhookEvent" w
+set "processedSuccessfully" = false
+where w."eventType" in ('refund.created', 'refund.updated')
+  and (w.payload->'data'->'object'->'refund'->>'status') = 'COMPLETED'
+  and not exists (
+    select 1 from "ProcessedSquareRefund" r
+    where r."squareRefundId" = (w.payload->'data'->'object'->'refund'->>'id')
+  );
+```
+Equivalent read-only check on the payment side, to confirm (not assume) nothing there needs the
+same correction — expected to return zero rows, since payment events have worked all round:
+```sql
+select w.id, w."squareEventId", w."receivedAt", o.reference, o.status
+from "ProcessedWebhookEvent" w
+join "MapleOrder" o on o."squareOrderId" = (w.payload->'data'->'object'->'payment'->>'order_id')
+where w."eventType" in ('payment.created','payment.updated')
+  and (w.payload->'data'->'object'->'payment'->>'status') = 'COMPLETED'
+  and o.status not in ('PAID','PARTIALLY_REFUNDED','REFUNDED');
+```
+
+**Item 4 — reconciling both prior Sandbox refund attempts; neither calls Square's refund API
+again.** The **second** attempt (2027-01-01T22:30:54Z, `e0NLxfDzLTCwFa1Ydt6Znh4G7bcZY_XX36zoeNBeYSjBYcplUqASjmVDf4FUqKF8Yl0smi9db`,
+Square order `dAGdurxqrfK8PU2kwfvjaoWVPg4F`, CA$1.00 partial) has a known, complete identifier —
+run this once, after the item 3 correction above:
+```sql
+select * from record_order_refund(
+  o.id, 100, (o."refundedCents" + 100) >= o."totalCents",
+  'e0NLxfDzLTCwFa1Ydt6Znh4G7bcZY_XX36zoeNBeYSjBYcplUqASjmVDf4FUqKF8Yl0smi9db'
+)
+from "MapleOrder" o
+where o."squareOrderId" = 'dAGdurxqrfK8PU2kwfvjaoWVPg4F';
+```
+The **first** attempt (2027-01-01T22:00:27Z, PENDING at the time) was never given a refund id in
+any message to this session, and predates the refund-event subscription fix, so no webhook
+evidence exists for it either way here. **Genuinely blocked on the owner, not assumed**: if it can
+be found in the Square Dashboard's Sandbox refund history (by its own id, or by the CA$1.00
+amount/timestamp), the same reconciliation pattern applies directly — this session will not guess
+an id or skip it silently.
+
+**Item 5 — the `DELETE` grants in 031, confirmed necessary by exact call site, not assumed.**
+`MapleOrder`: `src/app/api/checkout/pay/route.ts:356` and `:378` — both delete a just-inserted
+order row on a same-request rollback after a payment failure mid-checkout; real production code,
+not test-only. `ChitChatsShippingQuote`: `src/lib/checkout/chitChatsQuoteStore.ts:299-300`
+(`release()`, called when a checkout lease is released) and `:331-332`
+(`deleteExpiredUnpurchased()`, a genuine live cleanup sweep) — both real, wired-in methods.
+
+**Item 6 — webhook failure handling, retry, and duplicate protection, now with a real unit test of
+the decision logic itself.** `route.test.ts`'s own header previously documented that the route's
+DB-dependent branches had no way to be tested without a mocking seam. The retry-vs-duplicate
+decision was extracted into a pure function, `classifyWebhookEventInsert`
+(`src/lib/checkout/webhookEventClassification.ts`), and `route.ts` now calls it instead of
+inlining the logic. New `webhookEventClassification.test.ts` (5/5 passing) directly proves: no
+error → fresh; a non-unique-violation error → `insert_error` (502); unique violation +
+`processedSuccessfully=true` → `duplicate` (200, no reprocessing); unique violation +
+`processedSuccessfully=false` (or missing) → `retry` (reprocess) — this last case is the exact
+Round 7 bug, now a named, tested outcome instead of an assumption. Duplicate *financial*
+processing during a retry is separately guarded by the pre-existing `record_order_refund`/
+`mark_order_paid_and_sync_attempt` claims (proven in `refundTracking.pglite.test.ts`,
+`markOrderPaidAtomic.pglite.test.ts`) — unchanged by this round's work, re-confirmed still passing.
+All previously-passing suites re-run clean after this refactor: `route.test.ts` (6/6).
+
+**Item 7.** Continuing independently below and in section 17's tracker; nothing else currently
+actionable without new owner input beyond what's listed as remaining.
+
+## 24. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's
