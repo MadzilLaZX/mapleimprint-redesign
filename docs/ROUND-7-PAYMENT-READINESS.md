@@ -580,7 +580,138 @@ where "squareOrderId" = '<the Square order id from the new test>';
 **Not a clean pass — disclosed plainly, per the explicit instruction not to declare this passed
 without sufficient evidence.**
 
-## 22. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 22. Systematic grant audit, silent-failure fix, and regression tests (2027-01-02)
+
+Per the owner's explicit instruction not to repeat manual refund tests until the same root cause
+was fixed systematically, not just for the two tables already proven broken.
+
+**Item 1 — migration 030 confirmed matching what the owner ran.** The two `GRANT` statements in
+`030_grant_service_role_table_privileges_for_refund_and_rate_limit.sql` are byte-for-byte what was
+given to the owner and what they ran ("Success. No rows returned.").
+
+**Item 2 — systematic audit, all payment/refund/webhook/checkout/rate-limiting tables.** Every
+table-creating migration in `supabase/migrations/` was checked for explicit `service_role` grants.
+None of `002` (MapleOrder, MapleOrderLine, PaymentAttempt, ProcessedWebhookEvent), `010`
+(ChitChatsShippingQuote), `014` (MapleOrderFulfillmentEvent), or `015` (MapleOrderShippingQuote)
+ever added one either — the identical gap already found against `023`/`024`, just not yet proven
+to fail live. (Out of scope, by the owner's own stated scope: `QuoteRequest`/`QuoteRequestLine`
+(003) and `Asset` (004) serve the quote wizard; `FormSubmissionIdempotency` (025) serves the
+contact/appointment forms — none are payment, refund, webhook, checkout, or rate-limiting tables.)
+
+New migration `031_systematic_service_role_table_grants.sql` grants each table exactly the verbs
+its own code (REST calls or the SQL inside this schema's RPC functions) actually uses — checked
+against source, not assumed; see the migration's own header for the per-table reasoning. One
+real mistake was caught and fixed before shipping: an early draft also revoked `RateLimitBucket`'s
+unused-looking `select` grant from migration 030, on the theory that `check_rate_limit()` only
+inserts/updates. That's wrong — `insert ... on conflict (...) do update set count = count + 1
+returning count` genuinely requires `select` in Postgres (the `DO UPDATE` clause reads the
+existing row), and revoking it breaks the function. Caught by the new regression test below before
+it reached staging; migration 031 leaves that grant alone and documents why.
+
+**Item 3 — silent error handling fixed in both `recordRefundAndNotify` and
+`markOrderPaidAndNotify`.** Both previously caught their core RPC call's error and returned `void`
+either way — the exact reason the webhook route could answer Square `200` even when the durable
+write genuinely failed. Both now return `{ durableWriteOk: boolean }`
+(`src/lib/checkout/fulfillOrder.ts`). The synchronous `/api/checkout/pay` caller
+(`markOrderPaidAndNotify`) deliberately ignores this return value — unchanged behavior there is
+intentional: a customer who has already been charged by Square must never see a decline-shaped
+error just because a follow-up DB write hit a transient issue; that path already has its own
+safety net (the webhook will retry this same transition later).
+
+**Item 4 — `ProcessedWebhookEvent` no longer blocks legitimate retries.** New migration
+`032_webhook_event_processed_successfully.sql` adds a `processedSuccessfully` column (existing
+rows backfilled to `true` — they really did succeed; new rows default `false` until explicitly
+marked). `src/app/api/webhooks/square/route.ts` now checks this flag on a unique-constraint hit:
+a row already marked `true` is a genuine duplicate (200, no reprocessing); a row still `false` is a
+previously-failed delivery and is deliberately reprocessed, not swallowed. On a genuine durable-
+write failure the route now returns `502` (so Square has a real reason to redeliver) instead of
+`200`, and leaves the flag unset. Duplicate *financial* processing during a reprocess is still
+prevented by the unrelated, already-existing atomic claims inside `record_order_refund()` /
+`mark_order_paid_and_sync_attempt()`, keyed on `squareRefundId`/`squareOrderId` — this flag only
+governs whether the route attempts reprocessing at all, not whether a second attempt could
+double-apply money.
+
+**Item 5 — reconciliation for the one known previously-failed refund.** The 2027-01-01T22:30:54Z
+test refund (`e0NLxfDzLTCwFa1Ydt6Znh4G7bcZY_XX36zoeNBeYSjBYcplUqASjmVDf4FUqKF8Yl0smi9db`, Square
+order `dAGdurxqrfK8PU2kwfvjaoWVPg4F`, CA$1.00, partial) is real and COMPLETED on Square's side but
+was never recorded, and — because the route answered Square `200` at the time — Square has no
+reason to ever redeliver it on its own. This does **not** call Square's refund API again; it only
+catches our own bookkeeping up to what Square already did, using the exact same idempotent,
+already-existing function this round's own refund-tracking tests cover:
+```sql
+-- Run ONCE, after migrations 031 and 032 are applied. Idempotent by construction --
+-- record_order_refund()'s own claim on squareRefundId means running this twice is a safe no-op,
+-- not a double-refund.
+select * from record_order_refund(
+  o.id,
+  100,
+  (o."refundedCents" + 100) >= o."totalCents",
+  'e0NLxfDzLTCwFa1Ydt6Znh4G7bcZY_XX36zoeNBeYSjBYcplUqASjmVDf4FUqKF8Yl0smi9db'
+)
+from "MapleOrder" o
+where o."squareOrderId" = 'dAGdurxqrfK8PU2kwfvjaoWVPg4F';
+```
+This reconciles the financial record only — calling the function directly in SQL skips the owner-
+notification email `recordRefundAndNotify` would normally send. Since this is a Sandbox test
+transaction, that's fine; it is not a substitute for the app's real-time webhook path on a genuine
+Production refund. **Open question for the owner, not assumed**: the *first* refund test
+(CA$1.00, status `PENDING` at 2027-01-01T22:00:27Z) was never given a refund ID in any message to
+this session, and predates the refund-event subscription fix — whether it later settled to
+`COMPLETED` and whether Square ever attempted a `refund.*` delivery for it is unknown here. If the
+owner can find its refund ID in the Square Dashboard's refund history, the same reconciliation
+pattern above applies to it too; not assumed or fabricated without that ID.
+
+**Item 6 — regression tests added.**
+`src/lib/checkout/paymentTableGrants.pglite.test.ts` (new) reproduces the exact `42501` permission
+error against real Postgres (PGlite) with `set role service_role` — something no existing pglite
+test actually did, since PGlite's connecting role is a superuser that bypasses every grant check.
+Confirms: the bug before 030, the fix from 030, the same bug pattern for `RateLimitBucket`, and the
+same latent gap now closed for `MapleOrderFulfillmentEvent`. While building it, a second, unrelated
+real gap was found and fixed in the shared test harness itself
+(`src/lib/server/pgliteTestHarness.ts`): `service_role` was created as a plain role, so RLS-enabled
+tables falsely blocked it in tests — real Supabase grants `service_role` `BYPASSRLS`; the harness
+now does too. `src/lib/checkout/migrationBatch009to027.pglite.test.ts` gained checkpoints for 029
+(supplier reference columns), 030/031 (grants actually present via `information_schema`), and 032
+(the new column's backfill/default behavior), plus the end-to-end test now runs on the full
+009-032 chain. Partial refunds, full refunds, duplicate refund events (same id via both
+`refund.created`/`refund.updated`), and out-of-order events were already covered by the existing
+`refundTracking.pglite.test.ts` (12 tests, all still passing) — not duplicated.
+
+**All of the above run locally and pass**: `paymentTableGrants.pglite.test.ts` (7/7),
+`migrationBatch009to027.pglite.test.ts` (24/24), `refundTracking.pglite.test.ts` (12/12),
+`rateLimitBucket.pglite.test.ts` (5/5), `fulfillmentTransition.pglite.test.ts` (7/7),
+`markOrderPaidAtomic.pglite.test.ts` (4/4), `searchPathHardening.pglite.test.ts` (4/4),
+`route.test.ts` (6/6), `fulfillOrderExternalDispatchGuard.test.ts` (3/3).
+`fulfillOrder.integration.test.ts` (live-Supabase, opt-in only) was not run — it needs real
+staging credentials this session doesn't have configured for direct execution; its calls to
+`markOrderPaidAndNotify` don't inspect the return value, so the signature change is backward
+compatible with it by inspection.
+
+**Sequencing for staging — important, not yet done**: `mapleimprint-staging` remains invisible to
+this session's Supabase MCP connection (re-confirmed again this round; see section 10), so 031 and
+032 cannot be applied directly the way Production/other visible projects could be. The owner needs
+to run both below, via the Supabase SQL Editor, **before** the next staging redeploy — the code
+change in `route.ts` already queries/updates the new `processedSuccessfully` column, so deploying
+it against staging before the column exists would break every webhook delivery (payments
+included), not just refunds:
+```sql
+-- 031
+grant select, insert, update, delete on public."MapleOrder" to service_role;
+grant select, insert on public."MapleOrderLine" to service_role;
+grant select, insert, update on public."PaymentAttempt" to service_role;
+grant select, insert, update on public."ProcessedWebhookEvent" to service_role;
+grant select, insert, update, delete on public."ChitChatsShippingQuote" to service_role;
+grant select, insert, update on public."MapleOrderFulfillmentEvent" to service_role;
+grant select, insert, update on public."MapleOrderShippingQuote" to service_role;
+
+-- 032
+alter table "ProcessedWebhookEvent" add column "processedSuccessfully" boolean not null default true;
+alter table "ProcessedWebhookEvent" alter column "processedSuccessfully" set default false;
+```
+Once both are confirmed run, this session will redeploy staging and the owner's final refund test
+(item 10 of their own numbered list) can proceed.
+
+## 23. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's

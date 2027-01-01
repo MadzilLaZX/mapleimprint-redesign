@@ -43,12 +43,19 @@ export async function createMigratedTestDb(migrationFilenames: string[]): Promis
   // Supabase's standard roles don't exist in a fresh instance -- created so each migration's own
   // `revoke ... from anon/authenticated` / `grant ... to service_role` statements run unmodified,
   // exactly as they would against the real target project (which already has these roles).
+  //
+  // service_role gets BYPASSRLS -- this matches Supabase's real, documented setup (the service-role
+  // key is meant to bypass Row Level Security entirely) and was missing here until Round 7's
+  // systematic grant audit: a test that does `set role service_role` and then queries an RLS-enabled
+  // table (e.g. RateLimitBucket, which has `enable row level security` with no policy granting this
+  // role anything) would otherwise get a false "new row violates row-level security policy" failure
+  // that has nothing to do with the table-level GRANT/REVOKE this harness exists to verify.
   await db.exec(`
     do $$
     begin
       if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon; end if;
       if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated; end if;
-      if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role; end if;
+      if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role bypassrls; end if;
     end $$;
   `);
   for (const filename of migrationFilenames) {
@@ -89,7 +96,7 @@ export async function createProductionBaselineDb(): Promise<PGlite> {
     begin
       if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon; end if;
       if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated; end if;
-      if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role; end if;
+      if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role bypassrls; end if;
     end $$;
   `);
   await db.exec(readFileSync(BASELINE_SQL, "utf8"));

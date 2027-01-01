@@ -329,7 +329,99 @@ test("028: orderNotes column on MapleOrder, additive, optional, length-capped at
   await applyMigration(db, "028_order_notes.sql");
 });
 
-test("end-to-end: full lifecycle on the fully-migrated (009-026) schema still behaves correctly", async () => {
+test("029: four supplier-reference columns on MapleOrderLine, additive, every existing/new row stays null until the export script resolves them", async () => {
+  const order = await db.query<{ id: string }>(
+    `insert into "MapleOrder" (reference, status, "contactName", "contactEmail", "contactPhone", "shippingAddress", "subtotalCents", "totalCents")
+     values ('MO-PRE-029', 'PAID', 'Pre Existing', 'pre029@example.com', '+1', '{}'::jsonb, 100, 100) returning id`,
+  );
+  const line = await db.query<{ id: string }>(
+    `insert into "MapleOrderLine" ("orderId", "cartItemId", "productName", "categorySlug", quantity, "unitPriceCents", "lineTotalCents")
+     values ($1, 'item-pre-029', 'Test Product', 'apparel', 1, 100, 100) returning id`,
+    [order.rows[0].id],
+  );
+
+  await applyMigration(db, "029_order_line_supplier_reference.sql");
+
+  const { rows: preAfter } = await db.query<{ supplierCode: string | null; supplierName: string | null }>(
+    `select "supplierCode", "supplierName" from "MapleOrderLine" where id = $1`,
+    [line.rows[0].id],
+  );
+  assert.equal(preAfter[0].supplierCode, null, "a pre-existing line must get NULL, not a fabricated supplier reference");
+  assert.equal(preAfter[0].supplierName, null);
+
+  await db.query(
+    `update "MapleOrderLine" set "supplierCode" = 'SANMAR', "supplierName" = 'SanMar Canada', "supplierProductReference" = 'PC61', "supplierSku" = 'PC61-NAVY-L' where id = $1`,
+    [line.rows[0].id],
+  );
+  const { rows: updated } = await db.query<{ supplierSku: string | null }>(`select "supplierSku" from "MapleOrderLine" where id = $1`, [line.rows[0].id]);
+  assert.equal(updated[0].supplierSku, "PC61-NAVY-L");
+
+  // Idempotency claim ("add column if not exists").
+  await applyMigration(db, "029_order_line_supplier_reference.sql");
+});
+
+test("030/031: service_role's table-level grants are actually present (REAL-DB-DIRECT enforcement is separately confirmed in paymentTableGrants.pglite.test.ts)", async () => {
+  await applyMigration(db, "030_grant_service_role_table_privileges_for_refund_and_rate_limit.sql");
+  await applyMigration(db, "031_systematic_service_role_table_grants.sql");
+
+  const { rows } = await db.query<{ table_name: string; privilege_type: string }>(
+    `select table_name, privilege_type from information_schema.role_table_grants
+     where grantee = 'service_role' and table_schema = 'public'
+       and table_name in ('MapleOrder', 'MapleOrderLine', 'PaymentAttempt', 'ProcessedWebhookEvent',
+                           'ChitChatsShippingQuote', 'MapleOrderFulfillmentEvent', 'MapleOrderShippingQuote',
+                           'ProcessedSquareRefund', 'RateLimitBucket')`,
+  );
+  const byTable = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!byTable.has(r.table_name)) byTable.set(r.table_name, new Set());
+    byTable.get(r.table_name)!.add(r.privilege_type);
+  }
+  const expectSub = (table: string, verbs: string[]) => {
+    const got = byTable.get(table) ?? new Set();
+    for (const v of verbs) assert.ok(got.has(v), `service_role must have ${v} on ${table}, has: ${[...got].join(", ")}`);
+  };
+  expectSub("MapleOrder", ["SELECT", "INSERT", "UPDATE", "DELETE"]);
+  expectSub("MapleOrderLine", ["SELECT", "INSERT"]);
+  expectSub("PaymentAttempt", ["SELECT", "INSERT", "UPDATE"]);
+  expectSub("ProcessedWebhookEvent", ["SELECT", "INSERT", "UPDATE"]);
+  expectSub("ChitChatsShippingQuote", ["SELECT", "INSERT", "UPDATE", "DELETE"]);
+  expectSub("MapleOrderFulfillmentEvent", ["SELECT", "INSERT", "UPDATE"]);
+  expectSub("MapleOrderShippingQuote", ["SELECT", "INSERT", "UPDATE"]);
+  expectSub("ProcessedSquareRefund", ["SELECT", "INSERT", "UPDATE"]);
+  expectSub("RateLimitBucket", ["SELECT", "INSERT", "UPDATE"]);
+});
+
+test("032: processedSuccessfully column on ProcessedWebhookEvent -- existing rows backfill to true, new rows default to false", async () => {
+  const pre = await db.query<{ id: string }>(
+    `insert into "ProcessedWebhookEvent" ("squareEventId", "eventType", payload) values ('evt-pre-032', 'payment.updated', '{}'::jsonb) returning id`,
+  );
+
+  await applyMigration(db, "032_webhook_event_processed_successfully.sql");
+
+  const { rows: preAfter } = await db.query<{ processedSuccessfully: boolean }>(
+    `select "processedSuccessfully" from "ProcessedWebhookEvent" where id = $1`,
+    [pre.rows[0].id],
+  );
+  assert.equal(preAfter[0].processedSuccessfully, true, "a pre-existing, already-delivered event really did succeed -- must backfill to true, not false");
+
+  const post = await db.query<{ id: string }>(
+    `insert into "ProcessedWebhookEvent" ("squareEventId", "eventType", payload) values ('evt-post-032', 'refund.updated', '{}'::jsonb) returning id`,
+  );
+  const { rows: postAfter } = await db.query<{ processedSuccessfully: boolean }>(
+    `select "processedSuccessfully" from "ProcessedWebhookEvent" where id = $1`,
+    [post.rows[0].id],
+  );
+  assert.equal(postAfter[0].processedSuccessfully, false, "a NEW row from this point forward must default to false until the webhook route explicitly marks it true");
+
+  await db.query(`update "ProcessedWebhookEvent" set "processedSuccessfully" = true where id = $1`, [post.rows[0].id]);
+  const { rows: marked } = await db.query<{ processedSuccessfully: boolean }>(
+    `select "processedSuccessfully" from "ProcessedWebhookEvent" where id = $1`,
+    [post.rows[0].id],
+  );
+  assert.equal(marked[0].processedSuccessfully, true);
+});
+
+test("end-to-end: full lifecycle on the fully-migrated (009-032) schema still behaves correctly", async () => {
   const order = await db.query<{ id: string; reference: string }>(
     `insert into "MapleOrder" (reference, status, "contactName", "contactEmail", "contactPhone", "shippingAddress", "subtotalCents", "totalCents", "checkoutAttemptId")
      values ('MO-E2E-FINAL', 'PENDING_PAYMENT', 'Final Customer', 'final@example.com', '+16135550199', '{"fulfillmentMethod":"pickup"}'::jsonb, 5000, 5000, 'attempt-e2e-final')

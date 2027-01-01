@@ -52,7 +52,7 @@ export async function markOrderPaidAndNotify(
      *  squarePaymentId on a failed record even though its status was correct. */
     idempotencyKey?: string;
   },
-): Promise<void> {
+): Promise<{ durableWriteOk: boolean }> {
   const { data: rows, error: rpcError } = await supabaseAdmin.rpc("mark_order_paid_and_sync_attempt", {
     p_order_id: orderId,
     p_square_order_id: squareOrderId,
@@ -61,9 +61,17 @@ export async function markOrderPaidAndNotify(
     p_idempotency_key: idempotencyKey ?? null,
   });
 
+  // durableWriteOk reflects only whether the RPC call itself succeeded -- the caller (specifically
+  // the webhook route) uses this to decide whether to return a retryable 502 instead of 200, so
+  // Square's own redelivery gets a genuine second chance rather than this failure being silently
+  // swallowed and acknowledged as done. The SYNCHRONOUS /api/checkout/pay caller deliberately
+  // ignores this return value (unchanged behavior): a customer who already has a confirmed Square
+  // payment must never see that request come back as a decline just because this follow-up step
+  // hit a transient error -- it has its own safety net (the webhook path will retry this same
+  // transition later) and must not be conflated with the payment itself failing.
   if (rpcError) {
     console.error("[checkout] mark_order_paid_and_sync_attempt failed:", rpcError);
-    return;
+    return { durableWriteOk: false };
   }
   const result = rows?.[0] as
     | {
@@ -78,8 +86,8 @@ export async function markOrderPaidAndNotify(
   // newly_paid false means either the order didn't exist, or (far more likely) it was already
   // PAID — the other convergent path (sync response vs. webhook, or a duplicate webhook delivery)
   // got there first and already transitioned both tables together. Either way, there's nothing
-  // further to do here.
-  if (!result?.newly_paid) return;
+  // further to do here -- and the RPC itself still succeeded, so this is not a failure.
+  if (!result?.newly_paid) return { durableWriteOk: true };
 
   const transitioned = {
     reference: result.order_reference as string,
@@ -88,7 +96,7 @@ export async function markOrderPaidAndNotify(
     totalCents: result.total_cents as number,
   };
 
-  if (result.already_emailed) return;
+  if (result.already_emailed) return { durableWriteOk: true };
 
   const { data: lines } = await supabaseAdmin
     .from("MapleOrderLine")
@@ -273,6 +281,8 @@ export async function markOrderPaidAndNotify(
       detail: n8nPayload,
     });
   }
+
+  return { durableWriteOk: true };
 }
 
 /** Pure payload-shape builder for the n8n production-handoff webhook, extracted from
@@ -389,16 +399,23 @@ export async function recordRefundAndNotify(
     isFullRefund,
     squareRefundId,
   }: { orderId: string; refundedCents: number; isFullRefund: boolean; squareRefundId: string },
-): Promise<void> {
+): Promise<{ durableWriteOk: boolean }> {
   const { data: rows, error } = await supabaseAdmin.rpc("record_order_refund", {
     p_order_id: orderId,
     p_refunded_cents: refundedCents,
     p_full_refund: isFullRefund,
     p_square_refund_id: squareRefundId,
   });
+  // durableWriteOk reflects only whether the RPC call itself succeeded (e.g. not a permission or
+  // connection error) -- it says nothing about the notification email/Sheets steps below, which
+  // are genuinely best-effort and already have their own retry path via outcome='retry_notification'.
+  // The caller (the webhook route) uses this to return a retryable 502 instead of 200 when the
+  // refund amount itself was never durably recorded, so Square's own redelivery gets a real second
+  // chance instead of this being silently acknowledged as done -- this is the exact gap Round 7
+  // found live: a permission-denied error here used to be swallowed, and Square was told 200.
   if (error) {
     console.error("[checkout] record_order_refund failed:", error);
-    return;
+    return { durableWriteOk: false };
   }
   const result = rows?.[0] as
     | {
@@ -413,8 +430,11 @@ export async function recordRefundAndNotify(
   // already_notified: nothing new happened, and the owner was already successfully told -- a true
   // no-op. order_not_eligible: the order was never PAID/PARTIALLY_REFUNDED -- nothing to notify.
   // Only 'applied' (fresh) and 'retry_notification' (a real second chance after an earlier
-  // notification failure) reach the code below.
-  if (!result || result.outcome === "already_notified" || result.outcome === "order_not_eligible") return;
+  // notification failure) reach the code below. Both branches below are durable-write successes --
+  // the RPC itself completed cleanly either way.
+  if (!result || result.outcome === "already_notified" || result.outcome === "order_not_eligible") {
+    return { durableWriteOk: true };
+  }
 
   const { data: order } = await supabaseAdmin.from("MapleOrder").select("totalCents, squareLocationId").eq("id", orderId).maybeSingle();
   const totalCents = (order?.totalCents as number) ?? result.new_refunded_cents ?? 0;
@@ -473,4 +493,6 @@ export async function recordRefundAndNotify(
       detail: refundRowPayload,
     });
   }
+
+  return { durableWriteOk: true };
 }

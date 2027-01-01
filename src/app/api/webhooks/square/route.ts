@@ -62,16 +62,36 @@ export async function POST(request: Request) {
     .from("ProcessedWebhookEvent")
     .insert({ squareEventId: eventId, eventType: event.type ?? "unknown", payload: event });
   if (insertError) {
-    // Unique violation = genuine duplicate delivery — acknowledge without reprocessing.
     if (insertError.code === "23505") {
-      console.log("[webhook] processed", { eventId, type: event.type, action: "duplicate delivery, acknowledged" });
-      return NextResponse.json({ ok: true, duplicate: true });
+      // A unique violation means THIS event id was seen before -- but that is not by itself proof
+      // it was ever fully handled. Round 7 found a real case where the first delivery's business
+      // logic (recordRefundAndNotify) failed with a permission error, yet the route still answered
+      // 200 -- so Square never got a reason to redeliver. Check processedSuccessfully before
+      // deciding: only a row that actually finished is a genuine duplicate; a row that was
+      // previously inserted but never completed is a legitimate retry and must fall through to be
+      // reprocessed, not be silently re-acknowledged forever.
+      const { data: existing } = await supabaseAdmin
+        .from("ProcessedWebhookEvent")
+        .select("processedSuccessfully")
+        .eq("squareEventId", eventId)
+        .maybeSingle();
+      if (existing?.processedSuccessfully) {
+        console.log("[webhook] processed", { eventId, type: event.type, action: "duplicate delivery, acknowledged" });
+        return NextResponse.json({ ok: true, duplicate: true });
+      }
+      console.log("[webhook] processed", { eventId, type: event.type, action: "retrying previously-failed delivery" });
+      // Fall through to reprocess below. Duplicate financial processing is still prevented by the
+      // unrelated, already-existing atomic claims inside record_order_refund()/
+      // mark_order_paid_and_sync_attempt(), keyed on squareRefundId/squareOrderId -- this outer
+      // dedup only governs whether route.ts attempts reprocessing at all.
+    } else {
+      console.error("[webhook] failed to record event:", insertError);
+      return NextResponse.json({ error: "Couldn't process webhook." }, { status: 502 });
     }
-    console.error("[webhook] failed to record event:", insertError);
-    return NextResponse.json({ error: "Couldn't process webhook." }, { status: 502 });
   }
 
   let action = "ignored";
+  let durableWriteFailed = false;
 
   if (event.type === "payment.created" || event.type === "payment.updated") {
     const payment = event.data?.object?.payment;
@@ -82,12 +102,13 @@ export async function POST(request: Request) {
         .eq("squareOrderId", payment.order_id)
         .maybeSingle();
       if (order) {
-        await markOrderPaidAndNotify(supabaseAdmin, {
+        const { durableWriteOk } = await markOrderPaidAndNotify(supabaseAdmin, {
           orderId: order.id,
           squareOrderId: payment.order_id,
           squarePaymentId: payment.id,
         });
-        action = "payment marked paid";
+        if (!durableWriteOk) durableWriteFailed = true;
+        action = durableWriteOk ? "payment marked paid" : "payment durable write failed, will retry";
       } else {
         action = "payment completed, no matching order";
       }
@@ -118,8 +139,14 @@ export async function POST(request: Request) {
         const refundedCents = refund.amount_money.amount;
         const priorRefunded = (order.refundedCents as number | null) ?? 0;
         const isFullRefund = priorRefunded + refundedCents >= (order.totalCents as number);
-        await recordRefundAndNotify(supabaseAdmin, { orderId: order.id, refundedCents, isFullRefund, squareRefundId: refund.id });
-        action = "refund recorded";
+        const { durableWriteOk } = await recordRefundAndNotify(supabaseAdmin, {
+          orderId: order.id,
+          refundedCents,
+          isFullRefund,
+          squareRefundId: refund.id,
+        });
+        if (!durableWriteOk) durableWriteFailed = true;
+        action = durableWriteOk ? "refund recorded" : "refund durable write failed, will retry";
       } else {
         action = "refund completed, no matching order";
       }
@@ -127,6 +154,16 @@ export async function POST(request: Request) {
       action = `refund not completed yet (status: ${refund?.status ?? "unknown"})`;
     }
   }
+
+  if (durableWriteFailed) {
+    // Do NOT mark processedSuccessfully -- leave it false (fresh insert) or unchanged (retry
+    // attempt) so the next delivery of this same event is recognized as a legitimate retry, not a
+    // duplicate. Returning a non-2xx status is what gives Square a reason to redeliver at all.
+    console.error("[webhook] durable write failed, returning 502 so Square retries", { eventId, type: event.type, action });
+    return NextResponse.json({ error: "Couldn't process webhook." }, { status: 502 });
+  }
+
+  await supabaseAdmin.from("ProcessedWebhookEvent").update({ processedSuccessfully: true }).eq("squareEventId", eventId);
 
   // Structured, non-sensitive success logging -- deliberately omits the raw payload (may contain
   // customer/card-adjacent fields) and any internal DB id. Square's own event id/type plus a short
