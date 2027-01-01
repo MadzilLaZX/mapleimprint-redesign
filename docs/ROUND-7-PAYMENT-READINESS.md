@@ -164,7 +164,46 @@ separate approval. This session cannot apply any of these itself (same staging-a
 before — Supabase MCP connector doesn't yet see `mapleimprint-staging`), so this is prepared and
 ready to hand off, not executed.
 
-## 8. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 8. Owner's direct Dashboard check (2027-01-02) — answers to the 5 verification questions
+
+The owner checked Square's Dashboard directly and reported: subscription "Maple Imprint -
+Staging Payments," **Enabled**, API version `2026-09-16`, notification URL
+`https://mapleimprint-redesign-git-che-6fee5a-zaberali855-2993s-projects.vercel.app/api/webhooks/square`,
+subscribed to `payment.created`/`payment.updated` only — **no refund events subscribed**.
+
+**1. Does this URL point to an outdated branch?** Yes, confirmed. It is not round5's current
+alias. Checked one known candidate directly (`checkout-recovery-round3`, which produced real
+orders in an earlier round) — its actual alias is `-che-c69dde-`, a *different* hash suffix, so
+it isn't that branch either. The `-che-6fee5a-` alias belongs to some third, now-unidentified
+branch starting with "che" from an earlier round. Pinning its exact name would require paging
+through this project's full multi-month deployment history (the recent window checked — 100+
+deployments — is entirely `round5/...`); not worth the cost here since the practical answer is
+unaffected either way: **whichever branch it is, it is not the one under active testing.**
+
+**2. Exact URL to replace it with**: `https://mapleimprint-redesign-git-rou-03bbc8-zaberali855-2993s-projects.vercel.app/api/webhooks/square`
+— confirmed directly as round5's current stable alias via `get_deployment` on its latest
+deployment (`dpl_fCw6F2fCk4awu6X5djgrjNAQx35c`, commit `e311d4e`).
+
+**3. Does Vercel deployment protection block Square from reaching the endpoint?** No — checked
+directly via `get_project`: `passwordProtection.enabled: false`, `ssoProtection.enabled: false`,
+`trustedIps.enabled: false` project-wide. This rules out deployment protection as a cause, for
+either the old URL or the new one. Whatever was blocking delivery, it isn't this.
+
+**4. Does `SQUARE_WEBHOOK_NOTIFICATION_URL` match the Dashboard's configured URL?** Yes, exactly
+— both are the same stale `-che-6fee5a-` value. The env var and the Dashboard agree with each
+other; they're just both pointed at the wrong deployment for testing on round5. Updating the
+Dashboard to the `-rou-03bbc8-` URL above, without also updating
+`SQUARE_WEBHOOK_NOTIFICATION_URL` to match, would break signature verification again (the route
+checks the notification URL value against what's configured in this app, per item 2 of the
+original webhook review) — **both need to change together**, whoever has write access to each.
+
+**5. Which event types does the implementation actually support?** `payment.created`,
+`payment.updated`, `refund.created`, `refund.updated` — confirmed from the route's own code.
+**The current subscription is missing `refund.created` and `refund.updated` entirely** — a
+second, independent gap from the URL mismatch: even after fixing the URL, refund webhooks still
+won't arrive until these two event types are added to the subscription.
+
+## 9. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7) and critical payment verification (section 3's webhook question, plus a
