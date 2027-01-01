@@ -63,10 +63,15 @@ export async function POST(request: Request) {
     .insert({ squareEventId: eventId, eventType: event.type ?? "unknown", payload: event });
   if (insertError) {
     // Unique violation = genuine duplicate delivery — acknowledge without reprocessing.
-    if (insertError.code === "23505") return NextResponse.json({ ok: true, duplicate: true });
+    if (insertError.code === "23505") {
+      console.log("[webhook] processed", { eventId, type: event.type, action: "duplicate delivery, acknowledged" });
+      return NextResponse.json({ ok: true, duplicate: true });
+    }
     console.error("[webhook] failed to record event:", insertError);
     return NextResponse.json({ error: "Couldn't process webhook." }, { status: 502 });
   }
+
+  let action = "ignored";
 
   if (event.type === "payment.created" || event.type === "payment.updated") {
     const payment = event.data?.object?.payment;
@@ -82,7 +87,12 @@ export async function POST(request: Request) {
           squareOrderId: payment.order_id,
           squarePaymentId: payment.id,
         });
+        action = "payment marked paid";
+      } else {
+        action = "payment completed, no matching order";
       }
+    } else {
+      action = `payment not completed yet (status: ${payment?.status ?? "unknown"})`;
     }
   }
 
@@ -109,9 +119,20 @@ export async function POST(request: Request) {
         const priorRefunded = (order.refundedCents as number | null) ?? 0;
         const isFullRefund = priorRefunded + refundedCents >= (order.totalCents as number);
         await recordRefundAndNotify(supabaseAdmin, { orderId: order.id, refundedCents, isFullRefund, squareRefundId: refund.id });
+        action = "refund recorded";
+      } else {
+        action = "refund completed, no matching order";
       }
+    } else {
+      action = `refund not completed yet (status: ${refund?.status ?? "unknown"})`;
     }
   }
+
+  // Structured, non-sensitive success logging -- deliberately omits the raw payload (may contain
+  // customer/card-adjacent fields) and any internal DB id. Square's own event id/type plus a short
+  // action summary is enough to confirm delivery and outcome from Vercel's log viewer alone,
+  // without a manual SQL query against ProcessedWebhookEvent every time.
+  console.log("[webhook] processed", { eventId, type: event.type, action });
 
   return NextResponse.json({ ok: true });
 }
