@@ -421,7 +421,39 @@ test("032: processedSuccessfully column on ProcessedWebhookEvent -- existing row
   assert.equal(marked[0].processedSuccessfully, true);
 });
 
-test("end-to-end: full lifecycle on the fully-migrated (009-032) schema still behaves correctly", async () => {
+test("033: UnmatchedPaymentEvent table -- shape, unique constraint, and service_role grants", async () => {
+  await applyMigration(db, "033_unmatched_payment_events.sql");
+
+  const inserted = await db.query<{ id: string; status: string; "checkCount": number }>(
+    `insert into "UnmatchedPaymentEvent" ("squarePaymentId", "paymentStatus", source)
+     values ('sq-pay-033-test', 'COMPLETED', 'webhook')
+     returning id, status, "checkCount"`,
+  );
+  assert.equal(inserted.rows[0].status, "unresolved", "must default to unresolved");
+  assert.equal(inserted.rows[0].checkCount, 1, "must default checkCount to 1");
+
+  await assert.rejects(
+    () => db.query(`insert into "UnmatchedPaymentEvent" ("squarePaymentId", "paymentStatus") values ('sq-pay-033-test', 'COMPLETED')`),
+    /duplicate key|unique/i,
+    "squarePaymentId must be unique -- this tracks a payment's match status, not a delivery",
+  );
+
+  await assert.rejects(
+    () => db.query(`insert into "UnmatchedPaymentEvent" ("squarePaymentId", "paymentStatus", status) values ('sq-pay-033-other', 'COMPLETED', 'bogus_status')`),
+    /check constraint/i,
+  );
+
+  const grants = await db.query<{ privilege_type: string }>(
+    `select privilege_type from information_schema.role_table_grants where table_name = 'UnmatchedPaymentEvent' and grantee = 'service_role'`,
+  );
+  const privileges = new Set(grants.rows.map((r) => r.privilege_type));
+  for (const v of ["SELECT", "INSERT", "UPDATE"]) {
+    assert.ok(privileges.has(v), `service_role must have ${v} on UnmatchedPaymentEvent, has: ${[...privileges].join(", ")}`);
+  }
+  assert.ok(!privileges.has("DELETE"), "service_role must NOT have DELETE on UnmatchedPaymentEvent -- investigation records are never deleted by application code");
+});
+
+test("end-to-end: full lifecycle on the fully-migrated (009-033) schema still behaves correctly", async () => {
   const order = await db.query<{ id: string; reference: string }>(
     `insert into "MapleOrder" (reference, status, "contactName", "contactEmail", "contactPhone", "shippingAddress", "subtotalCents", "totalCents", "checkoutAttemptId")
      values ('MO-E2E-FINAL', 'PENDING_PAYMENT', 'Final Customer', 'final@example.com', '+16135550199', '{"fulfillmentMethod":"pickup"}'::jsonb, 5000, 5000, 'attempt-e2e-final')

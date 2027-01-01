@@ -1,0 +1,50 @@
+name: Preview payment reconciliation sweep
+
+# Same rationale as preview-notification-retry-sweep.yml (see that file's own header): Vercel's
+# native Cron Jobs (vercel.json) only ever run against Production, which this project has not
+# deployed to yet, so vercel.json's entry for /api/admin/payments/reconcile cannot trigger anything
+# today. This is the Preview-only substitute, same CRON_SECRET bearer-token convention.
+#
+# Deliberately workflow_dispatch-ONLY for now, no schedule -- this calls Square's real List
+# Payments/Refunds API and can recover (write to) real MapleOrder rows, so per this project's own
+# established staged-rollout precedent (preview-notification-retry-sweep.yml's activation
+# history), a supervised manual run should happen first and be reviewed before committing to an
+# unattended schedule. Enabling the schedule below is an owner decision, not something to do
+# unilaterally.
+on:
+  workflow_dispatch:
+    inputs:
+      beginTime:
+        description: "RFC 3339 start of the reconciliation window (optional -- defaults to a 2-hour lookback)"
+        required: false
+      endTime:
+        description: "RFC 3339 end of the reconciliation window (optional -- defaults to now)"
+        required: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the Preview payment-reconciliation endpoint
+        run: |
+          if [ -z "${PREVIEW_URL:-}" ] || [ -z "${SECRET:-}" ]; then
+            echo "::error::PREVIEW_PAYMENT_RECONCILE_URL and/or CRON_SECRET repo secrets are not set -- see this file's own header comment. Refusing to call anything."
+            exit 1
+          fi
+          QUERY=""
+          if [ -n "${BEGIN_TIME:-}" ]; then QUERY="${QUERY}beginTime=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$BEGIN_TIME")&"; fi
+          if [ -n "${END_TIME:-}" ]; then QUERY="${QUERY}endTime=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$END_TIME")&"; fi
+          URL="${PREVIEW_URL}"
+          if [ -n "$QUERY" ]; then URL="${PREVIEW_URL}?${QUERY%&}"; fi
+          status=$(curl -s -o /tmp/body.json -w "%{http_code}" -X GET "$URL" -H "Authorization: Bearer $SECRET")
+          echo "HTTP status: $status"
+          cat /tmp/body.json
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Reconciliation sweep call failed with status $status"
+            exit 1
+          fi
+        env:
+          PREVIEW_URL: ${{ secrets.PREVIEW_PAYMENT_RECONCILE_URL }}
+          SECRET: ${{ secrets.CRON_SECRET }}
+          BEGIN_TIME: ${{ inputs.beginTime }}
+          END_TIME: ${{ inputs.endTime }}

@@ -3,6 +3,7 @@ import { WebhooksHelper } from "square";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { markOrderPaidAndNotify, recordRefundAndNotify } from "@/lib/checkout/fulfillOrder";
 import { classifyWebhookEventInsert } from "@/lib/checkout/webhookEventClassification";
+import { recordUnmatchedPaymentEvent } from "@/lib/checkout/paymentReconciliation";
 
 /**
  * Repairs uncertain client states: if a customer's browser loses the response after Square
@@ -113,6 +114,19 @@ export async function POST(request: Request) {
         action = durableWriteOk ? "payment marked paid" : "payment durable write failed, will retry";
       } else {
         action = "payment completed, no matching order";
+        // Round 7: previously only logged (console.log below) -- nothing persisted it, so an
+        // orphaned completed payment was only ever discoverable by manual SQL investigation, and
+        // Square had no reason to redeliver (this branch still returns 200; there's no failed
+        // write to react to). This gives it a durable, investigable record instead; the periodic
+        // reconciliation sweep (paymentReconciliation.ts) re-checks it later.
+        await recordUnmatchedPaymentEvent(supabaseAdmin, {
+          squarePaymentId: payment.id,
+          squareOrderId: payment.order_id,
+          paymentStatus: payment.status,
+          amountCents: null,
+          source: "webhook",
+          rawPayload: event,
+        });
       }
     } else {
       action = `payment not completed yet (status: ${payment?.status ?? "unknown"})`;

@@ -3,6 +3,10 @@
     {
       "path": "/api/admin/orders/notifications/retry-sweep",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/admin/payments/reconcile",
+      "schedule": "*/15 * * * *"
     }
   ]
 }

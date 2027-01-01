@@ -1,0 +1,203 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SquareClient } from "square";
+import { markOrderPaidAndNotify } from "@/lib/checkout/fulfillOrder";
+import { decidePaymentReconciliationAction } from "@/lib/checkout/paymentReconciliationDecision";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AdminClient = SupabaseClient<any, any, any>;
+
+/**
+ * Persists a completed Square payment that had no resolvable local MapleOrder at the time it was
+ * checked -- called from BOTH the webhook route (source: "webhook", the moment it's first seen)
+ * and the reconciliation sweep below (source: "reconciliation_sweep", re-checking later). Upsert
+ * keyed on squarePaymentId: a redelivery or a later sweep re-scanning the same payment bumps
+ * lastCheckedAt/checkCount on the same row instead of creating duplicates.
+ *
+ * Deliberately never creates a MapleOrder -- this table is an investigation queue, not a recovery
+ * mechanism by itself. Recovery only happens via decidePaymentReconciliationAction finding a real,
+ * already-existing, unambiguous order to attach the payment to.
+ */
+export async function recordUnmatchedPaymentEvent(
+  supabaseAdmin: AdminClient,
+  params: {
+    squarePaymentId: string;
+    squareOrderId: string | null;
+    paymentStatus: string;
+    amountCents: number | null;
+    source: "webhook" | "reconciliation_sweep";
+    rawPayload?: object;
+  },
+): Promise<void> {
+  const { data: existing } = await supabaseAdmin
+    .from("UnmatchedPaymentEvent")
+    .select("id, checkCount, status")
+    .eq("squarePaymentId", params.squarePaymentId)
+    .maybeSingle();
+
+  if (!existing) {
+    const { error } = await supabaseAdmin.from("UnmatchedPaymentEvent").insert({
+      squarePaymentId: params.squarePaymentId,
+      squareOrderId: params.squareOrderId,
+      paymentStatus: params.paymentStatus,
+      amountCents: params.amountCents,
+      source: params.source,
+      rawPayload: params.rawPayload ?? null,
+    });
+    // A concurrent insert winning this exact race (webhook and sweep both seeing it unmatched at
+    // once) is the only expected error here -- harmless, the other writer's row already exists.
+    if (error && error.code !== "23505") {
+      console.error("[reconciliation] failed to persist unmatched payment event:", error);
+    }
+    return;
+  }
+
+  // Never re-touch a row already resolved or flagged -- only bump bookkeeping on one still
+  // genuinely unresolved, so a late-arriving duplicate webhook can't un-resolve a recovered row.
+  if (existing.status !== "unresolved") return;
+
+  await supabaseAdmin
+    .from("UnmatchedPaymentEvent")
+    .update({ lastCheckedAt: new Date().toISOString(), checkCount: (existing.checkCount as number) + 1 })
+    .eq("id", existing.id);
+}
+
+async function resolveUnmatchedPaymentEvent(
+  supabaseAdmin: AdminClient,
+  squarePaymentId: string,
+  status: "recovered" | "flagged_for_review",
+  note: string,
+  resolvedMapleOrderId?: string,
+): Promise<void> {
+  await supabaseAdmin
+    .from("UnmatchedPaymentEvent")
+    .update({
+      status,
+      resolutionNote: note,
+      resolvedAt: new Date().toISOString(),
+      resolvedMapleOrderId: resolvedMapleOrderId ?? null,
+    })
+    .eq("squarePaymentId", squarePaymentId);
+}
+
+export interface PaymentReconciliationSweepResult {
+  scanned: number;
+  recovered: number;
+  alreadyResolved: number;
+  flagged: number;
+  stillUnresolved: number;
+}
+
+/**
+ * Scans a (deliberately overlapping) time window of Square payments and reconciles each COMPLETED
+ * one against MapleOrder. Authorized by the owner 2027-01-02 as a production-readiness
+ * requirement -- see docs/ROUND-7-PAYMENT-READINESS.md for the full design rationale.
+ *
+ * Overlapping windows / interrupted executions: the caller (the reconciliation route) always
+ * re-scans a window wider than its own run interval (e.g. a 2-hour lookback on a 15-minute
+ * schedule), so a run that never completes, or is skipped entirely, is simply covered again by
+ * the next one -- no resume-cursor state is needed, since every action here (recover, flag,
+ * upsert-unresolved) is itself idempotent.
+ *
+ * Rate limits / pagination: square.payments.list() returns an auto-paginating Page -- iterating it
+ * with `for await` fetches subsequent pages as needed. No manual cursor handling required.
+ */
+export async function runPaymentReconciliationSweep(
+  supabaseAdmin: AdminClient,
+  square: SquareClient,
+  params: { locationId: string; beginTime: string; endTime: string },
+): Promise<PaymentReconciliationSweepResult> {
+  const result: PaymentReconciliationSweepResult = {
+    scanned: 0,
+    recovered: 0,
+    alreadyResolved: 0,
+    flagged: 0,
+    stillUnresolved: 0,
+  };
+
+  const page = await square.payments.list({
+    locationId: params.locationId,
+    beginTime: params.beginTime,
+    endTime: params.endTime,
+    sortField: "CREATED_AT",
+  });
+
+  for await (const payment of page) {
+    if (!payment.id || payment.status !== "COMPLETED") continue;
+    result.scanned += 1;
+
+    const squarePaymentId = payment.id;
+    const squareOrderId = payment.orderId ?? null;
+    const amountCents = typeof payment.amountMoney?.amount === "bigint" ? Number(payment.amountMoney.amount) : null;
+
+    const { data: matchedOrder } = squareOrderId
+      ? await supabaseAdmin
+          .from("MapleOrder")
+          .select("id, status, squarePaymentId")
+          .eq("squareOrderId", squareOrderId)
+          .maybeSingle()
+      : { data: null };
+
+    const action = decidePaymentReconciliationAction({
+      squarePaymentId,
+      paymentStatus: payment.status,
+      matchedOrder: matchedOrder as { id: string; status: string; squarePaymentId: string | null } | null,
+    });
+
+    if (action.kind === "still_unresolved") {
+      result.stillUnresolved += 1;
+      await recordUnmatchedPaymentEvent(supabaseAdmin, {
+        squarePaymentId,
+        squareOrderId,
+        paymentStatus: payment.status,
+        amountCents,
+        source: "reconciliation_sweep",
+        // Square's own Payment object, not a webhook envelope -- the sweep's rawPayload carries
+        // real forensic fields (buyerEmailAddress, receiptNumber, referenceId) directly from
+        // Square, useful for distinguishing genuine external test traffic from a deleted local
+        // order (see docs/ROUND-7-PAYMENT-READINESS.md §26's Round-20-deletion hypothesis).
+        rawPayload: payment as unknown as object,
+      });
+      continue;
+    }
+
+    if (action.kind === "already_resolved") {
+      result.alreadyResolved += 1;
+      await resolveUnmatchedPaymentEvent(supabaseAdmin, squarePaymentId, "recovered", "Already correctly linked -- normal webhook path won the race.", matchedOrder!.id);
+      continue;
+    }
+
+    if (action.kind === "flagged_for_review") {
+      result.flagged += 1;
+      await recordUnmatchedPaymentEvent(supabaseAdmin, {
+        squarePaymentId,
+        squareOrderId,
+        paymentStatus: payment.status,
+        amountCents,
+        source: "reconciliation_sweep",
+        rawPayload: payment as unknown as object,
+      });
+      await resolveUnmatchedPaymentEvent(supabaseAdmin, squarePaymentId, "flagged_for_review", action.reason);
+      continue;
+    }
+
+    // action.kind === "recover" -- reuse the SAME idempotent path the webhook/checkout routes use.
+    // Safe to call even if something else recorded this payment in the meantime: the RPC's own
+    // row lock makes a second call a no-op (see fulfillOrder.ts's own header).
+    const { durableWriteOk } = await markOrderPaidAndNotify(supabaseAdmin, {
+      orderId: action.orderId,
+      squareOrderId: squareOrderId!,
+      squarePaymentId,
+    });
+    if (durableWriteOk) {
+      result.recovered += 1;
+      await resolveUnmatchedPaymentEvent(supabaseAdmin, squarePaymentId, "recovered", "Recovered by reconciliation sweep via markOrderPaidAndNotify.", action.orderId);
+    } else {
+      // Durable write failed (e.g. a permission gap) -- leave unresolved rather than claiming
+      // recovery; the next sweep run will retry it, same as the webhook route's own 502 retry.
+      result.stillUnresolved += 1;
+      await recordUnmatchedPaymentEvent(supabaseAdmin, { squarePaymentId, squareOrderId, paymentStatus: payment.status, amountCents, source: "reconciliation_sweep" });
+    }
+  }
+
+  return result;
+}

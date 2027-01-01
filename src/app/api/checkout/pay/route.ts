@@ -547,7 +547,19 @@ export async function POST(request: Request) {
             // Short, non-sensitive references only — never PII or design JSON in Square metadata.
             metadata: { mapleOrderReference: orderReference },
           },
-          idempotencyKey: `order-${body.idempotencyKey}`,
+          // Round 7 crash-window audit: keyed on the STABLE checkoutAttemptId, not the per-retry
+          // idempotencyKey, when available. Why: claim_square_order_creation()'s claim
+          // self-heals after 30s (migration 016) -- if this exact request crashes after Square
+          // creates the order but before the squareOrderId UPDATE two lines below persists, a
+          // retry past that 30s window re-claims and re-enters this branch. With the OLD
+          // per-retry idempotencyKey, Square would have no way to recognize that as the same
+          // logical attempt and would create a genuinely second Square Order. Keying on
+          // checkoutAttemptId instead means Square's OWN idempotency returns the SAME order
+          // object on that re-entry -- no duplicate order, and the code below simply re-persists
+          // the same squareOrderId it already has. Falls back to body.idempotencyKey only for any
+          // caller that doesn't send checkoutAttemptId (optional field, backward compatible),
+          // which leaves this specific narrow gap open exactly as before for that caller only.
+          idempotencyKey: `order-${body.checkoutAttemptId ?? body.idempotencyKey}`,
         });
 
         const newSquareOrderId = orderResponse.order?.id;
