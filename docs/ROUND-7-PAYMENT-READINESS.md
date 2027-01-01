@@ -310,11 +310,86 @@ the refund-test plan ready for whoever performs it.
 
 ## 13. Fresh checkout/webhook retest result (run 53199490874)
 
-<!-- filled in once the backgrounded `gh run watch` completes -->
+Ran against the just-redeployed `dpl_Gy1Ct99JDeBJ9PHJpZK6aEuAtno4` (corrected webhook URL baked
+in). **14/14 passed on both Desktop Chrome and Mobile Chrome** — two new real Square Sandbox
+orders created: `MO-8NX4XYTM` (Desktop, order created 2027-01-01T21:07:24Z) and `MO-2RCVNQEH`
+(Mobile, 2027-01-01T21:07:38Z). Checkout itself is unaffected by the webhook change, as expected
+(order creation/payment confirmation happen synchronously regardless of webhook delivery).
 
-## 14. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+Checked `get_runtime_errors` and `get_runtime_logs` for this deployment across the run's time
+window (21:06-21:15 UTC): **zero errors, zero log lines** — which, per section 3/10's finding
+that this route's success path logs nothing, is consistent with success but doesn't positively
+prove it arrived. Same structural limit as before: this route gives no visible signal on a clean
+run, and this session still has no staging DB or Square Dashboard access to check further.
+
+**Genuinely the only remaining step, and it needs the owner**: check Square's Sandbox webhook
+delivery log for these two new orders (should appear within a minute or two of the timestamps
+above, same as the previous round's ~2-minute gap) and confirm they show HTTP 200 **from the new
+`-rou-03bbc8-` URL** specifically (not the old `-che-6fee5a-` one) — that's the one piece of
+evidence that closes out item 4 of the owner's directive ("verify webhook delivery"). The earlier
+read-only SQL query (section 10, item 3) still stands for confirming DB-level persistence of any
+of these events whenever convenient.
+
+## 14. Historical persistence closed; owner's Dashboard subscription now fully correct (2027-01-02)
+
+The owner ran section 10/13's SQL query directly and got back exactly the predicted row
+(`squareEventId 2ddb8470-c77c-3868-ab9b-50ab12568f5f`, `eventType payment.updated`, `receivedAt
+2027-01-01 00:25:05.580615+00`) — **closes the historical webhook-persistence question for
+good**: the earlier 200 response really was a successful, durable write, not just an
+acknowledgment. The owner also updated the Square Sandbox subscription to the new
+`-rou-03bbc8-` URL directly and enabled all four supported event types
+(`payment.created`/`payment.updated`/`refund.created`/`refund.updated`) — this fully matches
+what this session independently synced on the Vercel side in section 12, so both halves of the
+pipeline now agree.
+
+**Still open, from section 13**: whether Square actually delivered (and this app persisted) the
+webhook for the two *new* orders (`MO-8NX4XYTM`, `MO-2RCVNQEH`) created against the corrected URL.
+Query for the owner, covering the whole retest window:
+```sql
+select "squareEventId", "eventType", "receivedAt"
+from "ProcessedWebhookEvent"
+where "receivedAt" >= '2027-01-01 21:06:00+00'
+order by "receivedAt" asc;
+```
+Two or more rows back (beyond the one already-confirmed historical row, which predates this
+window) closes out "verify the new webhook destination" for the payment side completely.
+
+**Refund verification — still the one task only the owner (or Square Dashboard/API access) can
+do**: this app has no refund-initiation code of its own, and no Square API credentials are
+available to this session. Now that all four event types are subscribed, the test is fully
+executable on the owner's end: open Square's Sandbox Dashboard, find the payment for any of the
+four real test orders this round (`MO-8NX4XYTM`, `MO-2RCVNQEH`, `MO-LFDUBELX`, `MO-D7CPMLYF`),
+issue a partial refund, and this session will check for the resulting webhook
+(`ProcessedWebhookEvent` row with `eventType refund.created`/`refund.updated`) and the order's
+`refundedCents` reconciliation once it's done.
+
+## 15. Migration batch: backups and rollback coverage (per the owner's item 6)
+
+Checked every migration file in `supabase/migrations/` for a rollback comment (not assumed — a
+plain grep across all 30 files). Found one real gap **within the batch actually pending for
+Production** (`012`-`029`): `014_order_fulfillment_status.sql` had none — added one this round,
+matching the established style (drops the new table/columns/function, restores 013's original
+5-parameter `mark_order_paid_and_sync_attempt` in place). Every other file in the `012`-`029`
+pending batch already had rollback instructions from earlier rounds. (`001`-`006`, `008`, `009`
+also lack them, but those are original/long-applied migrations, already live on every
+environment including Production — rollback there is a lower-priority historical gap, not
+something blocking this batch.)
+
+**Verified backups**: still genuinely open — `docs/ROUND-6-OWNER-CHECKLIST.md` item 1 ("confirm
+encrypted automatic backups are enabled on the Production Supabase project's Backups page") was
+never confirmed done in any doc this session can find. This is a Supabase Dashboard setting this
+session cannot check or change (no write access to Production Supabase settings, and reading
+backup configuration isn't exposed through the available tools) — needs the owner to confirm
+directly before any Production migration batch runs, per that checklist item's own reasoning
+(irreversible migrations should never run without a confirmed recent backup).
+
+**Dependency checks**: already complete and unchanged — section 7's ordered table
+(`010`/`011`/`028` staging-confirmed; `012`→`013`, `014`→`017`→`018`, `015`→`019`,
+`021`→`023`→`026`, `020` last, `027` separate) is the full dependency accounting for this batch.
+
+## 16. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
-dependencies (section 7) and critical payment verification (section 3/section 10's webhook
-question, plus a real refund test per section 4) are complete. Nothing in this document changes
-that flag; it was only read, never written, this round.
+dependencies (section 7/15) and critical payment verification (sections 3/10/13/14's webhook
+question, plus a real refund test per section 4/14) are complete. Nothing in this document
+changes that flag; it was only read, never written, this round.

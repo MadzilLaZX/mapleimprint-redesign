@@ -216,3 +216,12 @@ revoke all on function mark_order_paid_and_sync_attempt(uuid, text, text, jsonb,
 revoke all on function mark_order_paid_and_sync_attempt(uuid, text, text, jsonb, text) from anon;
 revoke all on function mark_order_paid_and_sync_attempt(uuid, text, text, jsonb, text) from authenticated;
 grant execute on function mark_order_paid_and_sync_attempt(uuid, text, text, jsonb, text) to service_role;
+
+-- Rollback: `drop function if exists transition_order_fulfillment_status(uuid, text, text, text);
+-- drop table if exists "MapleOrderFulfillmentEvent"; alter table "MapleOrder" drop column if
+-- exists "fulfillmentStatus", drop column if exists "fulfillmentStatusUpdatedAt", drop column if
+-- exists "shippingCarrier", drop column if exists "trackingNumber";` then re-run 013's own CREATE
+-- FUNCTION block for mark_order_paid_and_sync_attempt (same 5-parameter signature, so this is an
+-- in-place replace, not a new overload -- grants are preserved) to drop the fulfillmentStatus
+-- initialization this migration added to it. Safe any time before staff fulfillment tooling reads
+-- these columns -- after that, rolling back silently loses every order's fulfillment history.
