@@ -429,7 +429,77 @@ half) or blocked on the same staging-access gap this round already surfaced repe
 everything downstream of it). Flagging this plainly rather than manufacturing adjacent work, per
 the standing instruction to stay exclusively on payments and not start an unrelated round.
 
-## 18. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 19. Dashboard correction, refund test evidence, and a credential exposure (2027-01-02)
+
+**Config reconfirmed byte-for-byte.** `SQUARE_WEBHOOK_NOTIFICATION_URL` (Preview) decrypts to
+exactly `https://mapleimprint-redesign-git-rou-03bbc8-zaberali855-2993s-projects.vercel.app/api/webhooks/square`
+— matches the owner's saved Dashboard value exactly. `SQUARE_WEBHOOK_SIGNATURE_KEY`'s
+`createdAt`/`updatedAt` are identical (never edited since creation) — combined with every
+delivery this round verifying successfully both before and after the URL change, this is strong
+evidence the signing key is correct and was never the issue; the earlier missing-events problem
+was purely the subscription's event-type list, as the owner's own investigation found.
+
+**Structured success logging added** (`src/app/api/webhooks/square/route.ts`): every request now
+logs `{ eventId, type, action }` just before returning, where `action` is one of "payment marked
+paid" / "payment completed, no matching order" / "payment not completed yet (status: ...)" /
+"refund recorded" / "refund completed, no matching order" / "refund not completed yet (status:
+...)" / "duplicate delivery, acknowledged". Deliberately excludes the raw payload and any
+internal DB id. All 6 existing route tests still pass unchanged. Deployed
+(`dpl_CjJZ3rBiQxQhwrooTKXWyWEhnmdQ`, confirmed `READY`, same `-rou-03bbc8-` alias) — future
+verification can now read Vercel's own log viewer instead of requiring a SQL query every time.
+
+**Refund test result — a real gap found, not yet a clean pass.** The owner's CA$1.00 partial
+Sandbox refund (22:00:27 UTC, HTTP 200, status `PENDING`) produced one persisted
+`payment.updated` event at 22:00:33 UTC — **but the dedicated `refund.created`/`refund.updated`
+events did not fire for this specific refund**, because the Sandbox subscription still only had
+`payment.created`/`payment.updated` enabled at the moment this refund was issued (the owner's own
+finding, confirmed by them fixing the subscription immediately after). Two separate reasons this
+test isn't yet a full pass of the refund path:
+1. The refund-specific webhook was never actually exercised against this app's
+   `recordRefundAndNotify` code — only the payment side's `markOrderPaidAndNotify` repair path ran
+   (harmlessly, since the order's already `PAID`).
+2. Even with `refund.created`/`refund.updated` enabled, `route.ts` only acts on
+   `refund.status === "COMPLETED"` (line 111) — a `PENDING` refund, which is Square Sandbox's
+   normal async settlement behavior, would correctly do nothing yet. The refund needs to reach
+   `COMPLETED` (via a follow-up `refund.updated`) before `recordRefundAndNotify` and the order's
+   `refundedCents` reconciliation can be checked.
+
+**Fresh refund test, prepared**: now that all four events are subscribed, a new partial refund
+against a *different* Sandbox transaction will be a clean test of the actual refund path. Owner
+has 4 real orders available from this round: `MO-8NX4XYTM`, `MO-2RCVNQEH`, `MO-LFDUBELX`,
+`MO-D7CPMLYF` — any one not already refunded. Once issued, this session will check for: (a) a
+`refund.created` row in `ProcessedWebhookEvent`, (b) a follow-up `refund.updated` once status
+reaches `COMPLETED`, (c) `recordRefundAndNotify` actually ran (idempotency note: it keys on
+`refund.id`, not the outer event id, so both events settling the SAME refund to `COMPLETED` is
+expected and must still only record once — `refundTracking.pglite.test.ts` already proves this
+against a real Postgres instance), and (d) the order's `refundedCents` reflects the real amount.
+
+**Credential exposure — Sandbox `SQUARE_ACCESS_TOKEN` shown in screenshots.** Treating this as a
+real exposure requiring rotation, not a paperwork item, even though it's Sandbox-only (lower
+blast radius than a Production credential, but still live and usable against the real Sandbox
+account until rotated). Coordinated rotation plan, split by who can safely do each step:
+
+1. **Owner, in Square's Developer Dashboard**: regenerate/rotate the Sandbox Access Token for the
+   affected application (Sandbox credentials page) — this immediately invalidates the exposed
+   token.
+2. **Owner, directly in Vercel's dashboard** (Settings → Environment Variables →
+   `SQUARE_ACCESS_TOKEN`, Preview target, id `r8nGsJwBN2wUgxZ1`): paste the new token value there
+   themselves. Deliberately not asking the owner to paste the new secret value into this
+   conversation — this session won't request or print credentials, and Vercel's own dashboard is
+   the correct place for a secret to enter the system, not a chat message.
+3. **This session, once step 2 is confirmed done**: trigger a fresh redeploy (same pattern as
+   sections 12/this section) so the new token is actually baked into a running deployment — this
+   part needs no knowledge of the secret's value, only confirmation it was updated.
+4. **Verification**: one more real Sandbox checkout after redeployment, confirming the new token
+   authenticates correctly with Square (a wrong/old token would show as an immediate Square API
+   auth failure in the checkout flow, not a silent success).
+
+Not touched without the owner's go-ahead on step 1/2: this session did not and will not attempt
+to set `SQUARE_ACCESS_TOKEN` itself, since doing so would require either generating a value it
+has no authority to generate or asking for one in chat, both of which this plan deliberately
+avoids.
+
+## 20. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's
