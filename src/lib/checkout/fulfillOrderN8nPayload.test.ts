@@ -233,3 +233,50 @@ test("amountBreakdown/fulfillment/line price fields default to null, never undef
   assert.equal(payload.lines[0].lineTotalCents, null);
   assert.equal(payload.lines[0].customizationType, null);
 });
+
+// 2027-01-03 ("N8N AND ASSET FULFILLMENT"): the real fix for the gap where this payload never
+// referenced the 300dpi production file or mockup preview at all, and fired before they could
+// possibly exist (see n8nDispatchSweep.ts, which builds this payload only once
+// isOrderReadyForN8nDispatch() is true, with these fields resolved to signed URLs via the same
+// buildFileInventory() staff already use).
+test("exportStatus/productionFiles/previewFiles default to null/empty, never omitted or thrown, when the caller doesn't supply them", () => {
+  const payload = buildN8nOrderConfirmationPayload({
+    orderId: "order-7",
+    reference: "MO-TEST-7",
+    contactName: "Jamie Customer",
+    contactEmail: "jamie@example.com",
+    totalCents: 1000,
+    lines: [{ id: "line-1", productName: "Custom Hat", categorySlug: "hats", colourName: null, quantity: 1, sizeBreakdown: null, designProjectId: "design-A", designSnapshot: { sides: [] } }],
+  });
+  assert.equal(payload.lines[0].exportStatus, null);
+  assert.deepEqual(payload.lines[0].productionFiles, []);
+  assert.deepEqual(payload.lines[0].previewFiles, []);
+});
+
+test("exportStatus/productionFiles/previewFiles pass through exactly as given once export has actually completed", () => {
+  const payload = buildN8nOrderConfirmationPayload({
+    orderId: "order-8",
+    reference: "MO-TEST-8",
+    contactName: "Jamie Customer",
+    contactEmail: "jamie@example.com",
+    totalCents: 1000,
+    lines: [
+      {
+        id: "line-1",
+        productName: "Custom Hat",
+        categorySlug: "hats",
+        colourName: null,
+        quantity: 1,
+        sizeBreakdown: null,
+        designProjectId: "design-A",
+        designSnapshot: { sides: [] },
+        exportStatus: "READY",
+        productionFiles: [{ sideType: "front", pngUrl: "https://signed.example/front.png?token=x", svgUrl: null }],
+        previewFiles: [{ sideType: "front", url: "https://signed.example/front-preview.png?token=y" }],
+      },
+    ],
+  });
+  assert.equal(payload.lines[0].exportStatus, "READY");
+  assert.deepEqual(payload.lines[0].productionFiles, [{ sideType: "front", pngUrl: "https://signed.example/front.png?token=x", svgUrl: null }]);
+  assert.deepEqual(payload.lines[0].previewFiles, [{ sideType: "front", url: "https://signed.example/front-preview.png?token=y" }]);
+});

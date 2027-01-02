@@ -1,0 +1,57 @@
+name: Preview n8n dispatch sweep
+
+# Same rationale as preview-notification-retry-sweep.yml and
+# preview-payment-reconciliation-sweep.yml (see either file's own header): Vercel's native Cron
+# Jobs (vercel.json's `crons` array, used for this same route) only ever run against a project's
+# Production deployment, which this project has not deployed to yet. This is the Preview-only
+# substitute, same CRON_SECRET bearer-token convention (proxy.ts's CRON_PATHS +
+# src/lib/admin/cronAuth.ts) and the same repo secrets those two workflows already use --
+# PREVIEW_N8N_DISPATCH_SWEEP_URL is new, CRON_SECRET is shared across all three.
+#
+# Calling this on Preview is safe by construction even once enabled: the route's own
+# findPendingN8nDispatches() gates every real webhook call behind
+# canDispatchRealFulfillmentSideEffect (src/lib/server/externalDispatchGuard.ts), which requires
+# BOTH VERCEL_ENV and the configured Square environment to independently claim "production" --
+# Preview's Square environment is Sandbox, so this sweep can run here freely (it will mark any
+# genuinely export-ready order dispatched via the SIMULATED path, never a real fetch to n8n's real
+# webhook) without risking a real dispatch. See n8nDispatchSweepGuard.test.ts for the unit
+# coverage of exactly this property.
+#
+# `permissions: {}` / `concurrency` -- same least-privilege and single-run-at-a-time rationale as
+# the other two Preview sweep workflows.
+#
+# ACTIVATION: merged with ONLY workflow_dispatch enabled, deliberately -- same staged-rollout
+# convention preview-notification-retry-sweep.yml used (merge dispatch-only first, add a schedule
+# as a separate, deliberate follow-up only after a supervised manual run has actually been
+# observed to succeed). Do not add a `schedule:` trigger here without that same kind of
+# supervised verification first.
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: preview-n8n-dispatch-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Call the Preview n8n-dispatch-sweep endpoint
+        run: |
+          if [ -z "${PREVIEW_URL:-}" ] || [ -z "${SECRET:-}" ]; then
+            echo "::error::PREVIEW_N8N_DISPATCH_SWEEP_URL and/or CRON_SECRET repo secrets are not set -- see this file's own header comment. Refusing to call anything."
+            exit 1
+          fi
+          status=$(curl -s -o /tmp/body.json -w "%{http_code}" -X GET "$PREVIEW_URL" -H "Authorization: Bearer $SECRET")
+          echo "HTTP status: $status"
+          cat /tmp/body.json
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::n8n dispatch sweep call failed with status $status"
+            exit 1
+          fi
+        env:
+          PREVIEW_URL: ${{ secrets.PREVIEW_N8N_DISPATCH_SWEEP_URL }}
+          SECRET: ${{ secrets.CRON_SECRET }}

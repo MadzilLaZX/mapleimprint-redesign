@@ -7,6 +7,10 @@
     {
       "path": "/api/admin/payments/reconcile",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/admin/orders/notifications/n8n-dispatch-sweep",
+      "schedule": "*/15 * * * *"
     }
   ]
 }

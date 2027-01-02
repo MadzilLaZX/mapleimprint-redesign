@@ -1,13 +1,16 @@
-// Regression coverage for Round 3B's central safety fix: markOrderPaidAndNotify's n8n webhook
-// call (and its Google Sheets order-row log) used to fire the instant their respective env vars
-// were merely *set*, with no cross-check against which deployment this actually is. Preview
-// carries a real, working N8N_ORDER_CONFIRMATION_WEBHOOK_URL pointed at n8n's real production
-// automation -- so without this fix, a genuine Square Sandbox payment completed on Preview would
-// have triggered real external automation. These tests exercise markOrderPaidAndNotify itself
+// Regression coverage for Round 3B's central safety fix: markOrderPaidAndNotify's Google Sheets
+// order-row log used to fire the instant GOOGLE_SHEET_ID was merely *set*, with no cross-check
+// against which deployment this actually is. These tests exercise markOrderPaidAndNotify itself
 // (not just the guard function in isolation, covered by externalDispatchGuard.test.ts) with a
-// fake Supabase client standing in for the real one, confirming the real fetch/append calls are
-// never reached outside a genuine Production deployment, and that the full would-be payload is
-// captured locally instead.
+// fake Supabase client standing in for the real one, confirming the real append call is never
+// reached outside a genuine Production deployment, and that the full would-be payload is captured
+// locally instead.
+//
+// 2027-01-03 ("N8N AND ASSET FULFILLMENT"): this file used to cover the SAME guard applied to the
+// n8n order-confirmation webhook too -- that dispatch has since moved out of
+// markOrderPaidAndNotify entirely, into n8nDispatchSweep.ts's findPendingN8nDispatches() (see
+// fulfillOrder.ts's removal comment for why). The equivalent guard coverage for n8n now lives in
+// n8nDispatchSweepGuard.test.ts, against that new call site.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { markOrderPaidAndNotify } from "./fulfillOrder.ts";
@@ -76,111 +79,32 @@ function withEnv<T>(vars: Record<string, string | undefined>, fn: () => Promise<
   });
 }
 
-test("markOrderPaidAndNotify: outside a genuine Production deployment, the n8n webhook is never fetched, even with a real-looking URL configured", () =>
-  withEnv(
-    {
-      VERCEL_ENV: "preview",
-      NEXT_PUBLIC_SQUARE_ENVIRONMENT: "sandbox",
-      N8N_ORDER_CONFIRMATION_WEBHOOK_URL: "https://n8n.example.invalid/real-production-webhook",
-      GOOGLE_SHEET_ID: undefined,
-    },
-    async () => {
-      clearSimulatedDispatchLog();
-      let fetchCalls = 0;
-      const originalFetch = globalThis.fetch;
-      globalThis.fetch = (async () => {
-        fetchCalls++;
-        throw new Error("fetch must never be called outside a genuine Production deployment");
-      }) as typeof fetch;
-      try {
-        await markOrderPaidAndNotify(fakeAdminForPaidOrder(), {
-          orderId: "order-1",
-          squareOrderId: "sq-order-1",
-          squarePaymentId: "sq-payment-1",
-        });
-      } finally {
-        globalThis.fetch = originalFetch;
-      }
-      assert.equal(fetchCalls, 0, "the n8n webhook must never be dispatched on Preview/Sandbox");
+test("markOrderPaidAndNotify: outside a genuine Production deployment, the Sheets order-row log is never dispatched for real, and the full payload is captured locally", () =>
+  withEnv({ VERCEL_ENV: "preview", NEXT_PUBLIC_SQUARE_ENVIRONMENT: "sandbox", GOOGLE_SHEET_ID: undefined }, async () => {
+    clearSimulatedDispatchLog();
+    await markOrderPaidAndNotify(fakeAdminForPaidOrder(), {
+      orderId: "order-1",
+      squareOrderId: "sq-order-1",
+      squarePaymentId: "sq-payment-1",
+    });
 
-      const log = getSimulatedDispatchLog();
-      const n8nEntry = log.find((e) => e.kind === "n8n-order-confirmation");
-      assert.ok(n8nEntry, "the blocked n8n dispatch must be captured locally for inspection");
-      assert.equal(n8nEntry?.reference, "MO-TESTGUARD1");
-      const detail = n8nEntry?.detail as { reference: string; lines: unknown[] } | undefined;
-      assert.equal(detail?.reference, "MO-TESTGUARD1");
-      assert.equal(detail?.lines.length, 1, "the full payload, including line items, must be captured -- not just a flag");
+    const log = getSimulatedDispatchLog();
+    const sheetsEntry = log.find((e) => e.kind === "sheets-order-row");
+    assert.ok(sheetsEntry, "the blocked Sheets order-row dispatch must be captured locally for inspection");
+    assert.equal(sheetsEntry?.reference, "MO-TESTGUARD1");
+    clearSimulatedDispatchLog();
+  }));
 
-      const sheetsEntry = log.find((e) => e.kind === "sheets-order-row");
-      assert.ok(sheetsEntry, "the blocked Sheets order-row dispatch must also be captured locally");
-      clearSimulatedDispatchLog();
-    },
-  ));
+test("markOrderPaidAndNotify: a genuine Production deployment's Sheets order-row log is NOT simulated (the real dispatch path is taken)", () =>
+  withEnv({ VERCEL_ENV: "production", NEXT_PUBLIC_SQUARE_ENVIRONMENT: "production", GOOGLE_SHEET_ID: undefined }, async () => {
+    clearSimulatedDispatchLog();
+    await markOrderPaidAndNotify(fakeAdminForPaidOrder(), {
+      orderId: "order-2",
+      squareOrderId: "sq-order-2",
+      squarePaymentId: "sq-payment-2",
+    });
 
-test("markOrderPaidAndNotify: a genuine Production deployment with a configured webhook DOES dispatch the real fetch", () =>
-  withEnv(
-    {
-      VERCEL_ENV: "production",
-      NEXT_PUBLIC_SQUARE_ENVIRONMENT: "production",
-      N8N_ORDER_CONFIRMATION_WEBHOOK_URL: "https://n8n.example.invalid/real-production-webhook",
-      GOOGLE_SHEET_ID: undefined,
-    },
-    async () => {
-      clearSimulatedDispatchLog();
-      let fetchCalls = 0;
-      let fetchedUrl: string | undefined;
-      const originalFetch = globalThis.fetch;
-      globalThis.fetch = (async (url: string) => {
-        fetchCalls++;
-        fetchedUrl = url;
-        return new Response("ok", { status: 200 });
-      }) as typeof fetch;
-      try {
-        await markOrderPaidAndNotify(fakeAdminForPaidOrder(), {
-          orderId: "order-2",
-          squareOrderId: "sq-order-2",
-          squarePaymentId: "sq-payment-2",
-        });
-      } finally {
-        globalThis.fetch = originalFetch;
-      }
-      assert.equal(fetchCalls, 1, "a genuine Production deployment must still be able to dispatch the real webhook");
-      assert.equal(fetchedUrl, "https://n8n.example.invalid/real-production-webhook");
-
-      const log = getSimulatedDispatchLog();
-      assert.equal(log.find((e) => e.kind === "n8n-order-confirmation"), undefined, "a real dispatch must not also be logged as simulated");
-      clearSimulatedDispatchLog();
-    },
-  ));
-
-test("markOrderPaidAndNotify: with no N8N_ORDER_CONFIRMATION_WEBHOOK_URL configured at all, nothing is fetched and the capture reason says so", () =>
-  withEnv(
-    {
-      VERCEL_ENV: undefined,
-      NEXT_PUBLIC_SQUARE_ENVIRONMENT: undefined,
-      N8N_ORDER_CONFIRMATION_WEBHOOK_URL: undefined,
-      GOOGLE_SHEET_ID: undefined,
-    },
-    async () => {
-      clearSimulatedDispatchLog();
-      let fetchCalls = 0;
-      const originalFetch = globalThis.fetch;
-      globalThis.fetch = (async () => {
-        fetchCalls++;
-        throw new Error("fetch must never be called when no webhook URL is configured");
-      }) as typeof fetch;
-      try {
-        await markOrderPaidAndNotify(fakeAdminForPaidOrder(), {
-          orderId: "order-3",
-          squareOrderId: "sq-order-3",
-          squarePaymentId: "sq-payment-3",
-        });
-      } finally {
-        globalThis.fetch = originalFetch;
-      }
-      assert.equal(fetchCalls, 0);
-      const entry = getSimulatedDispatchLog().find((e) => e.kind === "n8n-order-confirmation");
-      assert.match(entry?.reason ?? "", /not configured/);
-      clearSimulatedDispatchLog();
-    },
-  ));
+    const log = getSimulatedDispatchLog();
+    assert.equal(log.find((e) => e.kind === "sheets-order-row"), undefined, "a genuine Production deployment must take the real dispatch path, not the simulated one");
+    clearSimulatedDispatchLog();
+  }));

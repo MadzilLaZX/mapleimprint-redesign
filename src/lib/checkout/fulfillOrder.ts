@@ -234,53 +234,33 @@ export async function markOrderPaidAndNotify(
     );
   }
 
-  // Separate, best-effort production handoff to n8n — isolated in its own try/catch so an n8n
-  // outage (or the env var being unset, e.g. in local dev) never blocks the customer email or the
-  // PAID transition above. Each line's designSnapshot already carries every asset URL and layout
-  // field n8n needs to build that item's Asset file (logos/PNGs) and Design file (the layout spec)
-  // — nothing new had to be captured here, just forwarded.
+  // Production handoff to n8n -- REMOVED from this synchronous path 2027-01-03 ("N8N AND ASSET
+  // FULFILLMENT", owner-approved, development/staging only). This used to fire the real webhook
+  // right here, synchronously, immediately after payment -- before triggerDesignExport (just
+  // above, fire-and-forget) had any realistic chance to finish, and with no retry if the fetch
+  // failed. The payload it sent carried each line's raw designSnapshot but never the 300dpi
+  // production file or mockup preview image, because they didn't exist yet at the moment this
+  // ran.
   //
-  // THE critical fix from Round 3B's audit: this used to fire the instant N8N_ORDER_CONFIRMATION_
-  // WEBHOOK_URL was merely *set* -- true on Preview, which carries a real, working webhook URL
-  // pointed at n8n's real production automation and a real shared Google Drive folder. A genuine
-  // Square Sandbox payment completed against the deployed Preview would therefore have triggered
-  // real external automation despite being a test transaction. canDispatchRealFulfillmentSideEffect
-  // requires BOTH VERCEL_ENV and the configured Square environment to independently claim
-  // "production" -- an enabled webhook URL alone is no longer sufficient. Outside that pairing, the
-  // exact payload that would have been sent is captured locally instead (Phase 3's test
-  // fulfillment receiver), so the integration remains fully inspectable without ever reaching n8n.
-  const n8nPayload = buildN8nOrderConfirmationPayload({
-    orderId,
-    reference: transitioned.reference,
-    contactName: transitioned.contactName,
-    contactEmail: transitioned.contactEmail,
-    totalCents: transitioned.totalCents,
-    amountBreakdown,
-    fulfillment,
-    orderNotes: (orderDetails?.orderNotes as string | null) ?? null,
-    lines: lines ?? [],
-  });
-  const n8nWebhookUrl = process.env.N8N_ORDER_CONFIRMATION_WEBHOOK_URL;
-  if (n8nWebhookUrl && canDispatchRealFulfillmentSideEffect(undefined, undefined, dispatchOptions)) {
-    try {
-      await fetch(n8nWebhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(n8nPayload),
-      });
-    } catch (err) {
-      console.error("[checkout] n8n order-confirmation webhook failed:", err);
-    }
-  } else {
-    captureSimulatedDispatch({
-      kind: "n8n-order-confirmation",
-      reference: transitioned.reference,
-      reason: n8nWebhookUrl
-        ? "not a Production deployment with a Production Square environment"
-        : "N8N_ORDER_CONFIRMATION_WEBHOOK_URL is not configured",
-      detail: n8nPayload,
-    });
-  }
+  // Replaced by a durable, claimable, retryable sweep (n8nDispatchSweep.ts +
+  // /api/admin/orders/notifications/n8n-dispatch-sweep, using the new n8nDispatchOutbox.ts --
+  // same compare-and-swap pattern fulfillmentNotificationOutbox.ts already established for
+  // shipment notifications). That sweep queries every PAID order with n8nDispatchedAt still null
+  // (this function's own PAID transition above is the only thing that needs to happen here now --
+  // no extra "enqueue" write required, the absence of n8nDispatchedAt already IS the pending
+  // signal), waits until isOrderReadyForN8nDispatch() confirms every customized line's export has
+  // actually finished, and only then builds the payload -- this time WITH each line's production/
+  // preview files, resolved to signed (never public) URLs via the same buildFileInventory() staff
+  // already use. Still gated by canDispatchRealFulfillmentSideEffect, exactly as before: a real
+  // fetch to n8n only ever happens for a genuine Production deployment with a genuine Production
+  // Square environment; everywhere else (including Preview, which carries a real webhook URL but
+  // a Sandbox Square environment) the would-be dispatch is captured locally instead
+  // (captureSimulatedDispatch), inspectable without ever reaching n8n.
+  //
+  // Nothing here makes a paid order's staff handoff depend on n8n at all -- the admin order page
+  // and its ZIP download (buildFileInventory, unchanged) already surface every asset/design/
+  // production/preview file directly from Supabase the moment it exists, independent of whether
+  // or when n8n is ever successfully notified.
 
   return { durableWriteOk: true };
 }
@@ -336,6 +316,22 @@ export function buildN8nOrderConfirmationPayload(order: {
     customizationType?: string | null;
     designProjectId: string | null;
     designSnapshot: unknown;
+    /** The real export state for this line's DesignProject (null/"PROCESSING"/"READY"/"FAILED")
+     *  -- sent honestly so n8n (or a human reviewing the payload) can tell "no production file
+     *  yet" apart from "this line was never customized at all" (designProjectId null). Optional:
+     *  defaults to null when the caller has no DesignProject row to check against (e.g. this
+     *  builder's own pre-existing unit tests, which never needed this field). */
+    exportStatus?: string | null;
+    /** Signed (never public) URLs for the 300dpi production PNG/SVG and mockup preview this
+     *  line's export produced, once `exportStatus` is "READY" -- resolved by the caller via the
+     *  same buildFileInventory() staff already use, never a raw Storage path. Round 2027-01-03
+     *  ("N8N AND ASSET FULFILLMENT"): the real fix for the gap where this payload used to fire
+     *  before export completed and never referenced these files at all -- see
+     *  n8nDispatchSweep.ts, which only calls this builder once isOrderReadyForN8nDispatch() is
+     *  true. Defaults to an empty array, never omitted, so a receiving n8n workflow can always
+     *  iterate this field without a null check. */
+    productionFiles?: { sideType: string; pngUrl: string | null; svgUrl: string | null }[];
+    previewFiles?: { sideType: string; url: string | null }[];
   }[];
 }) {
   return {
@@ -361,6 +357,9 @@ export function buildN8nOrderConfirmationPayload(order: {
       customizationType: line.customizationType ?? null,
       designProjectId: line.designProjectId,
       designSnapshot: line.designSnapshot,
+      exportStatus: line.exportStatus ?? null,
+      productionFiles: line.productionFiles ?? [],
+      previewFiles: line.previewFiles ?? [],
     })),
   };
 }

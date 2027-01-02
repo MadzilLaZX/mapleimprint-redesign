@@ -14,7 +14,11 @@ const PUBLIC_ADMIN_PATHS = new Set(["/admin/login", "/api/admin/login"]);
 // sends -- confirmed against Vercel's own docs, CORRECTED 2026-12-09 from a GET-less check that
 // would have rejected every real cron call) and POST (manual/scripted staff triggers) are
 // accepted on these paths; staff-cookie auth remains available too for manual triggers.
-const CRON_PATHS = new Set(["/api/admin/orders/notifications/retry-sweep", "/api/admin/payments/reconcile"]);
+const CRON_PATHS = new Set([
+  "/api/admin/orders/notifications/retry-sweep",
+  "/api/admin/payments/reconcile",
+  "/api/admin/orders/notifications/n8n-dispatch-sweep",
+]);
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
