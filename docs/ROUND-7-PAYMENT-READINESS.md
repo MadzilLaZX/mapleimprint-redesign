@@ -1837,3 +1837,14 @@ real (Sandbox) Square account -- not reconstructed, not mocked:
    an explicit, reviewed one-time SQL statement at a later time.
 
 Everything else in the owner's 2027-01-02 follow-up directives has been completed independently.
+
+## Section 35 — the schedule fired automatically: Round 7 is now fully closed
+
+First genuine `schedule`-triggered run (not `workflow_dispatch`): run `53287536529`, 2027-01-02
+10:55:55Z, HTTP 200, `{"payments":{"scanned":1,"recovered":0,"alreadyResolved":1,"flagged":0,
+"stillUnresolved":0},"refunds":{"scanned":1,"recorded":1,"stillUnresolved":0}}` -- no errors, no
+duplicates. `ReconciliationCheckpoint` confirmed advanced to exactly this run's `endTime`
+(payments `09:17:41.666Z`, refunds `09:17:43.805Z`). Both real test orders re-checked:
+`MO-86GKPCVN` still `refundedCents=500` (not doubled), `MO-A8ZQ5SRW` still exactly as left
+(owner's explicit instruction, untouched). **The 30-minute Preview reconciliation schedule is
+live, verified, and working correctly. Round 7 is complete.**
