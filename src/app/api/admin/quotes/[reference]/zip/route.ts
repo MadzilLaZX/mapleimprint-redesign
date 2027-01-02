@@ -11,7 +11,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ref
 
   const { data: quote } = await supabaseAdmin
     .from("QuoteRequest")
-    .select("id, reference, contactName, contactEmail, createdAt")
+    .select("id, reference, contactName, contactEmail, createdAt, uploadedFiles")
     .eq("reference", reference)
     .maybeSingle();
   if (!quote) return new Response("Not found", { status: 404 });
@@ -21,7 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ref
     .select("productName, colourName, quantity, customizationType, designProjectId, designSnapshot, assistanceBrief")
     .eq("quoteRequestId", quote.id);
 
-  const inventory = await buildFileInventory(supabaseAdmin, lines ?? []);
+  const inventory = await buildFileInventory(supabaseAdmin, lines ?? [], quote.uploadedFiles ?? []);
   const archive = buildZipArchive(
     { type: "quote", reference: quote.reference, customerName: quote.contactName, customerEmail: quote.contactEmail, createdAt: quote.createdAt },
     inventory,

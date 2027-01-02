@@ -1,7 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { PGlite } from "@electric-sql/pglite";
-import { createProductionBaselineDb } from "../server/pgliteTestHarness.ts";
+import { createProductionBaselineDb, applyMigration } from "../server/pgliteTestHarness.ts";
 
 // Round 5 Phase 6: "Verify the actual internal quote persistence path retains customer details,
 // product/variant/quantity, decoration method/location per line, special instructions, original
@@ -18,6 +18,10 @@ let db: PGlite;
 
 before(async () => {
   db = await createProductionBaselineDb();
+  // 037 adds QuoteRequest.uploadedFiles (general quote-wizard attachments, staff handoff) -- not
+  // part of the 001-008 baseline, applied explicitly here the same way Phase 2's one-at-a-time
+  // rehearsal convention applies any migration beyond the baseline.
+  await applyMigration(db, "037_quote_request_uploaded_files.sql");
 });
 
 after(async () => {
@@ -141,6 +145,38 @@ test("a real multi-line quote (one CUSTOM design-backed line, one BLANK line) pe
   assert.equal(parentRows[0].contactName, "Jordan Rivers");
   assert.equal(parentRows[0].decorationMethod, "Screen print");
   assert.equal(parentRows[0].placements, "Front chest");
+});
+
+test("general quote-wizard attachments (not tied to any cart line) persist on the parent QuoteRequest and round-trip through jsonb", async () => {
+  const uploadedFiles = [
+    { assetId: "11111111-1111-1111-1111-111111111111", fileName: "logo-reference.ai" },
+    { assetId: "22222222-2222-2222-2222-222222222222", fileName: "inspiration.jpg" },
+  ];
+  const { rows } = await db.query<{ id: string }>(
+    `insert into "QuoteRequest" (reference, "idempotencyKey", "contactName", "contactEmail", "uploadedFiles")
+     values ('MI-20270103-0001', 'isolated-test-key-uploaded-files', 'Riley Park', 'riley@example.com', $1)
+     returning id`,
+    [JSON.stringify(uploadedFiles)],
+  );
+  const quoteRequestId = rows[0].id;
+
+  const { rows: fetched } = await db.query<{ uploadedFiles: { assetId: string; fileName: string }[] }>(
+    `select "uploadedFiles" from "QuoteRequest" where id = $1`,
+    [quoteRequestId],
+  );
+  assert.deepEqual(fetched[0].uploadedFiles, uploadedFiles);
+});
+
+test("a quote with no general attachments stores null, not an empty array or a fabricated placeholder", async () => {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into "QuoteRequest" (reference, "idempotencyKey", "contactName", "contactEmail")
+     values ('MI-20270103-0002', 'isolated-test-key-no-uploaded-files', 'Casey Morgan', 'casey@example.com') returning id`,
+  );
+  const { rows: fetched } = await db.query<{ uploadedFiles: unknown }>(
+    `select "uploadedFiles" from "QuoteRequest" where id = $1`,
+    [rows[0].id],
+  );
+  assert.equal(fetched[0].uploadedFiles, null);
 });
 
 test("the real idempotencyKey unique constraint rejects a genuine double-submission", async () => {

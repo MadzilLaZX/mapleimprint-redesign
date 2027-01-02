@@ -35,7 +35,11 @@ export function LineFileCard({ line, supplierInfo }: { line: LineFileInventory; 
       <div className="flex items-center justify-between">
         <h2 className="font-display text-lg font-semibold text-ink-900">
           {line.productName}
-          {line.colourName ? ` (${line.colourName})` : ""} × {line.quantity}
+          {line.colourName ? ` (${line.colourName})` : ""}
+          {/* Round 2027-01-03: quantity 0 marks the synthetic "general attachments" entry
+              (fileInventory.ts's lineIndex -1) -- it isn't an item being produced, so it has no
+              real quantity to show. */}
+          {line.quantity > 0 ? ` × ${line.quantity}` : ""}
           {line.sizeBreakdown && line.sizeBreakdown.length > 0 && (
             <span className="ml-2 text-sm font-normal text-muted">
               {line.sizeBreakdown.map((s) => `${s.size} ×${s.qty}`).join(", ")}

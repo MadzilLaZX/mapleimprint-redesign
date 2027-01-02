@@ -145,6 +145,12 @@ export async function POST(request: Request) {
         postalCode: inquiry.postalCode ?? null,
         score,
         tags,
+        // 2027-01-03 ("N8N AND ASSET FULFILLMENT", staff handoff for quotes): the real, durable
+        // Asset row each general attachment already has (see saveUpload.ts) -- stored here so
+        // buildFileInventory can find and re-surface these files to staff, independent of
+        // Sheets/Drive. Migration 037 adds this column; applied to staging 2027-01-03, NOT to
+        // Production.
+        uploadedFiles: uploadedFiles.length > 0 ? uploadedFiles.map((f) => ({ assetId: f.fileId, fileName: f.fileName })) : null,
       })
       .select("id")
       .single();

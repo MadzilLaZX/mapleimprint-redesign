@@ -298,6 +298,34 @@ test("categorySlug passes through unchanged when present, and resolves to null w
   assert.equal(inventory[1].categorySlug, null);
 });
 
+test("generalAttachments (quote-only, not tied to any line) produce one extra synthetic entry at lineIndex -1", async () => {
+  const admin = fakeAdmin({
+    assets: { "asset-general": { originalFileName: "reference-photo.jpg", storageBucket: BUCKET, storagePath: "sess/reference-photo.jpg", fileSizeBytes: 2048 } },
+  });
+  const inventory = await buildFileInventory(admin, [{ productName: "Mug", quantity: 1 }], [{ assetId: "asset-general", fileName: "reference-photo.jpg" }]);
+  assert.equal(inventory.length, 2, "the real line plus one synthetic general-attachments entry");
+  const general = inventory[1];
+  assert.equal(general.lineIndex, -1);
+  assert.equal(general.quantity, 0);
+  assert.equal(general.assets.length, 1);
+  assert.equal(general.assets[0].originalFileName, "reference-photo.jpg");
+  assert.ok(general.assets[0].url);
+});
+
+test("generalAttachments is omitted entirely for a paid-order call (empty array) -- no synthetic entry appended", async () => {
+  const admin = fakeAdmin({});
+  const inventory = await buildFileInventory(admin, [{ productName: "Mug", quantity: 1 }]);
+  assert.equal(inventory.length, 1, "no third-argument call site gets an extra entry it never asked for");
+});
+
+test("FAIL-SECURE -- a generalAttachment whose Asset row can't be found still lists the file by its submitted fileName, url: null, never silently dropped", async () => {
+  const admin = fakeAdmin({});
+  const inventory = await buildFileInventory(admin, [], [{ assetId: "missing-asset", fileName: "logo.ai" }]);
+  assert.equal(inventory[0].assets.length, 1);
+  assert.equal(inventory[0].assets[0].originalFileName, "logo.ai");
+  assert.equal(inventory[0].assets[0].url, null);
+});
+
 test("a line with no files at all produces empty assets/production/preview arrays, no signing calls made", async () => {
   const log: { bucket: string; path: string }[] = [];
   const admin = fakeAdmin({ signCallLog: log });

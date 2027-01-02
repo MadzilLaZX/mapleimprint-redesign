@@ -13,7 +13,7 @@ export default async function AdminQuoteDetailPage({ params }: { params: Promise
   const { data: quote } = await supabaseAdmin
     .from("QuoteRequest")
     .select(
-      "id, reference, status, contactName, contactEmail, contactPhone, organization, productDescription, quantity, budgetRange, message, score, tags, createdAt",
+      "id, reference, status, contactName, contactEmail, contactPhone, organization, productDescription, quantity, budgetRange, message, score, tags, createdAt, uploadedFiles",
     )
     .eq("reference", reference)
     .maybeSingle();
@@ -28,7 +28,7 @@ export default async function AdminQuoteDetailPage({ params }: { params: Promise
     .select("productName, categorySlug, colourName, quantity, sizeBreakdown, customizationType, designProjectId, designSnapshot, assistanceBrief")
     .eq("quoteRequestId", quote.id);
 
-  const inventory = await buildFileInventory(supabaseAdmin, lines ?? []);
+  const inventory = await buildFileInventory(supabaseAdmin, lines ?? [], quote.uploadedFiles ?? []);
 
   return (
     <div>
