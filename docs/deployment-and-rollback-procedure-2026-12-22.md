@@ -1,28 +1,28 @@
 # Deployment and rollback procedure
-**2026-12-22 — prepared, not executed. No merge to `master` or Production deploy has happened this round.**
+**Originally 2026-12-22 — prepared, not executed. Re-verified 2027-01-02: still not executed, branch/test-count/migration-count facts below updated to current reality, procedure itself unchanged.**
 
-## Current state
+## Current state (re-verified 2027-01-02)
 
-`checkout-square-payments` has 14 commits ahead of where it branched from `master`, all pushed to GitHub, all verified against a Preview deployment. `master` (and therefore Production) is unchanged since the last authorized deploy — the `CHECKOUT_DISABLED` activation (commit `0d66046`), confirmed still live via a direct check this session (`503` from `/api/checkout/pay`).
+The working branch is now `round5/functional-completion-and-pricing-integrity` (the old `checkout-square-payments` branch name below is superseded — same procedure applies to whichever branch is live at merge time). `master` (and therefore Production) is unchanged since the last authorized deploy — the `CHECKOUT_DISABLED` activation, confirmed still live via a direct check just now (`503` from `/api/checkout/pay`, 2027-01-02). Round 7 (payment/refund reconciliation) is complete and merged to `master` only for the two narrowly-scoped, CI-registration-only files that GitHub's `workflow_dispatch`/`schedule` triggers require on the default branch (PR #13, PR #14) — no application code or migration has reached `master`/Production this round.
 
 ## Pre-deployment checklist (complete before merging, not optional)
 
-1. **Real encrypted Production backup exists and has passed its isolated restoration test** — run `scripts/backup/win/Run-ProductionBackup.ps1` yourself (see `docs/incident-and-backup-automation-2026-12-22.md`). Not yet done.
-2. **Migrations 009–027 applied to Production and individually verified** (per `docs/migration-execution-plan.md`'s controlled procedure) — blocked on (1), not yet done.
-3. Full regression suite green: `npm test` (769/769 as of this commit) and `npx playwright test` (124/124, excluding the 4 UAT tests that need live Square credentials) — currently true, re-confirm immediately before merging since more commits may land between now and then.
-4. `npx tsc --noEmit` and `npm run lint` both clean — currently true.
-5. `CHECKOUT_DISABLED` remains `true` in Vercel Production through all of the above — this merge does NOT include turning checkout back on; that's `docs/final-launch-readiness-2026-12-22.md`'s Appendix checklist, a separate, later decision.
+1. **Real encrypted Production backup exists and has passed its isolated restoration test** — run `scripts/backup/win/Run-ProductionBackup.ps1` yourself (see `docs/backup-and-restore.md` and the simple runbook provided separately). Not yet done.
+2. **Migrations 009–036 applied to Production and individually verified** (per `docs/migration-execution-plan.md`'s controlled procedure, now extended from 027 to 036) — blocked on (1), not yet done. (Was "009–027"; 028–036 were added this round — see that doc's 2027-01-02 addendum.)
+3. Full regression suite green: `node --test` across the suite measured **987 + 90 = 1077/1077 passing** via a fresh CI run just now (GitHub Actions `validation.yml`, run `53328172762`, against the current branch tip `0c86525`) — re-confirm immediately before merging since more commits may land between now and then. (Was "769/769" — grown substantially since, no regressions.)
+4. `npx tsc --noEmit` and `npm run lint` — both ran clean as part of the same fresh CI run above.
+5. `CHECKOUT_DISABLED` remains `true` in Vercel Production through all of the above — this merge does NOT include turning checkout back on; that's a separate, later, explicit owner decision.
 
 ## Deployment steps (when you decide to proceed)
 
 ```bash
 git checkout master
 git pull origin master
-git merge --no-ff checkout-square-payments
+git merge --no-ff round5/functional-completion-and-pricing-integrity
 git push origin master
 ```
 
-Pushing to `master` triggers Vercel's Production deployment automatically (confirmed this session: `master` is the only branch whose deployments show `target: "production"` — every `checkout-square-payments` push this entire engagement has produced a Preview-only deployment instead). Watch the deployment in the Vercel dashboard (or ask me to check `get_deployment` against the new deployment id) until `readyState: READY`.
+Pushing to `master` triggers Vercel's Production deployment automatically (`master` is the only branch whose deployments show `target: "production"` — every feature-branch push this entire engagement has produced a Preview-only deployment instead). Watch the deployment in the Vercel dashboard (or ask me to check `get_deployment` against the new deployment id) until `readyState: READY`.
 
 ### Immediately after deploy — verification (read-only, no real transactions)
 
