@@ -87,24 +87,31 @@ export interface PaymentReconciliationSweepResult {
   stillUnresolved: number;
 }
 
+/** Heartbeat every N processed payments during a long sweep -- see reconciliationRunLock.ts's own
+ *  doc on why staleness is now judged from the most recent heartbeat, not the run's start time. */
+const HEARTBEAT_EVERY_N_ITEMS = 25;
+
 /**
- * Scans a (deliberately overlapping) time window of Square payments and reconciles each COMPLETED
- * one against MapleOrder. Authorized by the owner 2027-01-02 as a production-readiness
- * requirement -- see docs/ROUND-7-PAYMENT-READINESS.md for the full design rationale.
+ * Scans a time window of Square payments and reconciles each COMPLETED one against MapleOrder.
+ * Authorized by the owner 2027-01-02 as a production-readiness requirement -- see
+ * docs/ROUND-7-PAYMENT-READINESS.md for the full design rationale.
  *
- * Overlapping windows / interrupted executions: the caller (the reconciliation route) always
- * re-scans a window wider than its own run interval (e.g. a 2-hour lookback on a 15-minute
- * schedule), so a run that never completes, or is skipped entirely, is simply covered again by
- * the next one -- no resume-cursor state is needed, since every action here (recover, flag,
- * upsert-unresolved) is itself idempotent.
+ * Window semantics: filters on Square's `updated_at`, not `created_at` (updatedAtBeginTime/
+ * updatedAtEndTime below) -- a payment can transition status (e.g. an async payment method
+ * resolving to COMPLETED) well after it was first created, and created_at-based filtering would
+ * silently miss that transition if it happened after the creation-time window already passed.
+ * Checkpoint-driven calls (see the route) compute this window from ReconciliationCheckpoint, not
+ * a fixed lookback, so extended downtime doesn't permanently skip anything -- each run only
+ * advances the checkpoint on a full, successful completion (reconciliationRunLock.ts).
  *
  * Rate limits / pagination: square.payments.list() returns an auto-paginating Page -- iterating it
- * with `for await` fetches subsequent pages as needed. No manual cursor handling required.
+ * with `for await` fetches subsequent pages as needed; a fetch failure partway through throws,
+ * which propagates to the caller's try/catch (the run is marked 'failed', not silently partial).
  */
 export async function runPaymentReconciliationSweep(
   supabaseAdmin: AdminClient,
   square: SquareClient,
-  params: { locationId: string; beginTime: string; endTime: string },
+  params: { locationId: string; beginTime: string; endTime: string; onHeartbeat?: () => Promise<void> },
 ): Promise<PaymentReconciliationSweepResult> {
   const result: PaymentReconciliationSweepResult = {
     scanned: 0,
@@ -116,12 +123,15 @@ export async function runPaymentReconciliationSweep(
 
   const page = await square.payments.list({
     locationId: params.locationId,
-    beginTime: params.beginTime,
-    endTime: params.endTime,
+    updatedAtBeginTime: params.beginTime,
+    updatedAtEndTime: params.endTime,
     sortField: "CREATED_AT",
   });
 
+  let itemsSeen = 0;
   for await (const payment of page) {
+    itemsSeen += 1;
+    if (params.onHeartbeat && itemsSeen % HEARTBEAT_EVERY_N_ITEMS === 0) await params.onHeartbeat();
     if (!payment.id || payment.status !== "COMPLETED") continue;
     result.scanned += 1;
 

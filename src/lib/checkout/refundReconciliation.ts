@@ -62,6 +62,8 @@ export interface RefundReconciliationSweepResult {
   stillUnresolved: number;
 }
 
+const HEARTBEAT_EVERY_N_ITEMS = 25;
+
 /**
  * Scans a time window of Square refunds and, for each COMPLETED one with a resolvable local
  * order (matched deterministically by squarePaymentId, same key the webhook route already uses),
@@ -71,21 +73,31 @@ export interface RefundReconciliationSweepResult {
  * squareRefundId. This function never computes "is this a duplicate" itself; it only decides
  * whether to call that RPC at all, and only does so for a deterministic match. Never initiates a
  * refund or charge -- reads Square, never writes to it.
+ *
+ * Window semantics: filters on updatedAtBeginTime/updatedAtEndTime, NOT beginTime/endTime (which
+ * Square defines against created_at) -- an older refund that sits PENDING for a while before
+ * transitioning to COMPLETED would otherwise be silently missed once its creation time scrolls
+ * out of the scan window, even though its COMPLETED transition happened well inside it. This was
+ * a real gap in this module's first draft, caught by the owner's own reliability audit, not
+ * self-discovered.
  */
 export async function runRefundReconciliationSweep(
   supabaseAdmin: AdminClient,
   square: SquareClient,
-  params: { locationId: string; beginTime: string; endTime: string },
+  params: { locationId: string; beginTime: string; endTime: string; onHeartbeat?: () => Promise<void> },
 ): Promise<RefundReconciliationSweepResult> {
   const result: RefundReconciliationSweepResult = { scanned: 0, recorded: 0, stillUnresolved: 0 };
 
   const page = await square.refunds.list({
     locationId: params.locationId,
-    beginTime: params.beginTime,
-    endTime: params.endTime,
+    updatedAtBeginTime: params.beginTime,
+    updatedAtEndTime: params.endTime,
   });
 
+  let itemsSeen = 0;
   for await (const refund of page) {
+    itemsSeen += 1;
+    if (params.onHeartbeat && itemsSeen % HEARTBEAT_EVERY_N_ITEMS === 0) await params.onHeartbeat();
     if (!refund.id || !refund.paymentId || refund.status !== "COMPLETED") continue;
     result.scanned += 1;
 

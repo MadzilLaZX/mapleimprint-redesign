@@ -489,10 +489,13 @@ test("034: claim_reconciliation_run -- fresh claim succeeds, a second immediate 
   assert.equal(second.rows[0].claimed, false, "a second claim while the first is still within its staleness window must be blocked");
   assert.equal(second.rows[0].run_id, firstRunId, "must report the SAME still-running run, not a new one");
 
-  const otherKind = await db.query<{ claimed: boolean }>(
+  const otherKind = await db.query<{ claimed: boolean; run_id: string }>(
     `select * from claim_reconciliation_run('refunds', now() - interval '2 hours', now(), 600)`,
   );
   assert.equal(otherKind.rows[0].claimed, true, "a DIFFERENT kind ('refunds') must not be blocked by 'payments' holding its own running claim");
+  // Clean up -- otherwise this dangling 'refunds' claim would block/confuse later tests in this
+  // file that also exercise the 'refunds' kind.
+  await db.query(`update "PaymentReconciliationRun" set status = 'completed', "completedAt" = now() where id = $1`, [otherKind.rows[0].run_id]);
 
   // Completing the first run must free the lock for a brand new claim of the same kind.
   await db.query(`update "PaymentReconciliationRun" set status = 'completed', "completedAt" = now() where id = $1`, [firstRunId]);
@@ -519,7 +522,93 @@ test("034: claim_reconciliation_run -- fresh claim succeeds, a second immediate 
   assert.equal(selfHealed.rows[0].claimed, true, "a run still 'running' but older than p_stale_after_seconds must be treated as abandoned and reclaimable");
 });
 
-test("end-to-end: full lifecycle on the fully-migrated (009-034) schema still behaves correctly", async () => {
+test("035: ReconciliationCheckpoint table + lastHeartbeatAt/advancesCheckpoint columns", async () => {
+  await applyMigration(db, "035_reconciliation_checkpoints_and_heartbeat.sql");
+
+  const inserted = await db.query<{ kind: string }>(
+    `insert into "ReconciliationCheckpoint" (kind, "lastCompletedEndTime") values ('payments', now()) returning kind`,
+  );
+  assert.equal(inserted.rows[0].kind, "payments");
+  await assert.rejects(
+    () => db.query(`insert into "ReconciliationCheckpoint" (kind, "lastCompletedEndTime") values ('payments', now())`),
+    /duplicate key|unique/i,
+    "kind is the primary key -- one checkpoint row per kind",
+  );
+  await assert.rejects(
+    () => db.query(`insert into "ReconciliationCheckpoint" (kind, "lastCompletedEndTime") values ('bogus', now())`),
+    /check constraint/i,
+  );
+
+  const claim = await db.query<{ run_id: string }>(
+    `select * from claim_reconciliation_run('refunds', now() - interval '2 hours', now(), 600, true)`,
+  );
+  const { rows } = await db.query<{ lastHeartbeatAt: string | null; advancesCheckpoint: boolean }>(
+    `select "lastHeartbeatAt", "advancesCheckpoint" from "PaymentReconciliationRun" where id = $1`,
+    [claim.rows[0].run_id],
+  );
+  assert.ok(rows[0].lastHeartbeatAt, "a freshly claimed run must start with a live heartbeat, not null");
+  assert.equal(rows[0].advancesCheckpoint, true, "must record the caller's own advancesCheckpoint declaration");
+});
+
+test("035: heartbeat keeps a genuinely long-running claim alive past the staleness window", async () => {
+  const claim = await db.query<{ run_id: string }>(
+    `select * from claim_reconciliation_run('payments', now() - interval '2 hours', now(), 1)`, // 1-second staleness for a fast test
+  );
+  const runId = claim.rows[0].run_id;
+
+  // Without a heartbeat, 1 second of staleness would already have elapsed by the time of the
+  // next claim attempt below -- but a heartbeat issued just before that resets the clock, so the
+  // run must still be correctly recognized as alive.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const beat = await db.query<{ heartbeat_reconciliation_run: boolean }>(`select heartbeat_reconciliation_run($1)`, [runId]);
+  assert.equal(beat.rows[0].heartbeat_reconciliation_run, true, "heartbeating a genuinely running claim must succeed");
+
+  const stillBlocked = await db.query<{ claimed: boolean; run_id: string }>(
+    `select * from claim_reconciliation_run('payments', now() - interval '2 hours', now(), 1)`,
+  );
+  assert.equal(stillBlocked.rows[0].claimed, false, "a run that just heartbeat must NOT be reclaimed as abandoned, even past the old startedAt-based threshold");
+  assert.equal(stillBlocked.rows[0].run_id, runId);
+
+  await db.query(`select complete_reconciliation_run($1, 'completed')`, [runId]); // clean up for the next test
+});
+
+test("035: an abandoned run is explicitly classified, and its late completion/heartbeat are safely ignored (fencing)", async () => {
+  const claim = await db.query<{ run_id: string }>(
+    `select * from claim_reconciliation_run('refunds', now() - interval '2 hours', now(), 1)`,
+  );
+  const runId = claim.rows[0].run_id;
+  await new Promise((resolve) => setTimeout(resolve, 1100)); // let it go stale, no heartbeat issued
+
+  const reclaim = await db.query<{ claimed: boolean; run_id: string }>(
+    `select * from claim_reconciliation_run('refunds', now() - interval '2 hours', now(), 1)`,
+  );
+  assert.equal(reclaim.rows[0].claimed, true, "a new claim must succeed once the prior one has gone stale");
+  assert.notEqual(reclaim.rows[0].run_id, runId, "must be a genuinely NEW run, not the old one");
+
+  const { rows: abandonedRow } = await db.query<{ status: string; "errorMessage": string | null }>(
+    `select status, "errorMessage" from "PaymentReconciliationRun" where id = $1`,
+    [runId],
+  );
+  assert.equal(abandonedRow[0].status, "abandoned", "the stale run must be EXPLICITLY marked abandoned, not just silently ignored");
+  assert.ok(abandonedRow[0].errorMessage, "must record why it was abandoned");
+
+  // Fencing: the original (zombie) run waking up and trying to report success must not be able
+  // to overwrite the 'abandoned' classification a later claimant already assigned.
+  const lateComplete = await db.query<{ complete_reconciliation_run: boolean | null }>(
+    `select complete_reconciliation_run($1, 'completed')`,
+    [runId],
+  );
+  assert.equal(lateComplete.rows[0].complete_reconciliation_run, null, "a late completion attempt on an already-abandoned run must be a no-op, reported as such");
+  const { rows: stillAbandoned } = await db.query<{ status: string }>(`select status from "PaymentReconciliationRun" where id = $1`, [runId]);
+  assert.equal(stillAbandoned[0].status, "abandoned", "must still read 'abandoned' -- never overwritten to 'completed' by the zombie");
+
+  const lateHeartbeat = await db.query<{ heartbeat_reconciliation_run: boolean | null }>(`select heartbeat_reconciliation_run($1)`, [runId]);
+  assert.equal(lateHeartbeat.rows[0].heartbeat_reconciliation_run, null, "a late heartbeat on an already-abandoned run must also be a no-op");
+
+  await db.query(`select complete_reconciliation_run($1, 'completed')`, [reclaim.rows[0].run_id]); // clean up for later tests
+});
+
+test("end-to-end: full lifecycle on the fully-migrated (009-035) schema still behaves correctly", async () => {
   const order = await db.query<{ id: string; reference: string }>(
     `insert into "MapleOrder" (reference, status, "contactName", "contactEmail", "contactPhone", "shippingAddress", "subtotalCents", "totalCents", "checkoutAttemptId")
      values ('MO-E2E-FINAL', 'PENDING_PAYMENT', 'Final Customer', 'final@example.com', '+16135550199', '{"fulfillmentMethod":"pickup"}'::jsonb, 5000, 5000, 'attempt-e2e-final')
