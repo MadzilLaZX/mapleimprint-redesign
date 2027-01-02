@@ -194,9 +194,9 @@ export async function POST(request: Request) {
         lines.map((l) => ({ unitWeightLb: l.unitWeightLb, quantity: l.quantity, productId: l.productId })),
       );
     } catch (err) {
-      // A live-rate provider (e.g. CanadaPostShippingProvider once activated) can legitimately fail
-      // to quote — never let that crash checkout with an unhandled 500. FreeShippingProvider never
-      // throws, so this only ever fires once a real carrier integration is live.
+      // A live-rate provider (e.g. ChitChatsShippingProvider, or Production's
+      // UnconfiguredShippingProvider) can legitimately fail/refuse to quote — never let that crash
+      // checkout with an unhandled 500.
       //
       // ShippingRateUnavailableError means the customer can fix this themselves (bad postal code,
       // non-Canadian address, no live rate configured yet) — its message is already written to be

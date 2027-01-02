@@ -5,7 +5,8 @@ import type { ShippingAddressInput, ShippingOption, ShippingQuoteLine, ShippingQ
 import { validatePostalCode } from "./validation.ts";
 
 // Architecture for the shipping policy below, NOT wired in (see shippingProvider.ts, whose
-// `shippingProvider` export is still FreeShippingProvider). This file exists so the real
+// `shippingProvider` export uses ChitChatsShippingProvider in Preview/dev and
+// UnconfiguredShippingProvider in Production). This file exists so the real
 // implementation is a configuration/activation change, not something built from scratch under
 // launch pressure later.
 //

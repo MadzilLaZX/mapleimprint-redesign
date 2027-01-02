@@ -185,10 +185,13 @@ step before the last is reversible.
    download its ZIP.
 4. **Add your first real packaging profile** (section 1) once you've measured a box.
 5. **Activate the real shipping policy in Production** — a single, deliberate, reviewed code edit
-   to `shippingProvider.ts`'s `resolveShippingProvider` function (the `"production"` branch
-   currently returns the Free Shipping placeholder; change it to return a real
-   `ChitChatsShippingProvider` the same way the Preview branch already does). This is intentionally
-   NOT a toggle — it should go through the same review process as any other code change.
+   to `shippingProvider.ts`'s `resolveShippingProvider` function. As of 2027-01-03 the
+   `"production"` branch no longer returns unconditional Free Shipping — it returns
+   `UnconfiguredShippingProvider`, which fails safely (refuses every delivery quote, routes the
+   customer to "request a shipping quote") until this step happens. Change that branch to return a
+   real `ChitChatsShippingProvider` the same way the Preview branch already does, once packaging
+   profiles and Chit Chats are both ready. This is intentionally NOT a toggle — it should go
+   through the same review process as any other code change.
 6. **Final checkout verification** before announcing launch: place one real order through each
    fulfillment path (Ottawa pickup, and a delivery order to an address you've just added a
    packaging profile for) using a real card for a small, refundable amount, and confirm: the

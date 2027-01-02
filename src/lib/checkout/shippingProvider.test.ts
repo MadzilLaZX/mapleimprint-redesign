@@ -10,24 +10,25 @@ const ON_FULL = { province: "ON", country: "CA", postalCode: "K1V 8B9", name: "T
 // `shippingProvider` singleton is built from (see shippingProvider.ts), mirroring
 // resolveTaxProvider's exact pattern in taxProvider.ts.
 //
-// ACTIVATED 2026-11-22 (owner-approved): Production stays on the unconditional FreeShippingProvider
-// placeholder (see that file's header); Preview/dev now run the real ChitChatsShippingProvider,
-// which already implements the confirmed $300-threshold policy (chitChatsShippingProvider.test.ts
-// covers that logic in full, against a mocked fetcher) -- these tests exist to confirm the
-// ACTIVATION WIRING itself, not re-derive that policy's logic.
+// ACTIVATED 2026-11-22 (owner-approved): Preview/dev run the real ChitChatsShippingProvider, which
+// already implements the confirmed $300-threshold policy (chitChatsShippingProvider.test.ts covers
+// that logic in full, against a mocked fetcher) -- these tests exist to confirm the ACTIVATION
+// WIRING itself, not re-derive that policy's logic.
+//
+// CHANGED 2027-01-03 (owner-approved "Shipping Safety" decision, development/staging only):
+// Production no longer returns unconditional Free Shipping -- it now fails safely
+// (ShippingRateUnavailableError) via UnconfiguredShippingProvider until a real carrier is
+// deliberately activated for Production. See shippingProvider.ts's header for the full rationale.
 
-test("resolveShippingProvider('production') still returns unconditional Free Shipping, unaffected by this round's Preview activation", async () => {
+test("resolveShippingProvider('production') fails safely (never free, never fabricated) until a real carrier is configured", async () => {
   const provider = resolveShippingProvider("production");
-  const options = await provider.getOptions(ON_FULL, 999_999_00, []);
-  assert.deepEqual(options, [{ id: "free", label: "Free Shipping", cents: 0 }]);
+  await assert.rejects(() => provider.getOptions(ON_FULL, 999_999_00, []), ShippingRateUnavailableError);
 });
 
-test("resolveShippingProvider('production') grants Free Shipping regardless of subtotal size -- Production's documented commercial-risk gap, deliberately unchanged this round", async () => {
+test("resolveShippingProvider('production') refuses regardless of subtotal size -- no accidental free pass for a tiny order either", async () => {
   const provider = resolveShippingProvider("production");
-  const tiny = await provider.getOptions(ON_FULL, 1, []);
-  const huge = await provider.getOptions(ON_FULL, 1_000_000_00, []);
-  assert.equal(tiny[0].cents, 0);
-  assert.equal(huge[0].cents, 0);
+  await assert.rejects(() => provider.getOptions(ON_FULL, 1, []), ShippingRateUnavailableError);
+  await assert.rejects(() => provider.getOptions(ON_FULL, 1_000_000_00, []), ShippingRateUnavailableError);
 });
 
 test("resolveShippingProvider('preview') uses the real ChitChatsShippingProvider -- never silently falls back to a fabricated Free Shipping when a real rate can't be calculated", async () => {

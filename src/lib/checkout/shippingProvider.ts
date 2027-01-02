@@ -7,6 +7,7 @@ import { ChitChatsShippingProvider } from "./chitChatsShippingProvider.ts";
 import { ChitChatsQuoteCoordinator } from "./chitChatsQuoteCoordinator.ts";
 import { SupabaseChitChatsQuoteStore } from "./chitChatsQuoteStore.ts";
 import { createAdminClient } from "@/lib/server/supabaseAdmin";
+import { ShippingRateUnavailableError } from "./canadaPostShippingProvider.ts";
 
 export interface ShippingAddressInput {
   province: string;
@@ -45,39 +46,42 @@ export interface ShippingQuoteLine {
   productId?: string | null;
 }
 
-// subtotalCents is accepted (not yet used by FreeShippingProvider) so a real carrier provider can
-// implement this same interface directly -- activating one becomes swapping the export below, not
-// a signature change propagated through every call site. `lines` was added alongside
-// unitWeightLb landing on PricedCartLine -- a real provider needs per-line weight to call
-// estimateParcelWeightLb(); FreeShippingProvider ignores both.
+// subtotalCents is accepted (not used by UnconfiguredShippingProvider, which always refuses) so a
+// real carrier provider can implement this same interface directly -- activating one becomes
+// swapping the export below, not a signature change propagated through every call site. `lines`
+// was added alongside unitWeightLb landing on PricedCartLine -- a real provider needs per-line
+// weight to call estimateParcelWeightLb(); UnconfiguredShippingProvider ignores both.
 export interface ShippingQuoteProvider {
   getOptions(address: ShippingAddressInput, subtotalCents: number, lines: ShippingQuoteLine[]): Promise<ShippingOption[]>;
 }
 
 /**
- * Production-only placeholder — see `resolveShippingProvider` below for why Production stays here
- * while Preview/dev run the real `ChitChatsShippingProvider`. Ships EVERY order free, with NO
- * threshold, NO weight/value cap, and NO destination check beyond what `ShippingAddressInput`
- * itself requires. That is NOT the same thing as "free shipping" being Maple's approved policy —
- * the owner confirmed a narrower one on 2026-11-12 (standard delivery free only on eligible
- * Canadian orders over $300, after a real carrier rate confirms serviceability; see
- * `chitChatsShippingProvider.ts`'s header and `FREE_SHIPPING_THRESHOLD_CENTS`) and approved
- * (2026-11-22) implementing it for real in Preview — this class is deliberately NOT that
- * implementation, it's what Production keeps using until a separate, deliberate decision moves
- * Production onto the real policy too (see `resolveShippingProvider` below).
- *
- * PRODUCTION LAUNCH BLOCKER: going live on this class as-is means every Production order ships
- * free regardless of size, with no cap. That gap is real and ongoing, not hypothetical, for as
- * long as Production stays on this branch of `resolveShippingProvider`.
+ * Retired 2027-01-03 (owner-approved "Shipping Safety" decision, development/staging only):
+ * previously Production's default provider, shipping EVERY order free with no threshold, weight
+ * cap, or destination check -- that was never Maple's approved policy (see
+ * `chitChatsShippingProvider.ts`'s header for the real one), just an unconditional $0 placeholder.
+ * Replaced below by `UnconfiguredShippingProvider`, which refuses every delivery quote instead of
+ * fabricating one. Kept only as a comment, not a class, so nothing can silently re-import it.
  */
-class FreeShippingProvider implements ShippingQuoteProvider {
-  async getOptions(_address: ShippingAddressInput, subtotalCents: number): Promise<ShippingOption[]> {
-    // Deliberately unconditional and side-effect-only (never changes the result, never throws) —
-    // a plain audit trail so Production exposure to this gap (see header above) is at least
-    // observable in logs (e.g. via a Vercel log drain) rather than silent, without this codebase
-    // inventing a cap, a paid rate, or refusing an order on its own authority.
-    console.info(`[shipping] Free Shipping granted (no threshold active) for subtotalCents=${subtotalCents}`);
-    return [{ id: "free", label: "Free Shipping", cents: 0 }];
+
+/**
+ * Production's default until a real carrier (ChitChatsShippingProvider, with real packaging
+ * profiles and a configured Chit Chats ship-from address) is deliberately activated for
+ * Production by a separate, explicit decision. Removing unconditional free shipping must not mean
+ * "ship everything free another way" or "guess a rate" -- it means deliveries fail safely: every
+ * call throws `ShippingRateUnavailableError`, exactly the same error
+ * `ChitChatsShippingProvider.getOptions()` itself throws when packaging can't be determined, so
+ * every existing caller (both checkout API routes) already handles this identically -- a 422
+ * "request a shipping quote" response, never a crash and never a fabricated rate. Local pickup is
+ * unaffected: `/api/checkout/pay` never calls this provider at all for `fulfillmentMethod:
+ * "pickup"` orders (see that route's `isPickup` branch). Quote requests never call this provider
+ * either -- the quote wizard has no payment/shipping-rate step.
+ */
+class UnconfiguredShippingProvider implements ShippingQuoteProvider {
+  async getOptions(): Promise<ShippingOption[]> {
+    throw new ShippingRateUnavailableError(
+      "Real-time shipping rates aren't configured for this store yet. Please request a shipping quote and we'll confirm a rate by email.",
+    );
   }
 }
 
@@ -106,9 +110,9 @@ class FreeShippingProvider implements ShippingQuoteProvider {
  * see chitChatsShippingProvider.ts's header) — always as an unpurchased, deletable draft shipment,
  * never postage, per this codebase's standing "no real shipments without approval" rule.
  *
- * Production stays on `FreeShippingProvider` until a separate, deliberate edit to that branch
- * follows a real Production-activation decision — exactly like `resolveTaxProvider`'s
- * Production/non-Production split.
+ * Production stays on `UnconfiguredShippingProvider` (fails safely, never free) until a separate,
+ * deliberate edit to that branch follows a real Production-activation decision — exactly like
+ * `resolveTaxProvider`'s Production/non-Production split.
  */
 /**
  * ACTIVATED (this round) now that supabase/migrations/010_chit_chats_shipping_quotes.sql is
@@ -135,7 +139,7 @@ export function buildCoordinator(): ChitChatsQuoteCoordinator | undefined {
 
 export function resolveShippingProvider(vercelEnv: string | undefined): ShippingQuoteProvider {
   if (vercelEnv === "production") {
-    return new FreeShippingProvider();
+    return new UnconfiguredShippingProvider();
   }
   return new ChitChatsShippingProvider(undefined, undefined, buildCoordinator());
 }
