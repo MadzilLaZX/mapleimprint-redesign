@@ -1384,3 +1384,175 @@ substitute for that response.
 
 None of the above has happened yet. Round 7 is not complete, and production readiness is not being
 declared — consistent with the owner's own explicit instruction throughout this round.
+
+## 31. Reliability follow-up audit: durable checkpoints, heartbeat-fenced locking, recovery tests, scheduling prepared (2027-01-02)
+
+The owner's follow-up message, arriving after section 28's self-audit, named seven specific
+remaining gaps before the consolidated manual deployment/validation step. Items 1, 2, 3, and 4
+below are now done; items 5 and 6 are addressed in the sections that follow this one.
+
+### Item 1 — durable reconciliation checkpoints (done)
+
+Migration 035 adds `ReconciliationCheckpoint` (one row per kind, `lastCompletedEndTime`) and the
+admin reconcile route (`src/app/api/admin/payments/reconcile/route.ts`) now computes its scan
+window from that durable cursor for any scheduled (non-explicit-window) call:
+`beginTime = checkpoint - 10min overlap` (or `now - 2h` if no checkpoint exists yet — only on the
+very first-ever run), `endTime = min(now, beginTime + 6h)`. Consequences, point by point against
+what the owner asked for:
+
+- **Extended downtime isn't permanently missed**: the checkpoint only ever advances to the END of
+  a window that actually completed, so a long outage leaves the checkpoint where it was; the next
+  run picks up from there and, because the per-run window is capped at 6h while the gap can be
+  arbitrarily large, a very long outage is caught up incrementally across multiple scheduled runs
+  rather than needing one unbounded call.
+- **Failed/interrupted runs don't advance the checkpoint**: the route only calls
+  `advanceReconciliationCheckpoint` when the sweep returns normally AND
+  `completeReconciliationRun` reports its write actually applied (see item 2's fencing). A thrown
+  error short-circuits straight to marking the run `'failed'`; the checkpoint is never touched.
+- **Pagination is handled completely**: unchanged from section 28's finding — the Square SDK's own
+  auto-paginating `Page` (`for await`) fetches every page; a failure mid-iteration throws, which is
+  exactly the "failed run, checkpoint not advanced" path above, not a silent partial success.
+- **Late-arriving events are covered**: the 10-minute `CHECKPOINT_OVERLAP_MS` re-scans a small
+  trailing slice of the previous window on every run, independent of the main catch-up window.
+- **Historical manual runs don't interfere with scheduled checkpoints**: any call that passes an
+  explicit `beginTime`/`endTime` (the investigative/manual path used throughout sections 24-26) is
+  tagged `advancesCheckpoint: false` end to end and never writes to `ReconciliationCheckpoint`,
+  by construction — not by convention.
+- **Older refunds transitioning PENDING→COMPLETED aren't missed**: `refunds.list()`/`payments.list()`
+  were switched from `beginTime`/`endTime` (Square's `created_at` filter) to `updatedAtBeginTime`/
+  `updatedAtEndTime` (`updated_at` filter) — a refund created before the window but completing
+  inside it is now caught; it would previously have been silently invisible to the sweep.
+
+### Item 2 — execution locking and interruption recovery (done)
+
+Migration 035 replaces the flat "600 seconds since start" staleness check (section 28's own
+`claim_reconciliation_run`) with a heartbeat-based design:
+
+- `runPaymentReconciliationSweep`/`runRefundReconciliationSweep` now accept an `onHeartbeat`
+  callback, invoked every 25 processed items, wired in the route to
+  `heartbeat_reconciliation_run()`.
+- A run is only treated as stale once `coalesce(lastHeartbeatAt, startedAt)` is older than the
+  staleness threshold — a genuinely long-running sweep that keeps proving liveness is never
+  incorrectly reclaimed, regardless of how long it legitimately takes.
+- A stale `'running'` row is explicitly `UPDATE`d to `'abandoned'` (with `completedAt` and a fixed
+  `errorMessage`) by the next claim attempt, rather than merely filtered out of a `WHERE` clause
+  and left in indefinite `'running'` limbo — this is the "abandoned runs are explicitly classified"
+  requirement, verified via a real pglite test, not just a comment.
+- **Fencing**: `complete_reconciliation_run()` and `heartbeat_reconciliation_run()` both gate their
+  write on `WHERE id = $1 AND status = 'running'`, returning whether it actually applied. If a run
+  was reclaimed as `'abandoned'` while still genuinely executing (clock skew, an extreme stall), any
+  late completion or heartbeat it sends afterward is a guaranteed no-op — it can never overwrite the
+  `'abandoned'` classification or, critically, advance the checkpoint on the caller's behalf. The
+  caller (the route) checks this boolean and skips the checkpoint advance if it's `false`. Verified
+  directly: a pglite test backdates a run past staleness, confirms the next claim marks it
+  `'abandoned'`, then confirms both `complete_reconciliation_run` and `heartbeat_reconciliation_run`
+  against that same run id return `null` (no-op) without altering its status.
+
+### Item 3 — actual recovery testing (prepared; execution requires real Sandbox credentials this session doesn't have)
+
+`src/lib/checkout/paymentReconciliation.integration.test.ts` (new) covers, against a REAL Postgres
+database with a synthetic, in-memory fake standing in only for the Square API side (not a real
+Sandbox network call — seeded Payment/Refund objects, under this session's own control, simulating
+exactly what a webhook that failed to process would have left unrecorded):
+
+| Owner's named scenario | Where it's covered |
+|---|---|
+| A completed payment whose webhook processing fails, recovered by the sweep | New test: `payment recovery: ...` |
+| A completed refund whose webhook processing fails, recovered by the sweep | New test: `refund recovery: ...` (combined with the multi-partial scenario below) |
+| Repeated reconciliation without duplicate financial updates | New test: `repeated reconciliation: ...` |
+| Webhook redelivery after successful reconciliation | New test: `webhook redelivery after successful reconciliation: ...` — calls the real `mark_order_paid_and_sync_attempt` RPC a second time after the sweep already recovered the order, asserts `newly_paid: false` |
+| Notification failure followed by successful retry | Already proven, pre-existing, at the RPC level this round relies on unchanged: `refundTracking.pglite.test.ts`'s "NOTIFICATION-SUPPRESSION BUG" and retry-after-failure tests. Not re-tested here to avoid duplicating existing, already-passing coverage. |
+| Multiple partial refunds followed by a full remaining-balance refund | New test: `refund recovery: multiple partial refunds followed by a full remaining-balance refund...` — two sequential sweeps, then a third (repeat of the first) asserted NOT to double-count |
+| Square API interruption and subsequent recovery | New test: `Square API interruption and subsequent recovery: ...` — a fake Square client that throws partway through an async-iterated page; asserts what ran before the throw is durably recorded, what came after genuinely wasn't, and a clean follow-up sweep over the same window recovers exactly the remainder |
+
+**Honest status**: this file is gated behind the exact same opt-in convention as the pre-existing
+`fulfillOrder.integration.test.ts` (`INTEGRATION_TEST_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` +
+`RUN_LIVE_PAYMENT_INTEGRATION_TESTS=1`), none of which this session has — all 5 tests currently
+report `SKIP`, not pass. They are real, ready-to-run evidence once the owner points
+`INTEGRATION_TEST_SUPABASE_URL` at staging, not a substitute for actually running them. A fully
+live end-to-end Sandbox webhook+checkout rehearsal (real card, real webhook delivery, real
+reconciliation run against it) remains a separate, still-needed step — see the final testing
+procedure in the consolidated handoff.
+
+### Item 4 — automatic scheduling (prepared, not yet enabled)
+
+`.github/workflows/preview-payment-reconciliation-sweep.yml` updated:
+
+- Added `permissions: {}` (the job makes one outbound HTTPS call; it needs no repository token
+  scope at all) and a `concurrency` group (stops a manual dispatch from racing a scheduled run at
+  the GitHub Actions level, on top of the DB-level advisory lock that already makes this
+  correctness-safe) and `timeout-minutes: 10`.
+- Added, **commented out**, the actual `schedule: - cron: "*/30 * * * *"` block, with an explicit
+  header comment instructing that it be uncommented in its own follow-up commit only after the
+  owner has reviewed at least one successful supervised manual run — mirroring
+  `preview-notification-retry-sweep.yml`'s own precedent exactly (that file was merged
+  `workflow_dispatch`-only first, schedule added as a deliberate second commit once a manual run
+  had been reviewed).
+- **Stable alias, confirmed via Vercel's own API, not assumed**: `list_deployments` on this branch
+  shows three different per-deployment URLs across its last three deployments
+  (`...-16levp9l4-...`, `...-aspyezw4a-...`, `...-97w4jyg1l-...`) — exactly the "unnecessarily
+  changing deployment URL" the owner named. `list_deployment_aliases` on the current latest
+  deployment confirms `mapleimprint-redesign-git-rou-03bbc8-zaberali855-2993s-projects.vercel.app`
+  is attached and has been the SAME alias since 2026-12-28, across all of those deployments.
+  `PREVIEW_PAYMENT_RECONCILE_URL` must be set to
+  `https://mapleimprint-redesign-git-rou-03bbc8-zaberali855-2993s-projects.vercel.app/api/admin/payments/reconcile`
+  — this exact value, not a URL copied from a one-off deployment.
+- **Deployment protection confirmed OFF**, via Vercel's own `get_project`:
+  `passwordProtection.enabled: false`, `ssoProtection.enabled: false`, `trustedIps.enabled: false`.
+  This means `CRON_SECRET` (checked both by this route directly and by `proxy.ts`'s `CRON_PATHS`
+  gate) is the ONLY authentication layer in front of the endpoint — not defense-in-depth stacked on
+  a Vercel-level wall. It must be treated with the same care as a production credential.
+- **Environment separation**: this project (`get_project`) shows `live: false` — no Production
+  deployment exists. Independently, `createSquareClient()` refuses a Sandbox/Production environment
+  mismatch on every construction (confirmed section 28), so even a misconfigured secret pointed at
+  a hypothetical future Production URL would still be refused at the Square-client layer, not
+  silently allowed through.
+- **Failure visibility**: unchanged/confirmed from the pre-existing file — a non-2xx response or a
+  missing secret both produce a `::error::` annotation (surfaces directly in the GitHub Actions run
+  summary and check) and a non-zero exit code (surfaces as a failed, red check on the workflow run).
+
+### Item 6 — production migration rehearsal (the disposable-environment portion done; one piece genuinely blocked)
+
+The owner's authorization covers preparing and conducting this rehearsal in an isolated,
+disposable environment — exactly what `src/lib/server/pgliteTestHarness.ts`'s
+`createProductionBaselineDb()` already exists for. That harness boots a real, disposable embedded
+Postgres (not a mock — confirmed in its own header via `select version()`), loads
+`fixtures/productionBaselineThroughMigration008.sql` (a reconstruction of Production's real
+pre-001 schema, captured live from `ovqkwedpwmuusnijbxro` on 2026-12-22, read-only), then replays
+migration files 001–008 verbatim from disk.
+
+**Already done and passing, this round**: `migrationBatch009to027.pglite.test.ts` applies every
+migration file from 009 through **035** (not just through 027 — extended this round to cover this
+round's own 033/034/035), one at a time, on top of that exact baseline, with per-migration
+assertions (constraints, function signatures/grants, rollback-path presence). **30/30 tests
+passing.** This constitutes a real, disposable-environment rehearsal of the FULL migration chain
+(002 through 035) against Production's actual schema baseline — not a hypothetical or partial one.
+Per the owner's explicit instruction not to blindly reapply migrations already recorded as
+applied: none of 009–035 have ever been applied to the real `ovqkwedpwmuusnijbxro` project, and
+this rehearsal does not touch that project at all — it only replays the same files against a
+throwaway in-memory instance.
+
+**Freshly reconfirmed today (2027-01-02), not assumed from the 2026-12-22 capture**: a live,
+read-only `list_migrations` call against `ovqkwedpwmuusnijbxro` (confirmed by cross-referencing the
+baseline fixture's own header comment to be the actual production project, not a guess) shows its
+real applied-migration history still stops at `008_supplier_product_weight` — identical to what
+the baseline fixture assumed when it was captured. **No drift since 2026-12-22**: the rehearsal's
+starting assumption remains accurate today, re-verified, not stale.
+
+**Genuinely blocked, not worked around**: this session's current Supabase MCP connector does not
+expose a project named `mapleimprint-staging` — only `Velor OS`, `velor-marketing-ai-rls-test`,
+`Vanax-ERP` (none of which are Maple Imprint's), and `maple-imprint-catalogue`
+(`ovqkwedpwmuusnijbxro`, confirmed above to be Production itself, not staging). Sections 20-26 of
+this document describe investigation work that was run by the owner directly against
+`mapleimprint-staging`'s real schema/data (24 unmatched payments, 47 unmatched-by-order-id events)
+— that project is not currently reachable from here. Two remaining sub-items of the rehearsal
+genuinely need it and are paused, not fabricated in its absence:
+- Re-confirming the rehearsal's assumptions against staging's OWN current schema state (staging
+  may already have some of 009-032 applied, unlike Production — the rehearsal above assumes a
+  Production-identical starting point, which needs checking, not assuming, once staging is
+  reachable).
+- Testing the actual rollback procedures' SQL against a real, staging-equivalent set of already-
+  applied grants/constraints, as a second, independent confirmation beyond the pglite rehearsal.
+
+The owner has been asked to either add `mapleimprint-staging` to this connector's account/org or
+confirm its real project ref/name; this item stays open pending that.

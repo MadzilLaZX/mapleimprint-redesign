@@ -5,25 +5,68 @@ name: Preview payment reconciliation sweep
 # deployed to yet, so vercel.json's entry for /api/admin/payments/reconcile cannot trigger anything
 # today. This is the Preview-only substitute, same CRON_SECRET bearer-token convention.
 #
-# Deliberately workflow_dispatch-ONLY for now, no schedule -- this calls Square's real List
-# Payments/Refunds API and can recover (write to) real MapleOrder rows, so per this project's own
-# established staged-rollout precedent (preview-notification-retry-sweep.yml's activation
-# history), a supervised manual run should happen first and be reviewed before committing to an
-# unattended schedule. Enabling the schedule below is an owner decision, not something to do
-# unilaterally.
+# PREVIEW_PAYMENT_RECONCILE_URL MUST be this branch's stable git-branch alias, never a raw
+# per-deployment URL -- confirmed via Vercel's own API (list_deployment_aliases on the current
+# latest deployment) that every deployment gets a brand-new, different "...-<random>-....vercel.app"
+# URL, while the alias below is the SAME one that has been attached across multiple deployments of
+# this branch since 2026-12-28:
+#   https://mapleimprint-redesign-git-rou-03bbc8-zaberali855-2993s-projects.vercel.app/api/admin/payments/reconcile
+# A raw deployment URL would silently stop being reachable the next time this branch redeploys --
+# the workflow would then fail loudly (non-2xx/connection error -> `::error::` below), not silently
+# skip, but there's no reason to accept that churn when a stable alias already exists.
+#
+# Deployment protection confirmed OFF for this project (passwordProtection/ssoProtection/trustedIps
+# all `enabled: false`, via Vercel's own get_project) -- so CRON_SECRET (checked by this route AND
+# by proxy.ts's CRON_PATHS gate) is the ONLY auth layer in front of this endpoint, not
+# defense-in-depth on top of a Vercel-level wall. Treat that secret with the same care as a
+# production credential; rotating it invalidates every previously-leaked copy immediately.
+#
+# Environment separation: this project has never deployed to Production (`live: false`), and
+# createSquareClient() independently refuses a Sandbox/Production environment mismatch on every
+# construction (see docs/ROUND-7-PAYMENT-READINESS.md section 28) -- so even if this secret were
+# pointed at a future Production URL by mistake, the route itself would still refuse to run against
+# the wrong Square environment.
+#
+# `permissions: {}` -- this job only makes an authenticated HTTPS call to an external URL; it never
+# needs to read or write anything in this repository, so it is granted no GITHUB_TOKEN scopes at
+# all (least privilege, explicit per the owner's reliability audit -- not inherited from whatever
+# this repo's default token permissions happen to be).
+#
+# `concurrency` -- belt-and-suspenders on top of the DB-level advisory lock (claim_reconciliation_run,
+# migration 034/035) that already makes overlapping execution correctness-safe: this stops a manual
+# workflow_dispatch from even being scheduled to run at the same time as the hourly sweep, so GitHub
+# Actions logs stay easy to read (one run at a time, not two racing for the same DB lock).
+#
+# SCHEDULE: prepared below but commented out, per the owner's explicit instruction to leave
+# unattended execution disabled until a supervised staging validation run has been reviewed. This
+# is a real financial-recovery endpoint (it can write PAID/REFUNDED status to real MapleOrder rows),
+# so per this project's own established staged-rollout precedent
+# (preview-notification-retry-sweep.yml's own "ACTIVATION HISTORY"), the deliberate next step -- once
+# the owner has reviewed at least one successful supervised run -- is to uncomment the `schedule:`
+# block below in a follow-up commit. Do not uncomment it as part of any other, unrelated change.
 on:
+  # schedule:
+  #   - cron: "*/30 * * * *" # every 30 minutes -- catches up well within this route's own
+  #                          # MAX_AUTO_WINDOW_MS (6h) cap even if a run or two is missed
   workflow_dispatch:
     inputs:
       beginTime:
-        description: "RFC 3339 start of the reconciliation window (optional -- defaults to a 2-hour lookback)"
+        description: "RFC 3339 start of the reconciliation window (optional -- defaults to the durable per-kind checkpoint, or a 2-hour lookback if none exists yet)"
         required: false
       endTime:
         description: "RFC 3339 end of the reconciliation window (optional -- defaults to now)"
         required: false
 
+permissions: {}
+
+concurrency:
+  group: preview-payment-reconciliation-sweep
+  cancel-in-progress: false
+
 jobs:
   reconcile:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Call the Preview payment-reconciliation endpoint
         run: |
