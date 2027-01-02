@@ -225,10 +225,17 @@ step before the last is reversible.
   **"Return method is not configured"** in that Returns section (with "Nepean branch pickup" and
   "Mail back to me" showing as the available return-method choices) — which leaves open whether
   Settings → Returns has its own origin-address field at all, and if so, whether it currently holds
-  any value, the Account Profile address above, or nothing. **Do not assume Settings → Returns
-  already matches the Account Profile address just confirmed** — the owner needs to check that
-  specific page directly and report what it shows (or confirm it's blank) before this item can be
-  marked resolved. Packaging measurements and the preferred return method are also still pending
-  owner confirmation, tracked separately.
+  any value, the Account Profile address above, or nothing.
+  **Settings → Returns page inspected directly, 2027-01-02**: the currently selected option is
+  "I'm not sure yet" — no address field is visible at all under that selection. Both "Nepean branch
+  pickup" and "Mail back to me" remain available but unselected. So the ship-from/return address
+  this page will actually use, once a real return method is chosen, is still undetermined — not
+  blank-but-matching, not blank-but-different, genuinely not yet set. **Both the return method and
+  the actual shipping-origin address remain pending owner decision; do not assume either one.**
+  The website's own `BUSINESS` constant is confirmed correct and stays unchanged — "Maple Imprint
+  Ltd." remains the legal business name; the Chit Chats account's "Mapleimprint" display-name
+  difference noted above is on the Chit Chats side only, not something to fix here. Packaging
+  measurements are also still pending. No further Chit Chats investigation is needed until the
+  owner supplies the missing return-method/origin decision.
 - **`OWNER_NOTIFICATION_EMAIL`**: unset everywhere. Not strictly a tax/shipping item, but grouped
   here as another real environment gap — set it when you want staff alerts on new orders/leads.
