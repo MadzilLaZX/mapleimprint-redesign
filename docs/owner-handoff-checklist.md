@@ -207,17 +207,28 @@ step before the last is reversible.
 - **BC/SK/MB PST and Quebec QST registration**: separately unconfirmed, gates a different flag
   (`pstQstEnabled`) than GST/HST above — these stay off even after GST/HST is confirmed, until you
   separately confirm each.
-- **Chit Chats shipping-origin address mismatch** (owner-reported 2026-11-15, still open): the
-  Chit Chats account's on-file Settings → Returns origin address does not match
-  `BUSINESS.addressLine1`/`addressLine2` in `src/lib/constants.ts` (the address the website
-  publishes for Ottawa pickup). Account on file: Client ID `208241`, region Ontario and Manitoba,
-  dimension preference cm, weight preference lb, Canadian shipping preference "Fully Tracked",
-  insurance auto-included. You need to decide: should these be the same address? If so, which one
-  is correct, and update the other to match (in the Chit Chats dashboard, or in
-  `src/lib/constants.ts` — not something the code will reconcile on its own).
-  **Confirmed 2026-11-22 against Chit Chats' live API reference: there is no API endpoint at all
-  (for the account, or for return-address settings specifically) that exposes this value** — this
-  can only ever be checked by logging into the Chit Chats dashboard yourself, not automated or
-  cross-checked by this codebase going forward.
+- **Chit Chats shipping-origin address — partially re-confirmed 2027-01-02, not yet fully closed.**
+  The owner logged into the Chit Chats dashboard directly and reported the **account profile**
+  address as: `2487 Kaladar Ave, Suite 125, Ottawa, ON K1V 8B9, Canada`, business name
+  "Mapleimprint", phone `+1 (613) 261-9152`. Compared directly against `src/lib/constants.ts`'s
+  `BUSINESS` constant: the street, suite, city, region, postal code, country, and phone number all
+  **match exactly** (only the line order differs — cosmetic, not a data discrepancy). **One real
+  discrepancy found**: the Chit Chats account's business name is "Mapleimprint" (no space, no
+  legal suffix), while `BUSINESS.name` is `"Maple Imprint Ltd."` — worth a deliberate decision
+  since this could appear on a shipping label or customs declaration; not something this codebase
+  can correct on its own.
+  **This is NOT yet confirmation of the specific field the code depends on.** This codebase's own
+  prior research (confirmed 2026-11-22 against the live Chit Chats API reference — still true, no
+  API endpoint exposes this) identified **Settings → Returns** as the dashboard page that actually
+  controls the ship-from address stamped on a real shipment — a different page from the general
+  Account Profile the owner just read. The owner separately reported, from that same session, that
+  **"Return method is not configured"** in that Returns section (with "Nepean branch pickup" and
+  "Mail back to me" showing as the available return-method choices) — which leaves open whether
+  Settings → Returns has its own origin-address field at all, and if so, whether it currently holds
+  any value, the Account Profile address above, or nothing. **Do not assume Settings → Returns
+  already matches the Account Profile address just confirmed** — the owner needs to check that
+  specific page directly and report what it shows (or confirm it's blank) before this item can be
+  marked resolved. Packaging measurements and the preferred return method are also still pending
+  owner confirmation, tracked separately.
 - **`OWNER_NOTIFICATION_EMAIL`**: unset everywhere. Not strictly a tax/shipping item, but grouped
   here as another real environment gap — set it when you want staff alerts on new orders/leads.
