@@ -1729,3 +1729,111 @@ src/app/api/admin/payments/reconcile/route.squareInterruption.test.ts`): **1/1 p
 The historical classification from section 32 stands unchanged and is restated here verbatim, not
 re-derived: **22 confirmed UAT, 2 probable UAT-adjacent (never presented as confirmed), 0 external,
 0 genuinely unresolved** — see section 32's own table above for the full basis.
+
+## Section 34 — a real defect, found live, fixed, and re-verified end-to-end
+
+The first real Sandbox refund test (section 33, order `MO-A8ZQ5SRW`) surfaced a genuine production-
+facing bug the zero-transaction reconciliation run could never have caught: `refundedCents` reached
+the correct value (500) but `status` stayed `PAID` instead of becoming `PARTIALLY_REFUNDED` — an
+impossible combination for `record_order_refund()` to produce on its own, which is what flagged it
+as a real defect rather than a test artifact.
+
+**Root cause**: `mark_order_paid_and_sync_attempt()`'s idempotency guard was `status != 'PAID'`,
+meant only to stop a duplicate `payment.created`/`payment.updated` delivery from re-sending the
+confirmation email. Square legitimately re-sends `payment.updated` whenever the Payment object
+changes for any reason, including when a refund is applied against it -- the payment's own
+top-level `status` stays `COMPLETED` throughout, so the webhook route's payment-handling branch
+fires again. Confirmed live: a `payment.updated` event arrived 0.4s after the refund webhook had
+already correctly set the order to `PARTIALLY_REFUNDED`, and because that status wasn't literally
+`'PAID'`, the guard let the UPDATE through again, silently reverting status back to `PAID` and
+`fulfillmentStatus` back to `AWAITING_PRODUCTION`.
+
+**Fix**: migration `036_fix_payment_webhook_reverting_refunded_orders_to_paid.sql` tightens the
+guard to `status not in ('PAID', 'PARTIALLY_REFUNDED', 'REFUNDED')`. Applied to staging; a new
+pglite regression test (`markOrderPaidAtomic.pglite.test.ts`, 5/5 passing) reproduces the exact
+failure sequence and asserts status/refundedCents/fulfillmentStatus are all untouched by a
+redelivered `payment.updated` once an order has been refunded.
+
+**MO-A8ZQ5SRW's already-corrupted state was deliberately left untouched**, on the owner's explicit
+instruction, rather than hand-patched to manufacture a passing result -- its `status=PAID`/
+`refundedCents=500` remains exactly as the original bug left it, disclosed here as a known,
+understood artifact of the pre-fix defect, not a currently-live bug.
+
+### Full re-verification against a second, independent real transaction (post-fix)
+
+1. Redeployed Preview to the fix (`dpl_A8a1VMPwENaNDsEx6v3ZsPjPBXSu`, `READY`, stable alias
+   confirmed re-pointed).
+2. Fresh real Sandbox checkout against the redeployed site: [run
+   53240618333](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/53240618333), all
+   14 UAT tests passed. New order **`MO-86GKPCVN`**, payment `YnYv9SqzQeXRdjQOvhkDY9NQFwfZY`, $15.81.
+3. Owner issued a real $5.00 CAD partial Sandbox refund against that payment via Square's own
+   Sandbox API Explorer.
+4. **Verified automatically, with no manual database intervention**: the refund webhook
+   (`refund.updated`, COMPLETED) arrived and was processed successfully; the order reached
+   `status = PARTIALLY_REFUNDED`, `refundedCents = 500` entirely on its own.
+5. **Directly proved item 3** (a late/redelivered `payment.updated` must not revert an already-
+   refunded order) against this exact real order, not just a synthetic one: called
+   `mark_order_paid_and_sync_attempt()` again with the order's own real `squareOrderId`/
+   `squarePaymentId` (exactly what a redelivered webhook would do) -- confirmed a safe no-op,
+   `status`/`refundedCents`/`fulfillmentStatus` all unchanged.
+6. Ran the real reconciliation sweep over the exact window (`2027-01-02T03:13:00Z` to
+   `03:20:00Z`, [run
+   53241280993](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/53241280993)):
+   `payments: {scanned:1, recovered:0, alreadyResolved:1, flagged:0, stillUnresolved:0}`,
+   `refunds: {scanned:1, recorded:1, stillUnresolved:0}`. The payment side's own `alreadyResolved`
+   (not `recovered`) field is the direct, first-party proof the owner asked for: reconciliation
+   recognized this payment as already correctly resolved, not something it needed to fix.
+   `recorded:1` on the refund side reflects `recordRefundAndNotify`'s idempotent retry path (the
+   refund was already fully recorded by the webhook; the sweep's own call to
+   `record_order_refund()` hit the same `squareRefundId` unique constraint and returned a safe
+   no-op) -- confirmed by direct query: exactly one `ProcessedSquareRefund` row for this refund id,
+   `refundedCents` still exactly 500 on the order (never 1000), no duplicate notification.
+7. Confirmed `MO-A8ZQ5SRW` (the first, pre-fix order) remains completely untouched by any of the
+   above -- its `status`/`refundedCents` are identical to section 33's finding.
+
+**All 7 items of the owner's follow-up directive are closed**, except item 7 (enabling the 30-
+minute schedule), which the owner explicitly asked to hold pending a third Sandbox token rotation
+and a fresh connectivity check -- see the checklist below.
+
+## Round 7 completion verdict
+
+**Round 7 is functionally complete**, with one explicit owner action still outstanding before the
+automated schedule is turned on. Summary of what's been proven, live, against real staging and a
+real (Sandbox) Square account -- not reconstructed, not mocked:
+
+- Real Sandbox checkout, real webhook delivery, real database state: proven twice, independently,
+  across two separate orders (`MO-A8ZQ5SRW`, `MO-86GKPCVN`).
+- Real partial Sandbox refund, real automatic webhook-driven reconciliation to
+  `PARTIALLY_REFUNDED`, with no manual SQL: proven on the second order, post-fix.
+- A real, previously-undiscovered production-facing defect (redelivered `payment.updated`
+  reverting a refunded order back to `PAID`) found, root-caused, fixed, covered by a permanent
+  regression test, and the fix independently re-verified against a fresh live transaction.
+- Real reconciliation over the exact transaction window: payment correctly classified
+  `alreadyResolved` (not `recovered`), refund correctly idempotent (no double-counting, no
+  duplicate notification), zero unresolved discrepancies.
+- All 7 named recovery scenarios from the owner's earlier reliability audit: 6 proven live against
+  real staging Postgres (section 32), the 7th (Square API interruption mid-pagination) proven via
+  a fully local, credential-free test at the exact layer where checkpoint safety lives (section 33).
+- Historical 24-unmatched-payment classification reconfirmed unchanged: 22 confirmed UAT, 2
+  probable (never presented as confirmed), 0 external, 0 unresolved.
+- Production remains untouched throughout: no Production deployment, no Production credential
+  change, `CHECKOUT_DISABLED=true` unchanged in Production.
+
+### Final consolidated checklist -- genuinely manual items only
+
+1. **Rotate the Sandbox access token a third time** (per the owner's own disclosure of repeated
+   exposure via API Explorer screenshots) and update it in Vercel's Preview environment -- already
+   in progress per the owner's latest message.
+2. **Redeploy Preview** with the newly rotated token and confirm a successful connectivity check
+   (this session can perform the redeploy itself once the token is updated, exactly as done twice
+   already this round -- no further owner action needed for the deploy step itself).
+3. **Enable the 30-minute Preview-only reconciliation schedule**: uncomment the `schedule:` block
+   in `.github/workflows/preview-payment-reconciliation-sweep.yml` in a minimal, isolated commit.
+   This change only affects a GitHub Actions cron trigger for a Preview-targeted endpoint -- it has
+   no Vercel deployment of its own and cannot trigger a Production deployment; this will be stated
+   explicitly in that commit's message, not just assumed.
+4. Consider, at the owner's own discretion (not required for Round 7 closure): whether to leave
+   `MO-A8ZQ5SRW` as a disclosed, understood artifact of the pre-fix defect, or have it corrected via
+   an explicit, reviewed one-time SQL statement at a later time.
+
+Everything else in the owner's 2027-01-02 follow-up directives has been completed independently.
