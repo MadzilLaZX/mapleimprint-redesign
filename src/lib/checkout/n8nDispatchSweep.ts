@@ -49,7 +49,7 @@ interface PendingOrderLineRow {
   categorySlug: string;
   colourName: string | null;
   quantity: number;
-  sizeBreakdown: unknown;
+  sizeBreakdown: { size: string; qty: number }[] | null;
   unitPriceCents: number | null;
   lineTotalCents: number | null;
   customizationType: string | null;
