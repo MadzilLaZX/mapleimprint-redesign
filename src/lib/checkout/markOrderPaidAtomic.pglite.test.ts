@@ -25,6 +25,8 @@ const FULL_CHAIN = [
   "016_square_order_creation_claim.sql",
   "017_fulfillment_transition_flag.sql",
   "020_pin_function_search_path.sql",
+  "021_refund_tracking.sql",
+  "036_fix_payment_webhook_reverting_refunded_orders_to_paid.sql",
 ];
 
 interface MarkPaidResult {
@@ -165,6 +167,47 @@ test("two concurrent callbacks for the same order never both win the transition"
   const { rows: attemptRows } = await db.query<{ status: string }>(`select status from "PaymentAttempt" where "orderId" = $1`, [orderId]);
   assert.equal(orderRows[0].status, "PAID");
   assert.equal(attemptRows[0].status, "SUCCEEDED");
+  await db.close();
+});
+
+test("a late/redelivered payment.updated never reverts an already-refunded order back to PAID", async () => {
+  // Reproduces the real Round 7 defect (order MO-A8ZQ5SRW, 2027-01-02, see migration 036's own
+  // header): Square sends payment.updated whenever the Payment object changes for ANY reason,
+  // including when a refund is later applied against it -- and the payment's own top-level status
+  // stays COMPLETED throughout, so the webhook route's payment-handling branch calls this RPC
+  // again. Before migration 036, the guard `status != 'PAID'` let that UPDATE through (since
+  // 'PARTIALLY_REFUNDED' != 'PAID'), silently erasing the refund status and fulfillment progress.
+  const db = await createMigratedTestDb(FULL_CHAIN);
+  const orderId = await makeOrder(db, "MO-TEST-PGLITE-REFUND-GUARD");
+  await makeAttempt(db, orderId, "test-idem-refund-guard", "CREATED");
+
+  await markPaid(db, {
+    orderId,
+    squareOrderId: "sq-order-pglite-refund-guard",
+    squarePaymentId: "sq-payment-pglite-refund-guard",
+    idempotencyKey: "test-idem-refund-guard",
+  });
+
+  // Simulates record_order_refund() having already applied a genuine partial refund (021's own
+  // logic -- not re-exercised here, since only mark_order_paid_and_sync_attempt's guard is under
+  // test) before Square's late payment.updated arrives.
+  await db.query(`update "MapleOrder" set status = 'PARTIALLY_REFUNDED', "refundedCents" = 300 where id = $1`, [orderId]);
+  await db.query(`update "MapleOrder" set "fulfillmentStatus" = 'IN_PRODUCTION' where id = $1`, [orderId]);
+
+  const { rows } = await markPaid(db, {
+    orderId,
+    squareOrderId: "sq-order-pglite-refund-guard",
+    squarePaymentId: "sq-payment-pglite-refund-guard",
+  });
+  assert.equal(rows[0].newly_paid, false, "a payment.updated redelivery must be a no-op once the order has been refunded");
+
+  const { rows: orderRows } = await db.query<{ status: string; refundedCents: number; fulfillmentStatus: string }>(
+    `select status, "refundedCents", "fulfillmentStatus" from "MapleOrder" where id = $1`,
+    [orderId],
+  );
+  assert.equal(orderRows[0].status, "PARTIALLY_REFUNDED", "must NOT be reverted back to PAID");
+  assert.equal(orderRows[0].refundedCents, 300, "refund tracking must be untouched");
+  assert.equal(orderRows[0].fulfillmentStatus, "IN_PRODUCTION", "fulfillment progress must NOT be reset to AWAITING_PRODUCTION");
   await db.close();
 });
 
