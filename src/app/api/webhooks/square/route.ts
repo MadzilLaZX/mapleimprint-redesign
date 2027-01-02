@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/server/supabaseAdmin";
 import { markOrderPaidAndNotify, recordRefundAndNotify } from "@/lib/checkout/fulfillOrder";
 import { classifyWebhookEventInsert } from "@/lib/checkout/webhookEventClassification";
 import { recordUnmatchedPaymentEvent } from "@/lib/checkout/paymentReconciliation";
+import { recordUnmatchedRefundEvent } from "@/lib/checkout/refundReconciliation";
 
 /**
  * Repairs uncertain client states: if a customer's browser loses the response after Square
@@ -165,6 +166,14 @@ export async function POST(request: Request) {
         action = durableWriteOk ? "refund recorded" : "refund durable write failed, will retry";
       } else {
         action = "refund completed, no matching order";
+        await recordUnmatchedRefundEvent(supabaseAdmin, {
+          squareRefundId: refund.id,
+          squarePaymentId: refund.payment_id,
+          refundStatus: refund.status,
+          amountCents: refund.amount_money.amount,
+          source: "webhook",
+          rawPayload: event,
+        });
       }
     } else {
       action = `refund not completed yet (status: ${refund?.status ?? "unknown"})`;

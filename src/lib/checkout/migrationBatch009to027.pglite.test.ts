@@ -453,7 +453,73 @@ test("033: UnmatchedPaymentEvent table -- shape, unique constraint, and service_
   assert.ok(!privileges.has("DELETE"), "service_role must NOT have DELETE on UnmatchedPaymentEvent -- investigation records are never deleted by application code");
 });
 
-test("end-to-end: full lifecycle on the fully-migrated (009-033) schema still behaves correctly", async () => {
+test("034: UnmatchedRefundEvent table -- shape and unique constraint", async () => {
+  await applyMigration(db, "034_refund_reconciliation_and_run_lock.sql");
+
+  const inserted = await db.query<{ id: string; status: string }>(
+    `insert into "UnmatchedRefundEvent" ("squareRefundId", "squarePaymentId", "refundStatus")
+     values ('sq-refund-034-test', 'sq-pay-034-test', 'COMPLETED')
+     returning id, status`,
+  );
+  assert.equal(inserted.rows[0].status, "unresolved");
+
+  await assert.rejects(
+    () => db.query(`insert into "UnmatchedRefundEvent" ("squareRefundId", "squarePaymentId", "refundStatus") values ('sq-refund-034-test', 'sq-pay-034-other', 'COMPLETED')`),
+    /duplicate key|unique/i,
+  );
+
+  const grants = await db.query<{ privilege_type: string }>(
+    `select privilege_type from information_schema.role_table_grants where table_name = 'UnmatchedRefundEvent' and grantee = 'service_role'`,
+  );
+  const privileges = new Set(grants.rows.map((r) => r.privilege_type));
+  for (const v of ["SELECT", "INSERT", "UPDATE"]) assert.ok(privileges.has(v));
+  assert.ok(!privileges.has("DELETE"));
+});
+
+test("034: claim_reconciliation_run -- fresh claim succeeds, a second immediate claim is blocked, self-heals once stale", async () => {
+  const first = await db.query<{ claimed: boolean; run_id: string }>(
+    `select * from claim_reconciliation_run('payments', now() - interval '2 hours', now(), 600)`,
+  );
+  assert.equal(first.rows[0].claimed, true, "first claim of this kind must succeed");
+  const firstRunId = first.rows[0].run_id;
+
+  const second = await db.query<{ claimed: boolean; run_id: string }>(
+    `select * from claim_reconciliation_run('payments', now() - interval '2 hours', now(), 600)`,
+  );
+  assert.equal(second.rows[0].claimed, false, "a second claim while the first is still within its staleness window must be blocked");
+  assert.equal(second.rows[0].run_id, firstRunId, "must report the SAME still-running run, not a new one");
+
+  const otherKind = await db.query<{ claimed: boolean }>(
+    `select * from claim_reconciliation_run('refunds', now() - interval '2 hours', now(), 600)`,
+  );
+  assert.equal(otherKind.rows[0].claimed, true, "a DIFFERENT kind ('refunds') must not be blocked by 'payments' holding its own running claim");
+
+  // Completing the first run must free the lock for a brand new claim of the same kind.
+  await db.query(`update "PaymentReconciliationRun" set status = 'completed', "completedAt" = now() where id = $1`, [firstRunId]);
+  const afterComplete = await db.query<{ claimed: boolean; run_id: string }>(
+    `select * from claim_reconciliation_run('payments', now() - interval '2 hours', now(), 600)`,
+  );
+  assert.equal(afterComplete.rows[0].claimed, true, "once the prior run is marked completed, a new claim must succeed");
+
+  // That new claim is itself now 'running' and fresh -- a further immediate attempt must still
+  // be correctly blocked (same guarantee as the very first `second` assertion above, re-confirmed
+  // after a full claim/complete/reclaim cycle, not just on the very first run ever created).
+  const thirdWhileRunning = await db.query<{ claimed: boolean }>(
+    `select * from claim_reconciliation_run('payments', now() - interval '2 hours', now(), 600)`,
+  );
+  assert.equal(thirdWhileRunning.rows[0].claimed, false, "the freshly-claimed run above must still block a further immediate attempt");
+
+  // Self-heal: a run stuck in 'running' (e.g. the process crashed mid-sweep) past its staleness
+  // window must not permanently block every future attempt -- same posture as
+  // claim_square_order_creation's 30s self-heal.
+  await db.query(`update "PaymentReconciliationRun" set "startedAt" = now() - interval '11 minutes' where id = $1`, [afterComplete.rows[0].run_id]);
+  const selfHealed = await db.query<{ claimed: boolean }>(
+    `select * from claim_reconciliation_run('payments', now() - interval '2 hours', now(), 600)`,
+  );
+  assert.equal(selfHealed.rows[0].claimed, true, "a run still 'running' but older than p_stale_after_seconds must be treated as abandoned and reclaimable");
+});
+
+test("end-to-end: full lifecycle on the fully-migrated (009-034) schema still behaves correctly", async () => {
   const order = await db.query<{ id: string; reference: string }>(
     `insert into "MapleOrder" (reference, status, "contactName", "contactEmail", "contactPhone", "shippingAddress", "subtotalCents", "totalCents", "checkoutAttemptId")
      values ('MO-E2E-FINAL', 'PENDING_PAYMENT', 'Final Customer', 'final@example.com', '+16135550199', '{"fulfillmentMethod":"pickup"}'::jsonb, 5000, 5000, 'attempt-e2e-final')
