@@ -1647,3 +1647,85 @@ matching order) and were never claimed to be a 1:1 count. No further local evide
 more precisely than "very likely all 24 are some form of this project's own test traffic, with
 2 of them from an untraceable manual/ad hoc source rather than the known `liveAcceptance.spec.ts`
 convention."
+
+## Section 33 — a real Sandbox transaction, driven end-to-end, not just zero-scan connectivity
+
+The owner's 2027-01-02 follow-up correctly pointed out that a successful reconciliation run that
+scanned zero transactions proves connectivity and execution, not actual reconciliation behavior.
+This section drives one real, end-to-end Square Sandbox transaction and proves every layer against
+it: real checkout, real webhook delivery, real database state, and (once the one remaining manual
+step below is done) a real reconciliation pass over the exact window containing it.
+
+### Item 1-2, finished: a fresh real Sandbox checkout, fully verified
+
+Mechanism: `e2e/uat/liveAcceptance.spec.ts` (already existed, designed exactly for this — real
+client code, real Next.js API routes, real staging Supabase, real Square Sandbox; "no network
+mocks" is stated in its own header). Running Playwright locally is forbidden on this machine
+(`docs/LOW-MEMORY-DEVELOPMENT.md`), so this was run via the existing, already-master-merged
+`Playwright e2e tests` GitHub Actions workflow (id `470807581`), which already had a `test_file`
+input and a `UAT_PREVIEW_BASE_URL`-feeding `preview_url` input built in from an earlier round —
+no new workflow or code needed. Dispatched with `test_file=e2e/uat/liveAcceptance.spec.ts`,
+`project=Desktop Chrome` only (to avoid creating a second real Sandbox transaction unnecessarily),
+`preview_url=<the confirmed-live stable Preview alias>`.
+
+Run [53237934576](https://github.com/MadzilLaZX/mapleimprint-redesign/actions/runs/53237934576):
+**all 14 tests passed**, including UAT-11 (the real cart → checkout → Square Sandbox payment
+journey), in 45s total.
+
+Verified directly against real staging Postgres (read-only):
+
+- `MapleOrder` reference `MO-A8ZQ5SRW`: `status = PAID`, `squareOrderId = pSG2MX7L6NNwwkDlDnmO4xItUh4F`,
+  `squarePaymentId = snpUi4tikjQtGvuCOyGhg0QrrWeZY`, `totalCents = 1581`, synthetic contact email
+  `uat1798858201880@example.com` (the same traceable `RUN_TAG` pattern as section 26/32's "confirmed
+  UAT" category).
+- `PaymentAttempt` row for that same `squarePaymentId`: `status = SUCCEEDED`, correctly linked to
+  the order by `orderId`.
+- `ProcessedWebhookEvent`: **two genuinely separate webhook deliveries** for this payment —
+  `payment.created` (received 02:50:36.396, ~4.4s after the payment was created) and
+  `payment.updated` (received 02:50:36.874) — both `processedSuccessfully = true`. This is real
+  asynchronous webhook delivery from Square's own infrastructure, not a synchronous side effect of
+  the checkout call itself.
+
+Item 1-2 of the owner's directive are fully satisfied: a genuinely new Sandbox payment exists,
+with real webhook delivery and correct database state, independently confirmed by direct query.
+
+### Item 3 — the one remaining genuinely manual step
+
+This application has **no route that ever initiates a refund** (confirmed by search —
+`find src/app/api -ipath "*refund*"` returns nothing); by design, refunds are only ever recorded
+reactively (webhook or reconciliation), never initiated by this app, and this session must never
+hold a Square API credential capable of issuing one directly. Issuing the actual partial refund
+against payment `snpUi4tikjQtGvuCOyGhg0QrrWeZY` (order `MO-A8ZQ5SRW`, $15.81 total) therefore
+requires the owner's own action via Square's Sandbox Dashboard or API Explorer — see the
+consolidated checklist below. Once done, the remainder of items 3-4 (automatic webhook processing
+verification, and reconciliation over the exact window) can be completed independently exactly as
+section 32 already proved the underlying mechanisms work.
+
+### Item 5, finished: Square API interruption mid-pagination — checkpoint preservation, proven locally
+
+The one recovery scenario section 32 could not prove against real staging (no SQL-level
+equivalent exists for a JS async-iterator throw) is now proven at the layer where "checkpoint
+preservation" actually lives: `src/app/api/admin/payments/reconcile/route.ts`'s own try/catch
+around the sweep call, NOT the sweep function itself (which the existing integration test already
+covers, pending credentials). New test:
+`src/app/api/admin/payments/reconcile/route.squareInterruption.test.ts` — every dependency
+(`createAdminClient`, `createSquareClient`, the reconciliation-run-lock functions, and
+`runPaymentReconciliationSweep` itself) is faked via `node:test`'s module mocking, needing no live
+credential at all. The fake sweep throws mid-call (simulating a real Square API interruption mid-
+pagination); the test asserts:
+
+- the route returns HTTP 502 with a structured per-kind error (not a silent 200 or an unhandled
+  crash),
+- `completeReconciliationRun` is called with `status: "failed"` and the real error message, and
+- **`advanceReconciliationCheckpoint` is never called** — the exact property that makes recovery
+  safe: the next scheduled run's overlap window still covers whatever this interrupted run never
+  actually finished scanning, instead of silently treating the gap as already handled.
+
+Run locally (`node --experimental-test-module-mocks --test
+src/app/api/admin/payments/reconcile/route.squareInterruption.test.ts`): **1/1 passed.**
+
+### Item 6, reconfirmed
+
+The historical classification from section 32 stands unchanged and is restated here verbatim, not
+re-derived: **22 confirmed UAT, 2 probable UAT-adjacent (never presented as confirmed), 0 external,
+0 genuinely unresolved** — see section 32's own table above for the full basis.
