@@ -1110,6 +1110,55 @@ never routed through this app's own checkout, which remains equally plausible an
 query above is what would move that from plausible to confirmed, and is read-only with no
 side effects.
 
+### Addendum (2027-01-02): the `uat<timestamp>@example.com` pattern traced to its actual source, and a real count discrepancy
+
+Per the owner's follow-up instruction ("the documented deletion... does not conclusively explain
+all 24... verify their origin wherever possible"), traced the email pattern itself rather than
+treating Round 20's disclosure as the end of the line.
+
+**Confirmed from code**: `e2e/uat/liveAcceptance.spec.ts` — `RUN_TAG = \`uat${Date.now()}\`` and
+`UAT_EMAIL = \`${RUN_TAG}@example.com\`` (lines 19-20) — is the EXACT, byte-for-byte source of the
+`uat<timestamp>@example.com` pattern Round 20 disclosed deleting. UAT-11 in that same file
+("Cart + checkout + Square Sandbox payment: real end-to-end order creation") drives a genuinely
+real Square Sandbox card charge (the real Square-hosted card iframe, test card
+`4111 1111 1111 1111`, a real `/api/checkout/pay` call) through to `"Order confirmed"` and logs
+`UAT order reference (Square Sandbox, synthetic): <ref>` on success. **This file's own header
+comment states its test data is "tagged so staff can find and discard it later"** — meaning this
+spec has no self-cleanup step of its own; every full run leaves its `MapleOrder` (and its real
+completed Sandbox payment) sitting in staging until someone manually sweeps it, exactly the kind of
+sweep Round 20 disclosed doing once.
+
+This is NOT a new, one-off incident — `docs/technical-release-certificate.md` rows 27 and 48 both
+document full runs of this exact suite (Round 9, commit `af031cc`; Round 19, "ran to completion
+repeatedly," "passed 13/13... on BOTH projects" — at least two more full runs). **Each full run
+creates its own independent `uat<timestamp>@example.com` order and drives a real completed Sandbox
+payment for it.** This generalizes the explanation from "one disclosed deletion" to "a recurring,
+by-design consequence of this project's own established live-UAT testing convention, which
+Round 20 happened to sweep up once" — a materially stronger finding than the single-incident framing
+alone, though not a different root cause.
+
+**A real discrepancy, stated rather than smoothed over**: Round 20 disclosed deleting exactly 21
+`MapleOrder` rows. The owner's own query found 24 distinct unmatched payment groups. Even crediting
+every one of the documented UAT-11 runs (rounds 9, 19, and whatever ad hoc Sandbox testing Round 20
+itself also sat on top of) as contributing to that 21, **there is a 3-row gap this repo's history
+does not explain on its own.** Three possibilities, none yet distinguished: (a) simple
+undercounting in Round 20's own disclosure (it gives one number, not a row-by-row list to check
+against); (b) a later UAT-11 run (or similar) after Round 20's sweep, never subsequently disclosed
+as cleaned up — consistent with the most recent unmatched event being 2026-12-08, one to two days
+after Round 20's commit; (c) a small number of the 24 being genuinely unrelated (external Sandbox
+Dashboard/API testing, or the narrow crash-window gap from section 25). **Not resolved by anything
+in this repository's own history — this is exactly the ceiling of what git/docs archaeology alone
+can establish.**
+
+**What actually moves this from plausible to confirmed**: either (1) the `matches_round20_disclosed_pattern`
+query above, run by the owner against staging, or (2) running the now-built reconciliation sweep
+(section 27) against this exact historical window — its `rawPayload` capture comes directly from
+Square's own Payment object (`buyerEmailAddress`, `receiptNumber`), not reconstructed webhook JSON,
+so it's strictly better evidence than either query alone. Both are read-only with no side effects
+for these 24 specifically (every one already has no matching order, so the reconciliation sweep's
+decision logic can only ever record them as `still_unresolved` — it cannot recover or alter
+anything for rows that are genuinely gone). Neither has been run yet.
+
 ## 27. Production-grade payment reconciliation, built (2027-01-02, owner-authorized)
 
 The owner explicitly authorized building real reconciliation infrastructure as a Round 7
@@ -1272,33 +1321,66 @@ this sweep as end-to-end verified until that manual run has actually happened an
    query's `matches_round20_disclosed_pattern` check be confirmed against Square's own record, not
    just what this app happened to log at the time.
 
-## 28. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
+## 28. Refund reconciliation built; self-audit of the reconciliation implementation (2027-01-02)
+
+The owner's follow-up authorization explicitly covered both payments and refunds, and asked this
+implementation to be audited against a specific checklist rather than assumed correct. Both done.
+
+### Refund reconciliation
+
+`UnmatchedRefundEvent` (migration 034) + `refundReconciliationDecision.ts` + `refundReconciliation.ts`
+— the refund-side twin of section 27's payment reconciliation, deliberately much simpler:
+`record_order_refund()` (migrations 021/023/026) is ALREADY a fully idempotent RPC that itself
+handles duplicate delivery, partial refunds, multiple partial refunds, full refunds, and
+already-sent notifications, keyed on `squareRefundId` — exactly the mechanism the owner's point 1
+asked to be reused. This module's only real job is the deterministic match (is there a local order
+for this refund's `payment_id` at all); every downstream case (a second partial, the refund that
+completes it, a genuine duplicate delivery) is handled by that existing RPC, not re-implemented.
+Never initiates a refund or charge — reads Square, never writes to it. The webhook route's own
+refund branch now persists an unmatched completed refund the same way it already does for
+payments, instead of only logging it.
+
+### Self-audit against the owner's checklist
+
+| Item | Finding |
+|---|---|
+| Pagination | Square SDK's `payments.list()`/`refunds.list()` return an auto-paginating `Page` (`for await` fetches subsequent pages) — no manual cursor handling needed or written. |
+| Checkpoint persistence | **Added this round**: `PaymentReconciliationRun` (migration 034) durably logs every run (kind, window, start/end time, status, per-run counts) — previously only `console.log`, not queryable after the fact. |
+| Overlapping execution protection | **Gap found and closed this round**: nothing previously stopped two concurrent triggers for the same kind from both running. `claim_reconciliation_run()` (migration 034, Postgres advisory lock, same mechanism class as `claim_square_order_creation()`) now refuses a concurrent second claim outright — verified via a real pglite test (claim/blocked/self-heal-after-staleness), not assumed. |
+| Interrupted execution recovery | Two independent layers: the claim above self-heals a crashed run after 10 minutes (so it can't block forever); the deliberately overlapping 2-hour scan window means a run that legitimately failed mid-sweep has its gap covered by the next scheduled run regardless. A failed run is marked `'failed'` with the real error message, never left silently `'running'`. |
+| Square API outages/rate limits | Confirmed directly from the installed SDK (`node_modules/square/core/fetcher/requestWithRetries.js`): it already retries `408`/`429`/`5xx` up to 2 times by default, honoring a `Retry-After` header when Square sends one — unconfigured by this app, using the SDK's own default. Beyond that, the route's `try/catch` marks the run `'failed'` and returns `502`; the next run's overlap covers the gap. No custom backoff layer was built — the SDK's own is the correct place for that, not duplicated here. |
+| Stable idempotency keys across retries | Two different things this covers: (1) the checkout flow's own Square Order creation, fixed this round (section 27) to key on `checkoutAttemptId`, not the per-retry key; (2) the reconciliation sweep itself needs no idempotency key of its own — every write it can make reuses an already-idempotent RPC (`markOrderPaidAndNotify`/`recordRefundAndNotify`), so re-running the exact same sweep twice is safe by construction, not because of any key. |
+| Deterministic order matching | Payments match by `squareOrderId` only; refunds match by `squarePaymentId` only — the SAME keys the webhook route already uses, never a fuzzy/heuristic match (email, name, amount). An order already linked to a DIFFERENT payment is flagged, never overwritten (`paymentReconciliationDecision.ts`'s `flagged_for_review` branch). |
+| Duplicate financial records/notifications | Not re-implemented — inherited directly from `markOrderPaidAndNotify`'s row-lock claim and `record_order_refund`'s `squareRefundId` claim, both already covering "called twice for the same event" from prior rounds' own verification. |
+| Secure scheduled execution | Same `CRON_SECRET`/`proxy.ts` gate as the existing retry-sweep; `/api/admin/payments/reconcile` is listed in `proxy.ts`'s `CRON_PATHS` and re-checks the header itself as defense-in-depth. No public/unauthenticated path exists to either sweep. |
+| Sandbox/Production separation | Inherited automatically — `createSquareClient()` (this route's only way to reach Square) already calls `refuseIfSquareEnvironmentMismatchesDeploymentContext()` on every construction; the reconciliation route does nothing that bypasses it. |
+| **Is it actually scheduled to run automatically, not just an authenticated endpoint?** | **No, honestly — not yet, and not by oversight.** `vercel.json`'s cron entry exists but Vercel Cron only fires against Production (this project's own previously-documented platform limitation, row 55 of `technical-release-certificate.md`), which hasn't been deployed to. The Preview-reachable GitHub Actions equivalent is deliberately `workflow_dispatch`-only — it cannot run on its own until the owner adds `PREVIEW_PAYMENT_RECONCILE_URL`/confirms `CRON_SECRET` as repo secrets (this session cannot create GitHub repo secrets) AND reviews at least one manual run, per this project's own established staged-rollout precedent for exactly this class of "calls a real financial API on an unattended schedule" change. Today, the honest state is: an authenticated endpoint exists and is not exploitable, but nothing calls it automatically yet. |
+
+## 29. What's keeping `CHECKOUT_DISABLED` on (unchanged, correctly, this round)
 
 Per the owner's own explicit instruction: live payments stay disabled until production
 dependencies (section 7/15/17) and critical payment verification (sections 3/10/13/14/16's
 webhook question, plus a real refund test per section 4/14/21, still open) are complete.
 Nothing in this document changes that flag; it was only read, never written, this round.
 
-## 29. Consolidated remaining manual steps (everything still genuinely blocked on the owner)
+## 30. Consolidated remaining manual steps (everything still genuinely blocked on the owner)
 
-1. **Sandbox access token rotation** — rotate in the Square Developer Dashboard (Sandbox
-   application credentials), paste the new value into Vercel's `SQUARE_ACCESS_TOKEN` (Preview, env
-   var id `r8nGsJwBN2wUgxZ1`) yourself, then ask this session to redeploy.
-2. **Apply migration 033** to `mapleimprint-staging` (SQL above) and confirm "Success. No rows
-   returned."
-3. **First historical refund's real ID/status** — retrieve directly from Square using the details
-   already on file (100 cents CAD, PENDING initially, ~2027-01-01 22:00:27 UTC, "Partial refund
-   integration test"); do not assume it completed.
-4. **Two new GitHub repo secrets** — `PREVIEW_PAYMENT_RECONCILE_URL` and confirm `CRON_SECRET`
-   already exists (needed for the retry-sweep workflow too).
-5. **One supervised manual reconciliation run** (GitHub Actions `workflow_dispatch`, default 2-hour
-   window) — review its output before any schedule is enabled.
-6. **One supervised historical reconciliation run** bracketing Nov 21 – Dec 8 2026 (same workflow,
-   explicit `beginTime`/`endTime` inputs) — the evidence this would surface is what would let
-   section 26's open question (Round 20 deletion vs. external test traffic) move from plausible to
-   confirmed.
-7. **Final automated refund validation** — a fresh end-to-end Sandbox refund test, after the above.
-8. **Production migration rehearsal** — not yet scheduled/started this round.
+See the chat response this section accompanies for the full inline version (exact SQL, exact
+secret origins, exact credential-rotation steps, exact deployment sequence, final testing
+procedure, migration rehearsal requirements) — reproduced here for durability, not as a
+substitute for that response.
+
+1. Rotate the exposed Sandbox access token (Square Dashboard → Vercel env var `SQUARE_ACCESS_TOKEN`, id `r8nGsJwBN2wUgxZ1`) and ask this session to redeploy.
+2. Apply migrations 033 and 034 to `mapleimprint-staging`, in order.
+3. Retrieve the first historical refund's real ID/status directly from Square (do not assume it completed).
+4. Create two GitHub repo secrets: `PREVIEW_PAYMENT_RECONCILE_URL` and `CRON_SECRET` (the latter may already exist for the retry-sweep workflow — confirm, don't assume).
+5. Redeploy staging/Preview so all of this round's code is live.
+6. Run the historical verification SQL (consolidated below) against staging.
+7. Trigger one supervised manual payment+refund reconciliation run (default 2-hour window); review its output.
+8. Trigger one supervised historical reconciliation run bracketing Nov 21 – Dec 8 2026; review its output against the historical verification SQL's findings.
+9. Decide, based on 7/8's actual output, whether to enable an automatic schedule.
+10. Final end-to-end checkout + refund + reconciliation validation (procedure below).
+11. Production migration rehearsal (requirements below) — not yet scheduled/started.
 
 None of the above has happened yet. Round 7 is not complete, and production readiness is not being
 declared — consistent with the owner's own explicit instruction throughout this round.
