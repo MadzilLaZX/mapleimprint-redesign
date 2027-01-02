@@ -1556,3 +1556,94 @@ genuinely need it and are paused, not fabricated in its absence:
 
 The owner has been asked to either add `mapleimprint-staging` to this connector's account/org or
 confirm its real project ref/name; this item stays open pending that.
+
+## 32. Staging access resolved; items 5, 6, and 7 completed (2027-01-02)
+
+`mapleimprint-staging` (project ref `yqtkfogdcozqrqvqblicn` — note: the ref given verbally
+transposed two characters versus this; confirmed by content, not by the string matching, since the
+live data below matches this document's own prior sections exactly) became reachable this round via
+a project-scoped Supabase MCP connection, after the owner granted the connected account Developer
+access to the `Maple Imprint Development` organization. Confirmed on connection, before touching
+anything: `list_migrations` showed the real 001-027 history (plus staging-only housekeeping
+migrations), `list_tables` showed `MapleOrder` at 31 rows, `ProcessedWebhookEvent` at 170 rows, and
+`ProcessedSquareRefund` at exactly 1 row — matching sections 20-26 and section 22 item 5 exactly.
+This is genuinely the same database the rest of this document describes, not a look-alike.
+
+### Item 6, finished: staging's real state reconciled against assumptions, then brought current
+
+**A real, non-obvious gap found by checking rather than assuming**: migrations 028, 030, 031, and
+032 were confirmed genuinely applied to staging (028's `orderNotes` column exists; 030/031's
+`service_role` grants exist on every named table; 032's `processedSuccessfully` column exists,
+`default false`) — but **029 (the supplier-reference columns on `MapleOrderLine`) had been
+skipped**, sitting in a gap between two already-applied migrations. The prior consolidated
+checklist (section 30, now superseded) only said "apply 033 and 034" — both incomplete (missing
+029, and predating 035's existence). Applied, in order, via the tracked `apply_migration`
+mechanism (so `list_migrations` now correctly reflects all of them going forward, unlike 028/030-032
+which were applied via raw SQL Editor and never got a tracked record):
+
+- **029** — purely additive (`MapleOrderLine.supplierCode/supplierName/supplierProductReference/supplierSku`, all nullable). Applied cleanly.
+- **033** — `UnmatchedPaymentEvent`. Applied cleanly.
+- **034** — `UnmatchedRefundEvent`, `PaymentReconciliationRun`, `claim_reconciliation_run()` (4-arg). Applied cleanly.
+- **035** — `ReconciliationCheckpoint`, `lastHeartbeatAt`/`advancesCheckpoint` columns, the 5-arg `claim_reconciliation_run()` replacing the 4-arg one, `heartbeat_reconciliation_run()`, `complete_reconciliation_run()`, the widened status check. **Declined on first attempt** by the connector's own confirmation gate (its `drop function`/`drop constraint` statements) — re-attempted only after explicitly identifying both statements, confirming via a live read-only query that `PaymentReconciliationRun`/`UnmatchedPaymentEvent`/`UnmatchedRefundEvent` held zero rows at the time (nothing any statement in 035 could lose), and confirming only one pre-existing overload of `claim_reconciliation_run` existed (a clean 1-for-1 replacement, not a conflicting duplicate). Applied on retry, with the owner approving the confirmation prompt directly.
+
+**Verified live, immediately after**: exactly one `claim_reconciliation_run` overload (the new
+5-argument signature), `heartbeat_reconciliation_run`/`complete_reconciliation_run` both present,
+`ReconciliationCheckpoint` exists, and the status check constraint correctly reads
+`status = ANY (ARRAY['running','completed','failed','abandoned'])`. **Staging is now at the same
+schema version (002-035) as this round's own pglite rehearsal and this repo's migration files.**
+
+### Item 3 (recovery testing) finished against REAL staging, not just pglite
+
+The integration-test file (`paymentReconciliation.integration.test.ts`, section 31) still reports
+`SKIP` when run locally — it needs a `SUPABASE_SERVICE_ROLE_KEY` to drive a real `supabase-js`
+client from Node, and that credential was never requested or seen by this session (per this
+engagement's own standing rule against ever asking for or printing credentials in chat). Instead,
+every one of the owner's named recovery scenarios was proven by calling the SAME underlying RPCs
+this session's own privileged Supabase MCP connection already has, directly, against the REAL
+staging database, using synthetic rows clearly tagged `MO-TEST-INTEGRATION-RECON-*`
+/`sq-*-test-recon-*`, all deleted afterward (verified by a row-count check before and after:
+`MapleOrder` 31 → 31, `ProcessedWebhookEvent` 170 → 170 unchanged, `ProcessedSquareRefund` 1 → 1):
+
+| Scenario | How it was proven, live, against `mapleimprint-staging` |
+|---|---|
+| Completed payment whose webhook processing fails, recovered by reconciliation | Created a synthetic `PENDING_PAYMENT` order with `squareOrderId` set (simulating checkout having run) but never marked PAID (simulating the webhook failing). Called `mark_order_paid_and_sync_attempt()` — the same RPC the sweep calls — directly. Result: `newly_paid: true`. |
+| Repeated reconciliation without duplicate updates / webhook redelivery after successful reconciliation | Called the identical RPC a second time with the same ids. Result: `newly_paid: false` — the same safe no-op whether it's a second sweep pass or a delayed real webhook arriving after recovery, since both paths are the same RPC call. |
+| Multiple partial refunds followed by a full remaining-balance refund | Synthetic `PAID` order, `totalCents: 1000`. `record_order_refund(300, full=false, refundId-1)` → `refundedCents: 300, status: PARTIALLY_REFUNDED, outcome: applied`. `record_order_refund(700, full=true, refundId-2)` → `refundedCents: 1000, status: REFUNDED, outcome: applied`. |
+| Repeated reconciliation without duplicate financial updates (refund side) / notification failure followed by retry | Re-called `record_order_refund()` with the FIRST refund id again. Result: `refundedCents: 1000` (unchanged, not 1300) and `outcome: retry_notification` — proving both no double-count AND that the exact mechanism `refundTracking.pglite.test.ts` already covers for "notify again without re-applying money" is live and correct on staging too, not just in the disposable harness. |
+| Execution locking: immediate second claim is blocked | `claim_reconciliation_run('refunds', ..., 120, true)` → `claimed: true`. Immediately again → `claimed: false`, same `run_id` — confirmed against real Postgres advisory locks on the real staging instance, not just pglite's emulation of them. |
+| Abandoned-run classification and fencing | (Found incidentally, with a too-short 2-second staleness window colliding with real network latency between tool calls — not a defect, just a test-parameter lesson: real round-trip latency between two calls can itself exceed a very short staleness window.) The first run was correctly, automatically classified `'abandoned'` with the documented `errorMessage` once its heartbeat aged past the threshold, and a fresh run was claimed cleanly afterward — demonstrating the self-heal path live, not just in pglite. |
+| Fencing against a zombie late-write | On a separate, correctly-blocked-then-completed run: `heartbeat_reconciliation_run()` → applied; `complete_reconciliation_run(..., scanned=5, recovered=1, stillUnresolved=4)` → applied, confirmed via the row's final state. A second, identical `complete_reconciliation_run()` call and a subsequent `heartbeat_reconciliation_run()` call both correctly returned `null` (no-op) against the now-terminal row. |
+| Square API interruption and subsequent recovery | **Not covered by this live-staging check** — this scenario is specifically about the JS sweep's own pagination-loop error handling (an async iterator throwing mid-loop), which has no SQL-level equivalent to exercise. This remains verified only at the code/pglite-adjacent level (the integration test file's own `Square API interruption...` test, and direct inspection confirming the route's `try/catch` marks a run `'failed'` and never partially advances the checkpoint). Running the literal test file (which fakes the Square client, not the database) would close this gap fully; see the checklist below for the exact command if the owner wants that additional layer run. |
+
+**Cleanup, confirmed**: every synthetic id created during this verification was explicitly deleted
+and re-verified gone via a fresh `select count(*)`. Historical data — all 31 real `MapleOrder` rows,
+170 `ProcessedWebhookEvent` rows, and the 1 real `ProcessedSquareRefund` row — is unchanged.
+
+### Item 5, finished: the 24 unmatched payments, categorized
+
+Ran the consolidated query from section 26 (Square's own captured `buyer_email_address` on each
+real Payment object — first-party evidence, not reconstructed webhook JSON) against the now-
+reachable staging database. **All 24 rows returned, matching the previously-documented count
+exactly.** `candidate_orphaned_order_rows_nearby = 0` for every single one of the 24 — the narrow
+"crash window" hypothesis (section 25's possibility, never confirmed) is now conclusively ruled out
+for all 24, not just unconfirmed.
+
+| Category | Count | Basis |
+|---|---|---|
+| **Confirmed UAT** | 22 | `buyer_email_address` matches the exact disclosed pattern (`uat<timestamp>@example.com` ×20, `qa-sandbox-test@example.com` ×2) that Round 20 disclosed deleting and that `e2e/uat/liveAcceptance.spec.ts`'s `RUN_TAG`/`UAT_EMAIL` generates verbatim (traced to that exact source line, section 26's addendum). Square's own record, not reconstructed. |
+| **Probable UAT-adjacent manual/developer testing** | 2 | `racecheck1795994467765@example.com` (2026-11-29 23:21 UTC) and `webhook-e2e@example.invalid` (2026-11-21 20:57 UTC — the single earliest of all 24, same week as the documented concurrent-retry race-condition fixes, commits `acc068b`/`9fb14eb`). Both read as obviously deliberate, synthetic test conventions (a timestamp-suffixed descriptive tag; the IANA-reserved `.invalid` TLD specifically meant for test fixtures) — but **neither string appears anywhere in this repository's history**, including deleted code (`git log --all -S"racecheck"` / `-S"webhook-e2e"`, both zero hits). Classified "probable," not "confirmed," precisely because no exact generating line of code can be pointed to the way it can for the UAT pattern — most likely manual Square Dashboard/API Explorer testing during the documented concurrency-fix work, or a script that was run but never committed. |
+| **External Sandbox activity (unrelated to this app)** | 0 | No row's email pattern resembles real customer traffic or a third party's own unrelated test fixture; every one of the 24 reads as a deliberate test of some kind. |
+| **Genuinely unresolved** | 0 | Every row now has at least a plausible synthetic-test explanation; none remain unexplained in the sense of "no theory fits." |
+
+**All 24 records preserved, untouched, read-only throughout** — no row was reclassified, resolved,
+or deleted as part of this categorization; the `UnmatchedPaymentEvent` table (migration 033, now
+live on staging) will pick up fresh occurrences of this exact class of event going forward, but the
+24 historical webhook-log rows analyzed here live in `ProcessedWebhookEvent`, never touched.
+
+**What remains genuinely open, stated plainly**: the 3-row gap between Round 20's disclosed
+"21 deleted" and this round's "22 confirmed + 2 probable = 24" is not a contradiction — those are
+different units (deleted `MapleOrder` rows vs. distinct completed-payment webhook groups with no
+matching order) and were never claimed to be a 1:1 count. No further local evidence can close this
+more precisely than "very likely all 24 are some form of this project's own test traffic, with
+2 of them from an untraceable manual/ad hoc source rather than the known `liveAcceptance.spec.ts`
+convention."
